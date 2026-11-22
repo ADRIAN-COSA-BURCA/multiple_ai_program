@@ -1,0 +1,125 @@
+"""QA Verifier agent: runs generated pytest suites and drives a self-healing repair loop."""
+
+import asyncio
+from pathlib import Path
+
+from pydantic import BaseModel
+
+from factory.agents.backend import BackendAgent
+from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
+from factory.llm.base import LLMClient, LLMUsage
+from factory.schemas.common import AgentRole, ArtifactType
+from factory.tools.test_runner import TestRunResult, render_test_report, run_workspace_tests
+from factory.tools.workspace import WorkspaceTool
+
+
+class _UnusedQASchema(BaseModel):
+    ok: bool = True
+
+
+class QAVerifierAgent(BaseAgent[_UnusedQASchema]):
+    """Executes pytest in the run workspace and asks BackendAgent to repair failures."""
+
+    role = AgentRole.QA
+    system_prompt = "QA Verifier"
+    output_schema = _UnusedQASchema
+
+    def __init__(
+        self,
+        llm: LLMClient,
+        backend_agent: BackendAgent,
+        *,
+        max_repair_attempts: int = 2,
+        timeout_seconds: int = 60,
+    ) -> None:
+        super().__init__(llm)
+        self._backend = backend_agent
+        self._max_repair_attempts = max_repair_attempts
+        self._timeout_seconds = timeout_seconds
+
+    def build_user_prompt(self, ctx: AgentContext) -> str:
+        return ctx.prompt
+
+    def to_result(self, parsed: _UnusedQASchema, usage: LLMUsage) -> AgentResult:
+        return AgentResult(summary="ok", usage=usage)
+
+    async def run(self, ctx: AgentContext) -> AgentResult:
+        if not ctx.workspace_root:
+            raise ValueError("QAVerifierAgent requires ctx.workspace_root")
+
+        root = Path(ctx.workspace_root)
+        workspace = WorkspaceTool(root)
+
+        attempts: list[TestRunResult] = []
+        total_usage = LLMUsage()
+        patched_specs: dict[str, ArtifactSpec] = {}
+
+        result = await asyncio.to_thread(
+            run_workspace_tests, root, timeout_seconds=self._timeout_seconds
+        )
+        attempts.append(result)
+
+        for repair_num in range(1, self._max_repair_attempts + 1):
+            if result.passed:
+                break
+
+            existing_files = {
+                rel: workspace.read_text(rel)
+                for rel in workspace.list_files()
+                if not rel.startswith(("docs/", ".pytest_cache/", "__pycache__/"))
+                and not rel.endswith((".db", ".sqlite3", ".pyc"))
+            }
+            repair_res = await self._backend.repair(
+                ctx,
+                existing_files=existing_files,
+                test_output=result.combined_output or result.summary,
+                attempt=repair_num,
+            )
+            total_usage = total_usage + repair_res.usage
+
+            for spec in repair_res.artifacts:
+                if spec.path == "docs/backend.md":
+                    continue
+                workspace.write_text(spec.path, spec.content)
+                patched_specs[spec.path] = spec
+
+            result = await asyncio.to_thread(
+                run_workspace_tests, root, timeout_seconds=self._timeout_seconds
+            )
+            attempts.append(result)
+
+        report_md = render_test_report(attempts, list(patched_specs.keys()))
+        artifacts = list(patched_specs.values()) + [
+            ArtifactSpec(
+                name="test_report",
+                path="docs/test_report.md",
+                artifact_type=ArtifactType.MARKDOWN,
+                content=report_md,
+            )
+        ]
+
+        if result.skipped:
+            summary = "Test execution skipped (no Python test files found)."
+        elif result.passed and len(attempts) == 1:
+            summary = f"PASS: All tests passed on attempt 1 ({result.summary})."
+        elif result.passed:
+            summary = (
+                f"PASS (self-healed): Tests passed after {len(attempts) - 1} repair "
+                f"attempt(s) ({result.summary})."
+            )
+        else:
+            summary = (
+                f"FAIL: Tests still failing after {self._max_repair_attempts} repair "
+                f"attempts ({result.summary}). See docs/test_report.md."
+            )
+
+        return AgentResult(
+            summary=summary,
+            artifacts=artifacts,
+            raw_output={
+                "passed": result.passed,
+                "attempts": len(attempts),
+                "repaired_files": sorted(patched_specs.keys()),
+            },
+            usage=total_usage,
+        )

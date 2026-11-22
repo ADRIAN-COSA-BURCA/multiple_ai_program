@@ -173,6 +173,7 @@ class FactoryOrchestrator:
                     task_title=task.title,
                     task_description=task.description,
                     prior_artifacts=prior,
+                    workspace_root=str(workspace.root),
                 )
                 result = await agent.run(ctx)
 

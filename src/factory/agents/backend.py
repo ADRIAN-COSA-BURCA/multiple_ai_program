@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
 from factory.agents.prompts import bullets, prior, request_header
-from factory.llm.base import LLMUsage
+from factory.llm.base import LLMError, LLMMessage, LLMUsage
 from factory.schemas.common import AgentRole, ArtifactType
 
 MAX_FILES = 25
@@ -121,3 +121,50 @@ class BackendAgent(BaseAgent[BackendOutput]):
             },
             usage=usage,
         )
+
+    async def repair(
+        self,
+        ctx: AgentContext,
+        *,
+        existing_files: dict[str, str],
+        test_output: str,
+        attempt: int,
+    ) -> AgentResult:
+        """Ask the LLM to fix failing tests given the current workspace files and pytest output."""
+        file_blocks = []
+        for path, content in sorted(existing_files.items()):
+            file_blocks.append(f"### `{path}`\n```\n{content[:6000]}\n```")
+        files_section = "\n\n".join(file_blocks) or "(no files)"
+
+        user_prompt = (
+            request_header(ctx)
+            + "\n"
+            + prior(ctx, "prd", "Product Requirements Document")
+            + "\n"
+            + prior(ctx, "architecture", "Architecture")
+            + f"\n## Current Workspace Files\n{files_section}\n"
+            + f"\n## Failing Test Output (Repair Attempt {attempt})\n```\n{test_output}\n```\n"
+            + "\nFix the root cause of the test failures. Return ONLY the complete, updated "
+            "contents of the files that need to be modified or added so that pytest passes."
+        )
+        messages = [
+            LLMMessage(role="system", content=self.system_prompt),
+            LLMMessage(role="user", content=user_prompt),
+        ]
+        last_error: LLMError | None = None
+        for _ in range(self.max_attempts):
+            try:
+                response = await self._llm.generate(
+                    messages,
+                    response_schema=self.output_schema,
+                    temperature=self.temperature,
+                    max_tokens=self.max_tokens,
+                )
+            except LLMError as exc:
+                last_error = exc
+                continue
+            if response.parsed is None:
+                last_error = LLMError("Backend repair received no parsed output")
+                continue
+            return self.to_result(response.parsed, response.usage)
+        raise last_error or LLMError("Backend repair produced no result")

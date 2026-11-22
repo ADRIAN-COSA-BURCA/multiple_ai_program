@@ -10,6 +10,8 @@ A multi-agent engineering platform built as a modular monolith (FastAPI, SQLAlch
 - [x] **Phase 3: MVP Agent Pipeline (Build From Scratch)** — Completed (59 tests)
 - [x] **Phase 4: Existing Project Ingestion** — Completed (65 tests)
 - [x] **Phase 5: Web UI (Next.js)** — Completed & upgraded (67 backend tests + Next.js build verified)
+- [x] **Phase 6A: Automated Test Execution & Self-Healing Loop** — Completed (71 backend tests)
+- [ ] **Phase 6B: Reviewer Feedback Loop (`changes_requested` Rework)** — Next
 
 ---
 
@@ -190,14 +192,34 @@ Phase 5 added a Next.js + TypeScript dashboard (`web/`) running alongside the Fa
 
 ---
 
-## Future Roadmap (Phase 6+)
+## Phase 6A: Automated Test Execution & Self-Healing Loop (Completed)
 
-With Phases 1 through 5 complete, the core Personal AI Software Factory MVP is operational end-to-end (CLI, HTTP API, existing-project ingestion, and Web UI). Planned future enhancements:
+Phase 6A upgraded the `build_new` pipeline from a code generator into a verified build-test-fix loop: every generated Python project is automatically tested in isolation, and failures are fed back to the Backend agent for up to 2 automatic repair cycles.
 
-1. **Sandboxed execution & self-healing tests:** Run generated `pytest` / build commands inside an isolated Docker sandbox and feed failures back to the Backend agent automatically.
-2. **Additional specialist agents:** Frontend Engineer, QA Engineer, Security Reviewer, and DevOps/Docker agent.
-3. **Background job queue (Redis) & semantic code search (Qdrant):** Durable worker execution across restarts and vector-indexed retrieval for large repositories.
-4. **Automatic rework on `changes_requested`:** Re-run gated tasks with the human reviewer's comment injected into the agent prompt.
+### Updated `build_new` Pipeline
+
+```
+Product Manager -> Architect -> [design_review] -> Tech Lead -> Backend -> QA Verify & Self-Heal
+   docs/prd.md     docs/architecture.md            docs/tasks.md  code     docs/test_report.md (+ v2 patches)
+```
+
+### What Was Accomplished
+
+| Component | Location | Details |
+|---|---|---|
+| Isolated pytest runner | `src/factory/tools/test_runner.py` | Runs `pytest -q --tb=short -p no:cacheprovider` inside the run workspace with a 60s timeout and a sanitized environment stripped of all API keys and database credentials. Renders `docs/test_report.md`. |
+| Backend repair mode | `src/factory/agents/backend.py` | Added `BackendAgent.repair(...)` which receives the current workspace files and failing pytest tracebacks and returns complete patched files. |
+| QA Verifier agent | `src/factory/agents/qa.py`, `schemas/common.py` | Added `AgentRole.QA` and `QAVerifierAgent`: runs tests, triggers up to 2 self-healing repair cycles on failure, persists patched files as new artifact versions (`v2`/`v3`), tracks repair tokens/cost, and emits `docs/test_report.md`. |
+| Pipeline integration | `src/factory/pipelines/build_new.py`, `orchestrator/graph.py`, `agents/base.py` | Wired `QAVerifierAgent` as step 5 of `BUILD_NEW_STEPS` and passed `workspace_root` in `AgentContext`. |
+| Automated tests | `tests/test_qa_self_heal.py`, `test_pipeline.py`, `test_runs_api.py` | Expanded suite from 67 to 71 tests covering secret-stripped subprocess env, timeout enforcement, empty-suite skipping, and end-to-end self-healing repair. |
+
+---
+
+## Future Roadmap (Phase 6B+)
+
+1. **Phase 6B — Reviewer Feedback Loop (`changes_requested` Rework):** Inject human reviewer comments into the gated agent's prompt and automatically re-run that step to produce `v2` of the document before re-pausing for approval.
+2. **Phase 6C — Additional Specialist Agents & Startup Recovery:** Frontend Engineer / Security Reviewer agents plus automatic recovery of runs left in `running` after a container restart.
+3. **Phase 6D — Redis Job Queue & Qdrant Semantic Search:** Durable background workers and vector-indexed retrieval for very large repositories.
 
 ---
 

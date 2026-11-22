@@ -5,6 +5,7 @@ from factory.agents.backend import BackendAgent
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
 from factory.agents.code_analyst import CodeAnalystAgent
 from factory.agents.product_manager import ProductManagerAgent
+from factory.agents.qa import QAVerifierAgent
 from factory.agents.registry import AgentRegistry
 from factory.agents.tech_lead import TechLeadAgent
 
@@ -18,5 +19,6 @@ __all__ = [
     "BaseAgent",
     "CodeAnalystAgent",
     "ProductManagerAgent",
+    "QAVerifierAgent",
     "TechLeadAgent",
 ]
