@@ -37,3 +37,7 @@ class ArtifactRead(ReadModel):
     path: str
     content_sha256: str
     size_bytes: int
+
+
+class ArtifactContentRead(ArtifactRead):
+    content: str

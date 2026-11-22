@@ -141,3 +141,23 @@ async def test_start_returns_503_when_llm_is_not_configured(client, workspaces_d
     assert resp.status_code == 503
     assert "GEMINI_API_KEY" in resp.json()["detail"]
     assert (await client.get(f"/runs/{run_id}")).json()["status"] == "pending"
+
+
+async def test_get_artifact_content_and_cors(client):
+    run_id = await _create(client)
+    await client.post(f"/runs/{run_id}/start")
+    detail = (await client.get(f"/runs/{run_id}")).json()
+    prd = next(a for a in detail["artifacts"] if a["name"] == "prd")
+
+    resp = await client.get(
+        f"/runs/{run_id}/artifacts/{prd['id']}/content",
+        headers={"Origin": "http://localhost:3000"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["path"] == "docs/prd.md"
+    assert "# Product Requirements" in body["content"]
+    assert resp.headers.get("access-control-allow-origin") == "http://localhost:3000"
+
+    missing = await client.get(f"/runs/{run_id}/artifacts/{uuid.uuid4()}/content")
+    assert missing.status_code == 404

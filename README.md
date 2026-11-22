@@ -9,7 +9,7 @@ A multi-agent engineering platform built as a modular monolith (FastAPI, SQLAlch
 - [x] **Post-Phase 2 Audit & Hardening** — Completed (4 fixes, 37 tests)
 - [x] **Phase 3: MVP Agent Pipeline (Build From Scratch)** — Completed (59 tests)
 - [x] **Phase 4: Existing Project Ingestion** — Completed (65 tests)
-- [ ] **Phase 5: Web UI (Next.js)** — Next
+- [x] **Phase 5: Web UI (Next.js)** — Completed (66 backend tests + Next.js build verified)
 
 ---
 
@@ -175,18 +175,29 @@ docker compose exec api factory ingest --project my-app --source /app/workspaces
 
 ---
 
-## Phase 5: Web UI — Next.js Dashboard (Next)
+## Phase 5: Web UI — Next.js Dashboard (Completed)
 
-Phase 5 will add a minimal Next.js + TypeScript dashboard in `web/` so you can drive runs and review artifacts in the browser instead of the CLI.
+Phase 5 added a Next.js + TypeScript dashboard (`web/`) running alongside the FastAPI and MySQL containers so you can create runs, monitor agent progress, inspect generated Markdown/code artifacts, and approve or reject human gates directly in the browser.
 
-### What We Will Build Next
+### What Was Accomplished
 
-1. **FastAPI CORS & artifact content endpoint:** Enable CORS for local Next.js (`http://localhost:3000`) and expose `GET /runs/{run_id}/artifacts/{artifact_id}/content` to read Markdown and code artifacts from the workspace.
-2. **Next.js dashboard (`web/` + Docker Compose service):**
-   - Submit new `build_new` or `ingest_existing` runs.
-   - Live-poll run status, task progress, token usage, and estimated cost.
-   - Inspect generated Markdown/code artifacts directly in the UI.
-   - Click **Approve** or **Reject** at human gates (`design_review`, `gap_review`) and automatically resume the run.
+| Component | Location | Details |
+|---|---|---|
+| CORS & artifact content API | `src/factory/config.py`, `api/main.py`, `api/routers/runs.py`, `schemas/artifact.py` | Enabled `CORSMiddleware` for `http://localhost:3000` (configurable via `CORS_ORIGINS`) and added `GET /runs/{run_id}/artifacts/{artifact_id}/content` to safely read generated files via `WorkspaceTool`. |
+| Next.js 15 + TypeScript app | `web/app/page.tsx`, `layout.tsx`, `globals.css`, `lib/api.ts` | Interactive dashboard supporting `build_new` and `ingest_existing` runs, automatic polling while `running`, task timeline with token/cost metrics, clickable artifact file inspector with copy button, and one-click **Approve & Resume** / **Reject & Cancel** gate controls. |
+| Docker Compose integration | `web/Dockerfile`, `docker-compose.yml`, `.env.example`, `.gitignore` | Added the `web` container (`node:22-alpine`) on port `3000` with `WATCHPACK_POLLING=true` and named volumes (`web_node_modules`, `web_next`) so Windows bind mounts stay clean. |
+| Automated verification | `tests/test_runs_api.py`, `npm run build`, `tsc --noEmit` | Backend suite expanded to 66 tests (including artifact content + CORS headers); Next.js production build and TypeScript strict check passed with zero errors. |
+
+---
+
+## Future Roadmap (Phase 6+)
+
+With Phases 1 through 5 complete, the core Personal AI Software Factory MVP is operational end-to-end (CLI, HTTP API, existing-project ingestion, and Web UI). Planned future enhancements:
+
+1. **Sandboxed execution & self-healing tests:** Run generated `pytest` / build commands inside an isolated Docker sandbox and feed failures back to the Backend agent automatically.
+2. **Additional specialist agents:** Frontend Engineer, QA Engineer, Security Reviewer, and DevOps/Docker agent.
+3. **Background job queue (Redis) & semantic code search (Qdrant):** Durable worker execution across restarts and vector-indexed retrieval for large repositories.
+4. **Automatic rework on `changes_requested`:** Re-run gated tasks with the human reviewer's comment injected into the agent prompt.
 
 ---
 
@@ -218,6 +229,7 @@ With `uv` installed on the host you can also run `uv run pytest` and `uv run ruf
 
 ## Ports
 
+- **Web UI:** http://localhost:3000
 - **API:** http://localhost:8000 (interactive docs at `/docs`)
 - **MySQL:** `localhost:3307` (user `factory`, password from `.env`)
 

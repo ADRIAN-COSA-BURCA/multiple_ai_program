@@ -1,6 +1,6 @@
 """Shared Pydantic v2 schemas (API + agents + persistence boundary)."""
 
-from factory.schemas.artifact import ArtifactCreate, ArtifactRead
+from factory.schemas.artifact import ArtifactContentRead, ArtifactCreate, ArtifactRead
 from factory.schemas.common import (
     AgentRole,
     ArtifactType,
@@ -22,6 +22,7 @@ from factory.schemas.task import TaskCreate, TaskRead
 
 __all__ = [
     "AgentRole",
+    "ArtifactContentRead",
     "ArtifactCreate",
     "ArtifactRead",
     "ArtifactType",

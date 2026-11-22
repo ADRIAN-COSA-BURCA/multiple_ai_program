@@ -10,7 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from factory.api.deps import get_llm_client, get_session_factory
 from factory.config import Settings, get_settings
-from factory.db.models import GateDecision, Run, Task
+from factory.db.models import Artifact, GateDecision, Run, Task
 from factory.db.session import get_session
 from factory.llm import LLMClient
 from factory.pipelines import (
@@ -20,6 +20,7 @@ from factory.pipelines import (
     steps_for,
 )
 from factory.schemas import (
+    ArtifactContentRead,
     GateDecisionRead,
     GateDecisionSubmit,
     RunCreate,
@@ -27,6 +28,7 @@ from factory.schemas import (
     RunRead,
     RunStatus,
 )
+from factory.tools import WorkspaceBoundaryError, WorkspaceTool
 
 router = APIRouter(prefix="/runs", tags=["runs"])
 
@@ -198,3 +200,42 @@ async def submit_gate_decision(
     await session.commit()
     await session.refresh(decision)
     return decision
+
+
+@router.get("/{run_id}/artifacts/{artifact_id}/content", response_model=ArtifactContentRead)
+async def get_artifact_content(
+    run_id: UUID,
+    artifact_id: UUID,
+    session: SessionDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ArtifactContentRead:
+    """Return an artifact's metadata along with its UTF-8 text content from the workspace."""
+    artifact = await session.get(Artifact, str(artifact_id))
+    if artifact is None or artifact.run_id != str(run_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Artifact not found")
+
+    workspace = WorkspaceTool(settings.workspaces_dir / artifact.run_id)
+    try:
+        if not workspace.exists(artifact.path):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Artifact file missing from workspace"
+            )
+        content = workspace.read_text(artifact.path)
+    except WorkspaceBoundaryError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    return ArtifactContentRead.model_validate(
+        {
+            "id": artifact.id,
+            "run_id": artifact.run_id,
+            "task_id": artifact.task_id,
+            "name": artifact.name,
+            "artifact_type": artifact.artifact_type,
+            "version": artifact.version,
+            "path": artifact.path,
+            "content_sha256": artifact.content_sha256,
+            "size_bytes": artifact.size_bytes,
+            "created_at": artifact.created_at,
+            "content": content,
+        }
+    )

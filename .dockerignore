@@ -6,3 +6,5 @@
 .ruff_cache
 workspaces
 *.db
+web/node_modules
+web/.next
