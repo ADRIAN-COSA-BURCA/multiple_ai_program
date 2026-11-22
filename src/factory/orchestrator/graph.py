@@ -165,6 +165,15 @@ class FactoryOrchestrator:
                 role = AgentRole(task.agent_role)
                 agent = self._registry.get(role)
                 prior = await self._load_prior_artifacts(run_id, workspace)
+                gate_name = gate_by_seq.get(task.sequence)
+                feedback: str | None = None
+                if gate_name:
+                    latest_gd = await self._latest_gate_decision(run_id, gate_name)
+                    if (
+                        latest_gd is not None
+                        and latest_gd.decision == GateDecisionType.CHANGES_REQUESTED.value
+                    ):
+                        feedback = latest_gd.comment or "Please revise and improve the output."
                 ctx = AgentContext(
                     run_id=run.id,
                     task_id=task.id,
@@ -174,6 +183,7 @@ class FactoryOrchestrator:
                     task_description=task.description,
                     prior_artifacts=prior,
                     workspace_root=str(workspace.root),
+                    reviewer_feedback=feedback,
                 )
                 result = await agent.run(ctx)
 
@@ -225,8 +235,32 @@ class FactoryOrchestrator:
             run = await self._get_run(run_id)
             gate_name = state.get("pending_gate_name") or ""
             latest = await self._latest_gate_decision(run_id, gate_name)
+            handled = list(state.get("handled_feedback_ids") or [])
 
-            if latest is None or latest.decision == GateDecisionType.CHANGES_REQUESTED.value:
+            if latest is None:
+                run.status = RunStatus.AWAITING_APPROVAL.value
+                await self._session.commit()
+                return {"next_action": "end", "status": run.status}
+
+            if latest.decision == GateDecisionType.CHANGES_REQUESTED.value:
+                gated_task_id = state.get("current_task_id")
+                if latest.id not in handled and gated_task_id:
+                    # Re-run the gated task once with the reviewer's feedback, producing v2+.
+                    gated_task = await self._session.get(Task, gated_task_id)
+                    if gated_task is not None:
+                        gated_task.status = TaskStatus.PENDING.value
+                        gated_task.result_summary = None
+                        gated_task.started_at = None
+                        gated_task.finished_at = None
+                    run.status = RunStatus.RUNNING.value
+                    await self._session.commit()
+                    handled.append(latest.id)
+                    return {
+                        "next_action": "spoke",
+                        "status": run.status,
+                        "handled_feedback_ids": handled,
+                    }
+
                 run.status = RunStatus.AWAITING_APPROVAL.value
                 await self._session.commit()
                 return {"next_action": "end", "status": run.status}
@@ -276,6 +310,7 @@ class FactoryOrchestrator:
         initial_state: OrchestratorState = {
             "run_id": run_id,
             "completed_task_ids": [],
+            "handled_feedback_ids": [],
             "error": None,
         }
         # Each task takes up to 3 graph steps (hub -> spoke -> hub), plus gate checks.

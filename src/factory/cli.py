@@ -18,9 +18,18 @@ from factory.schemas.run import RunCreate
 
 def _ask_decision(gate_name: str) -> tuple[GateDecisionType, str | None]:
     while True:
-        answer = input(f"Gate '{gate_name}': approve or reject? [a/r] ").strip().lower()
+        answer = (
+            input(f"Gate '{gate_name}': approve, request changes, or reject? [a/c/r] ")
+            .strip()
+            .lower()
+        )
         if answer in {"a", "approve", "y", "yes"}:
             return GateDecisionType.APPROVED, None
+        if answer in {"c", "changes", "rework"}:
+            feedback = input("Requested changes: ").strip()
+            if feedback:
+                return GateDecisionType.CHANGES_REQUESTED, feedback
+            print("Please enter feedback describing the requested changes.")
         if answer in {"r", "reject", "n", "no"}:
             return GateDecisionType.REJECTED, input("Reason (optional): ").strip() or None
 

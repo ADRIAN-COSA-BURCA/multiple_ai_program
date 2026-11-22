@@ -19,6 +19,13 @@ def request_header(ctx: AgentContext) -> str:
     ]
     if ctx.task_description:
         parts.append(section("Task details", ctx.task_description))
+    if ctx.reviewer_feedback:
+        parts.append(
+            section(
+                "Reviewer feedback (must be addressed in this revision)",
+                ctx.reviewer_feedback,
+            )
+        )
     return "\n".join(parts)
 
 

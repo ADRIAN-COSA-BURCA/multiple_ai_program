@@ -26,4 +26,5 @@ class OrchestratorState(TypedDict, total=False):
     pending_gate_name: str | None
     status: str
     completed_task_ids: list[str]
+    handled_feedback_ids: list[str]
     error: str | None

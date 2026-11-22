@@ -29,6 +29,7 @@ class AgentContext(BaseModel):
     task_description: str = ""
     prior_artifacts: dict[str, str] = Field(default_factory=dict)
     workspace_root: str | None = None
+    reviewer_feedback: str | None = None
 
 
 class AgentResult(BaseModel):

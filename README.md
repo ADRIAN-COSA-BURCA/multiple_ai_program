@@ -11,7 +11,8 @@ A multi-agent engineering platform built as a modular monolith (FastAPI, SQLAlch
 - [x] **Phase 4: Existing Project Ingestion** — Completed (65 tests)
 - [x] **Phase 5: Web UI (Next.js)** — Completed & upgraded (67 backend tests + Next.js build verified)
 - [x] **Phase 6A: Automated Test Execution & Self-Healing Loop** — Completed (71 backend tests)
-- [ ] **Phase 6B: Reviewer Feedback Loop (`changes_requested` Rework)** — Next
+- [x] **Phase 6B: Reviewer Feedback Loop (`changes_requested` Rework)** — Completed (73 backend tests)
+- [ ] **Phase 6C: Specialist Agents & Startup Recovery** — Next
 
 ---
 
@@ -215,11 +216,26 @@ Product Manager -> Architect -> [design_review] -> Tech Lead -> Backend -> QA Ve
 
 ---
 
-## Future Roadmap (Phase 6B+)
+## Phase 6B: Reviewer Feedback Loop — `changes_requested` Rework (Completed)
 
-1. **Phase 6B — Reviewer Feedback Loop (`changes_requested` Rework):** Inject human reviewer comments into the gated agent's prompt and automatically re-run that step to produce `v2` of the document before re-pausing for approval.
-2. **Phase 6C — Additional Specialist Agents & Startup Recovery:** Frontend Engineer / Security Reviewer agents plus automatic recovery of runs left in `running` after a container restart.
-3. **Phase 6D — Redis Job Queue & Qdrant Semantic Search:** Durable background workers and vector-indexed retrieval for very large repositories.
+Phase 6B completed the true human-in-the-loop workflow: when a reviewer requests changes at a human gate (`design_review` or `gap_review`), the factory injects their feedback directly into the gated agent's prompt, re-runs only that step to produce `v2` (or `v3`) of the artifact, and pauses again for approval.
+
+### What Was Accomplished
+
+| Component | Location | Details |
+|---|---|---|
+| Reviewer feedback injection | `src/factory/agents/base.py`, `agents/prompts.py` | Added `reviewer_feedback` to `AgentContext` and a `## Reviewer feedback (must be addressed in this revision)` prompt section automatically included by every agent when present. |
+| Orchestrator rework handling | `src/factory/orchestrator/state.py`, `orchestrator/graph.py` | On `changes_requested`, `gate_check_node` resets the gated task to `pending` once per decision (tracked via `handled_feedback_ids` so it works identically on MySQL 1-second timestamps and never loops), re-runs that agent with the reviewer's comment, saves `v2` via `ArtifactStore`, and re-pauses at `awaiting_approval`. |
+| CLI interactive rework | `src/factory/cli.py` | Updated the gate prompt to `[a/c/r]` (approve, request changes, or reject). |
+| Dashboard rework button | `web/app/page.tsx`, `web/app/globals.css` | Added **Request Changes & Rework** to the Human Gate banner (requiring a reviewer comment before submitting `changes_requested` and resuming). |
+| Automated tests | `tests/test_rework_loop.py` | Expanded suite from 71 to 73 tests verifying LangGraph and HTTP rework flows, reviewer comment injection, `v1 -> v2` artifact versioning, and clean re-pause before final approval. |
+
+---
+
+## Future Roadmap (Phase 6C+)
+
+1. **Phase 6C — Startup Recovery & Specialist Agents:** Automatically mark orphaned `running` runs as `failed` on API startup (so they can be retried cleanly), plus optional Security Reviewer / Frontend Engineer agents.
+2. **Phase 6D — Redis Job Queue & Qdrant Semantic Search:** Durable background workers across container restarts and vector-indexed retrieval for very large repositories.
 
 ---
 

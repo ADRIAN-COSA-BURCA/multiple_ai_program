@@ -160,8 +160,12 @@ export default function DashboardPage() {
     }
   }
 
-  async function handleGate(decision: "approved" | "rejected") {
+  async function handleGate(decision: "approved" | "rejected" | "changes_requested") {
     if (!detail) return;
+    if (decision === "changes_requested" && !gateComment.trim()) {
+      setError("Please enter a reviewer comment describing the changes you want.");
+      return;
+    }
     setError(null);
     setBusy(true);
     try {
@@ -461,6 +465,13 @@ export default function DashboardPage() {
                         disabled={busy}
                       >
                         Approve &amp; Resume
+                      </button>
+                      <button
+                        className="rework"
+                        onClick={() => handleGate("changes_requested")}
+                        disabled={busy}
+                      >
+                        Request Changes &amp; Rework
                       </button>
                       <button
                         className="reject"
