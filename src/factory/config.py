@@ -1,0 +1,46 @@
+"""Typed application settings loaded from environment variables / .env."""
+
+from functools import lru_cache
+from pathlib import Path
+from urllib.parse import quote_plus
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_env: str = "development"
+    log_level: str = "INFO"
+    api_port: int = 8000
+
+    mysql_host: str = "localhost"
+    mysql_port: int = 3307
+    mysql_user: str = "factory"
+    mysql_password: str = "change_me"
+    mysql_database: str = "factory"
+
+    # Full SQLAlchemy URL; overrides the MYSQL_* fields when set.
+    database_url: str | None = None
+
+    workspaces_dir: Path = Path("workspaces")
+
+    # Phase 2+
+    llm_provider: str = "gemini"
+    gemini_api_key: str | None = None
+
+    @property
+    def sqlalchemy_url(self) -> str:
+        if self.database_url:
+            return self.database_url
+        user = quote_plus(self.mysql_user)
+        password = quote_plus(self.mysql_password)
+        return (
+            f"mysql+aiomysql://{user}:{password}@{self.mysql_host}:{self.mysql_port}"
+            f"/{self.mysql_database}?charset=utf8mb4"
+        )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
