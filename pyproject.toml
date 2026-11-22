@@ -13,6 +13,8 @@ dependencies = [
     "aiomysql>=0.2",
     "cryptography>=42",
     "alembic>=1.13",
+    "langgraph>=0.2.50",
+    "google-genai>=1.0.0",
 ]
 
 [dependency-groups]

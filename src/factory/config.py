@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 from urllib.parse import quote_plus
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -25,9 +26,10 @@ class Settings(BaseSettings):
 
     workspaces_dir: Path = Path("workspaces")
 
-    # Phase 2+
-    llm_provider: str = "gemini"
+    # LLM configuration
+    llm_provider: Literal["gemini", "fake"] = "gemini"
     gemini_api_key: str | None = None
+    gemini_model: str = "gemini-2.5-flash"
 
     @property
     def sqlalchemy_url(self) -> str:

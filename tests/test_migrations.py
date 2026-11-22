@@ -1,4 +1,4 @@
-"""Run the Alembic migration against SQLite and check the tables exist."""
+"""Run all Alembic migrations against SQLite and check tables and columns."""
 
 from pathlib import Path
 
@@ -18,10 +18,13 @@ def _config(db_file: Path) -> Config:
     return cfg
 
 
-def _tables(db_file: Path) -> set[str]:
+def _inspect(db_file: Path) -> tuple[set[str], set[str]]:
     engine = sa.create_engine(f"sqlite:///{db_file}")
     try:
-        return set(sa.inspect(engine).get_table_names())
+        insp = sa.inspect(engine)
+        tables = set(insp.get_table_names())
+        run_cols = {c["name"] for c in insp.get_columns("runs")} if "runs" in tables else set()
+        return tables, run_cols
     finally:
         engine.dispose()
 
@@ -31,7 +34,10 @@ def test_upgrade_and_downgrade(tmp_path):
     cfg = _config(db_file)
 
     command.upgrade(cfg, "head")
-    assert _tables(db_file) >= EXPECTED
+    tables, run_cols = _inspect(db_file)
+    assert tables >= EXPECTED
+    assert {"prompt_tokens", "completion_tokens", "estimated_cost_usd"} <= run_cols
 
     command.downgrade(cfg, "base")
-    assert not (EXPECTED & _tables(db_file))
+    tables_after, _ = _inspect(db_file)
+    assert not (EXPECTED & tables_after)

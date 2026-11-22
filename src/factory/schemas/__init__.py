@@ -10,7 +10,14 @@ from factory.schemas.common import (
     RunStatus,
     TaskStatus,
 )
-from factory.schemas.run import GateDecisionCreate, GateDecisionRead, RunCreate, RunRead
+from factory.schemas.run import (
+    GateDecisionCreate,
+    GateDecisionRead,
+    GateDecisionSubmit,
+    RunCreate,
+    RunDetailRead,
+    RunRead,
+)
 from factory.schemas.task import TaskCreate, TaskRead
 
 __all__ = [
@@ -20,9 +27,11 @@ __all__ = [
     "ArtifactType",
     "GateDecisionCreate",
     "GateDecisionRead",
+    "GateDecisionSubmit",
     "GateDecisionType",
     "HealthResponse",
     "RunCreate",
+    "RunDetailRead",
     "RunMode",
     "RunRead",
     "RunStatus",

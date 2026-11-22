@@ -1,0 +1,74 @@
+"""Sandboxed file tool confined strictly to a single run's workspace folder."""
+
+import hashlib
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+
+class WorkspaceBoundaryError(ValueError):
+    """Raised when a path attempts to read or write outside the run workspace."""
+
+
+@dataclass(frozen=True, slots=True)
+class WrittenFile:
+    relative_path: str
+    absolute_path: Path
+    sha256: str
+    size_bytes: int
+
+
+class WorkspaceTool:
+    """Confines all file operations to `<root>/<run_id>`."""
+
+    def __init__(self, root: Path) -> None:
+        self._root = root.resolve()
+        self._root.mkdir(parents=True, exist_ok=True)
+
+    @property
+    def root(self) -> Path:
+        return self._root
+
+    def _resolve(self, relative_path: str) -> tuple[str, Path]:
+        normalised = relative_path.replace("\\", "/").strip()
+        if not normalised:
+            raise WorkspaceBoundaryError("Path must not be empty")
+        if len(normalised) > 1 and normalised[1] == ":":
+            raise WorkspaceBoundaryError(f"Drive-letter paths are forbidden: {relative_path}")
+
+        posix = PurePosixPath(normalised)
+        if posix.is_absolute() or ".." in posix.parts:
+            raise WorkspaceBoundaryError(f"Path escapes workspace boundary: {relative_path}")
+
+        target = (self._root / Path(*posix.parts)).resolve()
+        try:
+            rel_resolved = target.relative_to(self._root)
+        except ValueError as exc:
+            raise WorkspaceBoundaryError(
+                f"Resolved path escapes workspace boundary: {relative_path}"
+            ) from exc
+
+        return rel_resolved.as_posix(), target
+
+    def write_text(self, relative_path: str, content: str) -> WrittenFile:
+        rel, target = self._resolve(relative_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        raw = content.encode("utf-8")
+        target.write_bytes(raw)
+        return WrittenFile(
+            relative_path=rel,
+            absolute_path=target,
+            sha256=hashlib.sha256(raw).hexdigest(),
+            size_bytes=len(raw),
+        )
+
+    def read_text(self, relative_path: str) -> str:
+        _, target = self._resolve(relative_path)
+        return target.read_text(encoding="utf-8")
+
+    def exists(self, relative_path: str) -> bool:
+        _, target = self._resolve(relative_path)
+        return target.exists()
+
+    def list_files(self) -> list[str]:
+        files = [p.relative_to(self._root).as_posix() for p in self._root.rglob("*") if p.is_file()]
+        return sorted(files)

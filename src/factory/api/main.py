@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from factory import __version__
-from factory.api.routers import health
+from factory.api.routers import health, runs
 from factory.config import get_settings
 from factory.db.session import get_engine
 
@@ -22,6 +22,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     app = FastAPI(title="Personal AI Software Factory", version=__version__, lifespan=lifespan)
     app.include_router(health.router)
+    app.include_router(runs.router)
     return app
 
 

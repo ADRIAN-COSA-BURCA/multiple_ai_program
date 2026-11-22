@@ -1,0 +1,267 @@
+"""Minimal LangGraph Hub-and-Spoke orchestrator wired to SQLAlchemy persistence."""
+
+from pathlib import Path
+from typing import Any
+
+from langgraph.graph import END, START, StateGraph
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from factory.agents.base import AgentContext
+from factory.agents.registry import AgentRegistry
+from factory.db.base import utcnow
+from factory.db.models import Artifact, GateDecision, Run, Task
+from factory.orchestrator.state import OrchestratorState, TaskStep
+from factory.schemas.common import AgentRole, GateDecisionType, RunStatus, TaskStatus
+from factory.tools.artifacts import ArtifactStore
+from factory.tools.workspace import WorkspaceTool
+
+
+class FactoryOrchestrator:
+    """Hub-and-Spoke LangGraph orchestrator for sequential agent execution and human gates."""
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        registry: AgentRegistry,
+        workspaces_dir: Path,
+    ) -> None:
+        self._session = session
+        self._registry = registry
+        self._workspaces_dir = workspaces_dir
+
+    async def start_run(self, run_id: str, steps: list[TaskStep]) -> OrchestratorState:
+        """Seed tasks for a run (if not yet created) and execute until completion or human gate."""
+        run = await self._get_run(run_id)
+        existing_tasks = await self._get_tasks(run_id)
+        if not existing_tasks:
+            prev_id: str | None = None
+            for idx, step in enumerate(steps):
+                task = Task(
+                    run_id=run.id,
+                    agent_role=step.agent_role.value,
+                    title=step.title,
+                    description=step.description,
+                    sequence=idx,
+                    status=TaskStatus.PENDING.value,
+                    depends_on=[prev_id] if prev_id else [],
+                )
+                self._session.add(task)
+                await self._session.flush()
+                prev_id = task.id
+
+        run.status = RunStatus.RUNNING.value
+        await self._session.commit()
+        return await self._execute_graph(run_id, steps)
+
+    async def resume_run(self, run_id: str, steps: list[TaskStep]) -> OrchestratorState:
+        """Resume a paused run (e.g. after a human gate decision has been recorded)."""
+        await self._get_run(run_id)
+        return await self._execute_graph(run_id, steps)
+
+    async def _execute_graph(self, run_id: str, steps: list[TaskStep]) -> OrchestratorState:
+        gate_by_seq = {idx: step.gate_after for idx, step in enumerate(steps) if step.gate_after}
+        workspace = WorkspaceTool(self._workspaces_dir / run_id)
+        artifact_store = ArtifactStore(self._session, workspace)
+
+        async def hub_node(state: OrchestratorState) -> dict[str, Any]:
+            run = await self._get_run(run_id)
+            tasks = await self._get_tasks(run_id)
+            completed_ids = [t.id for t in tasks if t.status == TaskStatus.COMPLETED.value]
+
+            # 1. Check if any completed task has an unapproved gate_after.
+            for task in tasks:
+                if task.status != TaskStatus.COMPLETED.value:
+                    continue
+                gate_name = gate_by_seq.get(task.sequence)
+                if not gate_name:
+                    continue
+                latest = await self._latest_gate_decision(run_id, gate_name)
+                if latest is None or latest.decision != GateDecisionType.APPROVED.value:
+                    return {
+                        "next_action": "gate_check",
+                        "pending_gate_name": gate_name,
+                        "current_task_id": task.id,
+                        "completed_task_ids": completed_ids,
+                        "status": run.status,
+                    }
+
+            # 2. Pick the next pending task in sequence order.
+            next_task = next((t for t in tasks if t.status == TaskStatus.PENDING.value), None)
+            if next_task is not None:
+                return {
+                    "next_action": "spoke",
+                    "current_task_id": next_task.id,
+                    "pending_gate_name": None,
+                    "completed_task_ids": completed_ids,
+                    "status": RunStatus.RUNNING.value,
+                }
+
+            # 3. All tasks finished and all gates approved.
+            run.status = RunStatus.COMPLETED.value
+            await self._session.commit()
+            return {
+                "next_action": "end",
+                "current_task_id": None,
+                "pending_gate_name": None,
+                "completed_task_ids": completed_ids,
+                "status": run.status,
+            }
+
+        async def spoke_node(state: OrchestratorState) -> dict[str, Any]:
+            task_id = state["current_task_id"]
+            if not task_id:
+                return {"next_action": "end", "error": "No task selected by hub"}
+
+            run = await self._get_run(run_id)
+            task = await self._session.get(Task, task_id)
+            if task is None:
+                return {"next_action": "end", "error": f"Task not found: {task_id}"}
+
+            task.status = TaskStatus.RUNNING.value
+            task.started_at = utcnow()
+            await self._session.commit()
+
+            try:
+                role = AgentRole(task.agent_role)
+                agent = self._registry.get(role)
+                prior = await self._load_prior_artifacts(run_id, workspace)
+                ctx = AgentContext(
+                    run_id=run.id,
+                    task_id=task.id,
+                    project_name=run.project_name,
+                    prompt=run.prompt,
+                    task_title=task.title,
+                    task_description=task.description,
+                    prior_artifacts=prior,
+                )
+                result = await agent.run(ctx)
+
+                for spec in result.artifacts:
+                    await artifact_store.save(
+                        run_id=run.id,
+                        task_id=task.id,
+                        name=spec.name,
+                        artifact_type=spec.artifact_type,
+                        path=spec.path,
+                        content=spec.content,
+                    )
+
+                task.status = TaskStatus.COMPLETED.value
+                task.result_summary = result.summary
+                task.prompt_tokens += result.usage.prompt_tokens
+                task.completion_tokens += result.usage.completion_tokens
+                task.estimated_cost_usd += result.usage.estimated_cost_usd
+                task.finished_at = utcnow()
+
+                run.prompt_tokens += result.usage.prompt_tokens
+                run.completion_tokens += result.usage.completion_tokens
+                run.estimated_cost_usd += result.usage.estimated_cost_usd
+                await self._session.commit()
+
+                return {"status": run.status, "error": None}
+            except Exception as exc:
+                task.status = TaskStatus.FAILED.value
+                task.result_summary = str(exc)
+                task.finished_at = utcnow()
+                run.status = RunStatus.FAILED.value
+                await self._session.commit()
+                return {
+                    "next_action": "end",
+                    "status": run.status,
+                    "error": str(exc),
+                }
+
+        async def gate_check_node(state: OrchestratorState) -> dict[str, Any]:
+            run = await self._get_run(run_id)
+            gate_name = state.get("pending_gate_name") or ""
+            latest = await self._latest_gate_decision(run_id, gate_name)
+
+            if latest is None or latest.decision == GateDecisionType.CHANGES_REQUESTED.value:
+                run.status = RunStatus.AWAITING_APPROVAL.value
+                await self._session.commit()
+                return {"next_action": "end", "status": run.status}
+
+            if latest.decision == GateDecisionType.REJECTED.value:
+                run.status = RunStatus.CANCELLED.value
+                await self._session.commit()
+                return {"next_action": "end", "status": run.status}
+
+            run.status = RunStatus.RUNNING.value
+            await self._session.commit()
+            return {"next_action": "spoke", "status": run.status}
+
+        def route_from_hub(state: OrchestratorState) -> str:
+            action = state.get("next_action", "end")
+            if action == "spoke":
+                return "spoke"
+            if action == "gate_check":
+                return "gate_check"
+            return END
+
+        def route_from_spoke(state: OrchestratorState) -> str:
+            if state.get("error"):
+                return END
+            return "hub"
+
+        def route_from_gate(state: OrchestratorState) -> str:
+            if state.get("next_action") == "end":
+                return END
+            return "hub"
+
+        builder = StateGraph(OrchestratorState)
+        builder.add_node("hub", hub_node)
+        builder.add_node("spoke", spoke_node)
+        builder.add_node("gate_check", gate_check_node)
+
+        builder.add_edge(START, "hub")
+        builder.add_conditional_edges(
+            "hub",
+            route_from_hub,
+            {"spoke": "spoke", "gate_check": "gate_check", END: END},
+        )
+        builder.add_conditional_edges("spoke", route_from_spoke, {"hub": "hub", END: END})
+        builder.add_conditional_edges("gate_check", route_from_gate, {"hub": "hub", END: END})
+
+        graph = builder.compile()
+        initial_state: OrchestratorState = {
+            "run_id": run_id,
+            "completed_task_ids": [],
+            "error": None,
+        }
+        return await graph.ainvoke(initial_state)
+
+    async def _get_run(self, run_id: str) -> Run:
+        run = await self._session.get(Run, run_id)
+        if run is None:
+            raise LookupError(f"Run not found: {run_id}")
+        return run
+
+    async def _get_tasks(self, run_id: str) -> list[Task]:
+        stmt = select(Task).where(Task.run_id == run_id).order_by(Task.sequence.asc())
+        return list((await self._session.execute(stmt)).scalars().all())
+
+    async def _latest_gate_decision(self, run_id: str, gate_name: str) -> GateDecision | None:
+        stmt = (
+            select(GateDecision)
+            .where(GateDecision.run_id == run_id, GateDecision.gate_name == gate_name)
+            .order_by(GateDecision.created_at.desc())
+            .limit(1)
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def _load_prior_artifacts(self, run_id: str, workspace: WorkspaceTool) -> dict[str, str]:
+        stmt = (
+            select(Artifact)
+            .where(Artifact.run_id == run_id)
+            .order_by(Artifact.name.asc(), Artifact.version.asc())
+        )
+        artifacts = list((await self._session.execute(stmt)).scalars().all())
+        latest_by_name: dict[str, Artifact] = {}
+        for art in artifacts:
+            latest_by_name[art.name] = art
+        out: dict[str, str] = {}
+        for name, art in latest_by_name.items():
+            if workspace.exists(art.path):
+                out[name] = workspace.read_text(art.path)
+        return out

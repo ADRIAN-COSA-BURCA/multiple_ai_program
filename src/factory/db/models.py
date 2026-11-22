@@ -1,6 +1,7 @@
 """ORM models: runs, tasks, artifacts, gate_decisions."""
 
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     CHAR,
@@ -9,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -28,9 +30,17 @@ class Run(IdMixin, TimestampMixin, Base):
     mode: Mapped[str] = mapped_column(String(32), default="build_new")
     prompt: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    estimated_cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), default=Decimal("0.000000"))
 
-    tasks: Mapped[list["Task"]] = relationship(back_populates="run", cascade="all, delete-orphan")
+    tasks: Mapped[list["Task"]] = relationship(
+        back_populates="run", cascade="all, delete-orphan", order_by="Task.sequence"
+    )
     artifacts: Mapped[list["Artifact"]] = relationship(
+        back_populates="run", cascade="all, delete-orphan"
+    )
+    gate_decisions: Mapped[list["GateDecision"]] = relationship(
         back_populates="run", cascade="all, delete-orphan"
     )
 
@@ -49,6 +59,9 @@ class Task(IdMixin, TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
     depends_on: Mapped[list[str]] = mapped_column(JSON, default=list)
     result_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    estimated_cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), default=Decimal("0.000000"))
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -92,3 +105,5 @@ class GateDecision(IdMixin, CreatedAtMixin, Base):
     decision: Mapped[str] = mapped_column(String(32))
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     decided_by: Mapped[str] = mapped_column(String(100), default="human")
+
+    run: Mapped[Run] = relationship(back_populates="gate_decisions")

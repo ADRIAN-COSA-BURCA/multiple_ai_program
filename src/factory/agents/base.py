@@ -1,0 +1,80 @@
+"""Core BaseAgent abstraction with structured Pydantic output validation."""
+
+from abc import ABC, abstractmethod
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from factory.llm.base import LLMClient, LLMError, LLMMessage, LLMUsage
+from factory.schemas.common import AgentRole, ArtifactType
+
+
+class ArtifactSpec(BaseModel):
+    """One artifact produced by an agent, ready to be persisted by ArtifactStore."""
+
+    name: str = Field(min_length=1, max_length=200)
+    path: str = Field(min_length=1, max_length=500)
+    artifact_type: ArtifactType = ArtifactType.MARKDOWN
+    content: str
+
+
+class AgentContext(BaseModel):
+    """Input envelope passed to every agent."""
+
+    run_id: str
+    task_id: str
+    project_name: str
+    prompt: str
+    task_title: str
+    task_description: str = ""
+    prior_artifacts: dict[str, str] = Field(default_factory=dict)
+
+
+class AgentResult(BaseModel):
+    """Validated output envelope returned by every agent."""
+
+    summary: str
+    artifacts: list[ArtifactSpec] = Field(default_factory=list)
+    raw_output: dict[str, Any] = Field(default_factory=dict)
+    usage: LLMUsage = Field(default_factory=LLMUsage)
+
+
+class BaseAgent[T: BaseModel](ABC):
+    """Abstract base class for all factory agents.
+
+    Each agent executes a single structured LLM call validated against
+    `output_schema`, then converts the parsed model into an `AgentResult`.
+    """
+
+    role: AgentRole
+    system_prompt: str
+    output_schema: type[T]
+    temperature: float = 0.2
+
+    def __init__(self, llm: LLMClient) -> None:
+        self._llm = llm
+
+    @abstractmethod
+    def build_user_prompt(self, ctx: AgentContext) -> str:
+        """Build the user message for this agent from the run/task context."""
+
+    @abstractmethod
+    def to_result(self, parsed: T, usage: LLMUsage) -> AgentResult:
+        """Map the validated structured LLM output into an AgentResult."""
+
+    async def run(self, ctx: AgentContext) -> AgentResult:
+        messages = [
+            LLMMessage(role="system", content=self.system_prompt),
+            LLMMessage(role="user", content=self.build_user_prompt(ctx)),
+        ]
+        response = await self._llm.generate(
+            messages,
+            response_schema=self.output_schema,
+            temperature=self.temperature,
+        )
+        if response.parsed is None:
+            raise LLMError(
+                f"Agent {self.role.value} received no parsed output for "
+                f"{self.output_schema.__name__}"
+            )
+        return self.to_result(response.parsed, response.usage)

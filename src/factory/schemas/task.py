@@ -1,6 +1,7 @@
 """Task (one unit of agent work inside a run) schemas."""
 
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -32,6 +33,9 @@ class TaskRead(ReadModel):
     status: TaskStatus
     depends_on: list[UUID]
     result_summary: str | None
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    estimated_cost_usd: Decimal = Decimal("0.000000")
     started_at: datetime | None
     finished_at: datetime | None
     updated_at: datetime
