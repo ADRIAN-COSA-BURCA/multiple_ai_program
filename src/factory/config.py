@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.8-flash"
 
+    # Isolated disposable test runner (Phase 7B)
+    runner_url: str = "http://runner:8090"
+    runner_mode: Literal["remote", "local_disposable"] = "remote"
+    runner_timeout_seconds: int = 60
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

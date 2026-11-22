@@ -11,7 +11,7 @@ from factory.config import Settings, get_settings
 from factory.db.models import Artifact, GateDecision, Run, Task
 from factory.db.session import get_engine, get_sessionmaker
 from factory.llm import create_llm_client
-from factory.pipelines import execute_run
+from factory.pipelines import execute_apply_fixes, execute_run
 from factory.schemas.common import GateDecisionType, RunMode, RunStatus
 from factory.schemas.run import RunCreate
 
@@ -115,6 +115,21 @@ async def _run(args: argparse.Namespace, settings: Settings) -> int:
                 await session.commit()
 
             await _print_summary(session, run, workspace)
+            if (
+                args.command == "ingest"
+                and getattr(args, "apply", False)
+                and run.status == RunStatus.COMPLETED.value
+            ):
+                print("\nApplying approved fix plan to disposable working copy...")
+                ver = await execute_apply_fixes(session, run.id, llm, settings.workspaces_dir)
+                await session.refresh(run)
+                print(
+                    f"Verification verdict: {ver['status']} "
+                    f"(baseline: {ver['baseline']['passed_count']} passed / "
+                    f"{ver['baseline']['failed_count']} failed -> "
+                    f"final: {ver['final']['passed_count']} passed / "
+                    f"{ver['final']['failed_count']} failed)"
+                )
             ok = {RunStatus.COMPLETED.value, RunStatus.AWAITING_APPROVAL.value}
             return 0 if run.status in ok else 1
     finally:
@@ -145,6 +160,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Override LLM_PROVIDER (fake = offline demo, no API key needed)",
     )
     ingest_cmd.add_argument("--yes", action="store_true", help="Auto-approve human gates")
+    ingest_cmd.add_argument(
+        "--apply",
+        action="store_true",
+        help="Explicitly apply the approved fix plan to a disposable working copy and verify",
+    )
 
     args = parser.parse_args(argv)
     settings = get_settings()

@@ -14,7 +14,7 @@ A multi-agent engineering platform built as a modular monolith (FastAPI, SQLAlch
 - [x] **Phase 6B: Reviewer Feedback Loop (`changes_requested` Rework)** — Completed (73 backend tests)
 - [x] **Phase 6C: Startup Recovery & Security Reviewer Agent** — Completed (75 backend tests)
 - [x] **Phase 7A: Full-Stack & Multi-Language Support** — Completed (79 backend tests)
-- [ ] **Phase 7B: Ingest-to-Refactor (Apply Fixes on Existing Apps) & Diff Viewer** — Next
+- [x] **Phase 7B: Ingest-to-Refactor (Apply Fixes on Existing Apps) & Diff Viewer** — Completed (86 backend tests + Next.js build + live Todo API acceptance verified)
 - [ ] **Phase 6D: Redis Job Queue & Qdrant Semantic Search** — Optional scale-up
 
 ---
@@ -198,7 +198,7 @@ Phase 5 added a Next.js + TypeScript dashboard (`web/`) running alongside the Fa
 
 ## Phase 6A: Automated Test Execution & Self-Healing Loop (Completed)
 
-Phase 6A upgraded the `build_new` pipeline from a code generator into a verified build-test-fix loop: every generated Python project is automatically tested in isolation, and failures are fed back to the Backend agent for up to 2 automatic repair cycles.
+Phase 6A upgraded the `build_new` pipeline from a code generator into a verified build-test-fix loop: generated Python projects can run tests in a subprocess inside the API container, and failures are fed back to the Backend agent for up to 2 automatic repair cycles.
 
 ### Updated `build_new` Pipeline
 
@@ -211,7 +211,7 @@ Product Manager -> Architect -> [design_review] -> Tech Lead -> Backend -> QA Ve
 
 | Component | Location | Details |
 |---|---|---|
-| Isolated pytest runner | `src/factory/tools/test_runner.py` | Runs `pytest -q --tb=short -p no:cacheprovider` inside the run workspace with a 60s timeout and a sanitized environment stripped of all API keys and database credentials. Renders `docs/test_report.md`. |
+| Subprocess pytest runner (not a sandbox) | `src/factory/tools/test_runner.py` | Runs `pytest -q --tb=short -p no:cacheprovider` inside the run workspace with a 60s timeout and a reduced environment that omits configured credentials but does not prevent filesystem or network access. Renders `docs/test_report.md`. |
 | Backend repair mode | `src/factory/agents/backend.py` | Added `BackendAgent.repair(...)` which receives the current workspace files and failing pytest tracebacks and returns complete patched files. |
 | QA Verifier agent | `src/factory/agents/qa.py`, `schemas/common.py` | Added `AgentRole.QA` and `QAVerifierAgent`: runs tests, triggers up to 2 self-healing repair cycles on failure, persists patched files as new artifact versions (`v2`/`v3`), tracks repair tokens/cost, and emits `docs/test_report.md`. |
 | Pipeline integration | `src/factory/pipelines/build_new.py`, `orchestrator/graph.py`, `agents/base.py` | Wired `QAVerifierAgent` as step 5 of `BUILD_NEW_STEPS` and passed `workspace_root` in `AgentContext`. |
@@ -271,19 +271,69 @@ PM -> Architect -> [design_review] -> Tech Lead -> Backend -> Frontend -> QA Mul
 |---|---|---|
 | Frontend Engineer agent | `src/factory/agents/frontend.py`, `schemas/common.py`, `llm/demo.py` | Added `AgentRole.FRONTEND` and `FrontendAgent`: reads `prd`, `architecture`, `tasks`, and `backend_notes`, writes complete UI files under `frontend/` plus `docs/frontend.md`, and includes a canned HTML/CSS/JS demo frontend. |
 | Three-tier stack-aware prompts | `src/factory/agents/architect.py`, `agents/backend.py` | Updated Architect and Backend prompts to design and build three-tier web applications across Python/FastAPI, PHP/MySQL, Node/TS, Java, and Next.js/React/HTML/CSS/JS. |
-| Multi-language test & syntax runner | `src/factory/tools/test_runner.py`, `Dockerfile` | Auto-detects and runs `pytest` (Python), `node --check` (JavaScript), `tsc --noEmit` & `npm test` (TypeScript/Node projects), and `php -l` (PHP) inside an isolated environment stripped of secrets. Added `nodejs`, `npm`, and `php-cli` to the API image. |
+| Multi-language test & syntax runner | `src/factory/tools/test_runner.py`, `Dockerfile` | Auto-detects and runs `pytest` (Python), `node --check` (JavaScript), `tsc --noEmit` & `npm test` (TypeScript/Node projects), and `php -l` (PHP) in an API-container subprocess with a reduced environment (not sandboxed). Added `nodejs`, `npm`, and `php-cli` to the API image. |
 | Java & polyglot scanner | `src/factory/ingestion/scanner.py` | Added Java (`.java`, `pom.xml`, `build.gradle`) language detection and class/interface/record symbol extraction alongside Python AST, TS, JS, and PHP. |
 | Automated tests | `tests/test_fullstack.py`, plus pipeline/API/rework/LLM updates | Expanded suite from 75 to 79 tests covering `FrontendAgent`, Python + JS multi-language verification (including catching JS syntax errors), Java/PHP scanning, and the 7-step full-stack pipeline. |
 
 ---
 
-## Future Roadmap
+## Phase 7B: Ingest-to-Refactor, Isolated Runner & Git Diff Viewer (Completed)
 
-1. **Phase 7B — Ingest-to-Refactor & Git Diff Viewer:** Let `ingest_existing` actually apply code fixes and new tests to existing web apps (not just audit them), run multi-language verification + self-healing, and display unified Git diffs in the dashboard.
-2. **Phase 7C — Multi-Provider LLMs:** Add OpenAI, Anthropic, and local Ollama providers to `src/factory/llm/` and the dashboard dropdown.
-3. **Phase 6D — Redis Job Queue & Qdrant Semantic Search:** Optional scale-up for concurrent workers and very large repositories.
+Phase 7B implemented both mandatory deliverables: an isolated disposable test runner and an explicit, human-approved **Ingest-to-Refactor** workflow with bounded self-healing repair and a **Git Diff** review tab in the Next.js dashboard.
+
+### What Was Accomplished
+
+| Component | Location | Details |
+|---|---|---|
+| Isolated disposable test runner | `src/factory/runner_service.py`, `docker-compose.yml`, `src/factory/tools/test_runner.py` | Added a dedicated `runner` container (`http://runner:8090`) on an internal-only Docker network (`runner_net: internal: true`) with `read_only: true`, bounded `/tmp` tmpfs (`128m`), `mem_limit: 512m`, `pids_limit: 128`, `cpus: 1.0`, `no-new-privileges`, POSIX `RLIMIT_*` caps, no `.env`, no factory checkout mount, no DB access, and no Docker socket. Accepts only a validated project file snapshot, parses pytest counts (`passed`/`failed`/`errors`/`skipped`), distinguishes `passed` / `failed` / `not_run`, and fails closed (`not_run`) when unavailable without falling back to in-API execution. |
+| Ingest-to-refactor & bounded repair | `src/factory/pipelines/refactor.py`, `src/factory/agents/backend.py`, `src/factory/tools/workspace.py` | Existing-project ingestion remains audit-only by default. `POST /runs/{run_id}/apply` (and `factory ingest --apply`) requires an approved `gap_review` gate and `docs/tasks.md`, creates a disposable working copy `workspaces/<run_id>/work/` with a recorded Git baseline commit, runs the baseline suite, applies scoped edits while rejecting out-of-scope paths, test tampering/skipping, symlinks, `.git`, and `.env*` files, reruns the unchanged test suite, and allows up to 2 narrowly scoped repair attempts. Preserves the working-copy patch even when verification fails or is `not_run`. |
+| Run-scoped diff & verification API | `src/factory/api/routers/runs.py`, `src/factory/tools/git.py`, `src/factory/schemas/run.py` | Added `POST /runs/{run_id}/apply` and `GET /runs/{run_id}/diff`, returning baseline/working commit SHAs, original-source tree-digest verification (`original_unchanged`), baseline vs. final test counts, repair count, structured changed-file hunks with old/new line numbers, `is_test` flags, and bounded unified patch text. |
+| Dashboard Git Diff tab | `web/app/page.tsx`, `web/lib/api.ts`, `web/app/globals.css` | Added **Apply Approved Fix Plan** on approved `ingest_existing` runs and a **Git Diff** tab beside **Artifacts** showing baseline → working copy status, original-repository-unchanged indicator, baseline vs. after-fix verification counts, **View test report** shortcut, changed-file list with test-file flags (stacking above the diff on narrow screens), text-rendered unified diff with line numbers and `+`/`−` markers, **Copy patch** / **Download patch** actions, and clear states for `AUDIT ONLY` (no patch yet), loading, no changes, failed verification, `NOT RUN`, and API errors. |
+| Automated tests & acceptance | `tests/test_phase7b.py`, `tests/test_qa_self_heal.py`, `tests/test_fullstack.py` | Expanded suite from 79 to 86 tests covering the isolated runner endpoints, fail-closed `not_run` behavior, out-of-scope & test-tampering rejection, exhausted repair limits, HTTP `/apply` and `/diff` guards, and the Todo API validation-error acceptance test (`11 passed, 3 failed` baseline → `14 passed, 0 failed` after fix, original fixture verified untouched). |
+
+### How to Run Ingest-to-Refactor
+
+1. Start the 4-service stack (`mysql`, `runner`, `api`, `web`):
+   ```powershell
+   docker compose up -d --build
+   ```
+2. Open **http://localhost:3000**, select **Ingest existing repository**, enter a source path (for example `/app/workspaces/cf9cad33-72ef-4f8f-8609-9ffacde89056`), and start the run.
+3. Review `docs/repo_map.md` and `docs/gap_analysis.md`, then click **Approve & Resume** at `gap_review`.
+4. Once the audit completes, click **Apply Approved Fix Plan** and inspect the **Git Diff** tab.
+5. Over CLI (offline demo):
+   ```powershell
+   docker compose exec api factory ingest --project todo-fix --source /app/workspaces/cf9cad33-72ef-4f8f-8609-9ffacde89056 --prompt "Fix RequestValidationError JSON serialization in app/main.py" --provider fake --yes --apply
+   ```
+
+### Verification Results (Phase 7B)
+
+- `docker compose up -d --build` — `mysql`, `runner`, `api` healthy; `web` running.
+- `docker compose exec -T api ruff check .` — All checks passed.
+- `docker compose exec -T api pytest -v` — **86 passed** (including `test_remote_isolated_runner_executes_todo_fixture` against `http://runner:8090`, `test_phase7b_todo_api_acceptance_end_to_end`, `test_phase7b_http_flow_and_diff_api`, and `test_phase7b_failure_paths_unavailable_runner_exhausted_repair_and_scope_guard`).
+- `docker compose exec -T web npm run typecheck` (`tsc --noEmit`) — passed with zero errors.
+- `docker compose exec -T web npm run build` (`next build`) — production build succeeded.
+- Live browser flow on `http://localhost:3000` — verified `API OK · DB OK`, audit-only `No patch yet` state, `gap_review` approval, **Apply Approved Fix Plan**, and **Git Diff** rendering `Baseline: 11 passed · 3 failed` → `After fix: 14 passed · 0 failed` with `Original repository unchanged`.
+
+### Current Limitations
+
+- **Dependency installation in offline runner:** `runner` has no network access (`internal: true`) and uses preinstalled Python packages in `/opt/venv`. TypeScript/Node (`tsc --noEmit`, `npm test`) only execute when `node_modules` is already present in the snapshot; otherwise they report `NOT RUN`.
+- **PHP / Java verification:** PHP currently runs `php -l` syntax checks only, and Java has scanner detection (`pom.xml`, `build.gradle`, `.java` symbols) without Maven/Gradle build or integration test execution yet.
+- **No automatic push/merge:** Patches remain in `workspaces/<run_id>/work/` for review, copy, or download.
+
+
+
+
+## Later roadmap
+
+- **Multi-provider LLMs:** Add OpenAI, Anthropic and local Ollama after the Phase 7B workflow is verified.
+- **Optional scale-up:** Revisit Redis and Qdrant when workload or repository size warrants them.
 
 ---
+
+
+
+
+
 
 ## Quick Start (Windows PowerShell, Docker Desktop Running)
 

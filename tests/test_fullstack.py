@@ -65,15 +65,17 @@ def test_multilang_runner_checks_python_and_javascript(tmp_path):
     ws.write_text("tests/test_ok.py", "def test_one():\n    assert 1 + 1 == 2\n")
     ws.write_text("frontend/app.js", "const x = 42;\nconsole.log(x);\n")
 
-    res = run_workspace_tests(ws.root)
+    res = run_workspace_tests(ws.root, runner_mode="local_disposable")
     assert res.passed is True
+    assert res.verdict == "passed"
     assert "pytest" in res.command
     assert "node --check" in res.command
 
     # Introduce a JS syntax error and verify the runner catches it.
     ws.write_text("frontend/app.js", "function broken( {\n")
-    bad = run_workspace_tests(ws.root)
+    bad = run_workspace_tests(ws.root, runner_mode="local_disposable")
     assert bad.passed is False
+    assert bad.verdict == "failed"
     assert "node --check" in bad.stderr
 
 

@@ -16,12 +16,35 @@ services:
       - "${MYSQL_HOST_PORT:-3307}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
+    networks:
+      - factory_net
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
       interval: 5s
       timeout: 5s
       retries: 30
       start_period: 30s
+
+  runner:
+    build: .
+    restart: unless-stopped
+    command: ["uvicorn", "factory.runner_service:runner_app", "--host", "0.0.0.0", "--port", "8090"]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=128m
+    mem_limit: 512m
+    pids_limit: 128
+    cpus: 1.0
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - runner_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
   api:
     build: .
@@ -30,13 +53,20 @@ services:
     environment:
       MYSQL_HOST: mysql
       MYSQL_PORT: "3306"
+      RUNNER_URL: "http://runner:8090"
+      RUNNER_MODE: "remote"
       WATCHFILES_FORCE_POLLING: "true"
     ports:
       - "${API_PORT:-8000}:8000"
     volumes:
       - ./:/app
+    networks:
+      - factory_net
+      - runner_net
     depends_on:
       mysql:
+        condition: service_healthy
+      runner:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=3).status == 200 else 1)"]
@@ -57,9 +87,16 @@ services:
       - ./web:/app
       - web_node_modules:/app/node_modules
       - web_next:/app/.next
+    networks:
+      - factory_net
     depends_on:
       api:
         condition: service_healthy
+
+networks:
+  factory_net:
+  runner_net:
+    internal: true
 
 volumes:
   mysql_data:

@@ -11,21 +11,31 @@ from factory.schemas.common import (
     TaskStatus,
 )
 from factory.schemas.run import (
+    ApplyFixesRequest,
+    DiffFileRead,
+    DiffHunkRead,
+    DiffLineRead,
     GateDecisionCreate,
     GateDecisionRead,
     GateDecisionSubmit,
     RunCreate,
     RunDetailRead,
+    RunDiffRead,
     RunRead,
+    TestSuiteVerdictRead,
 )
 from factory.schemas.task import TaskCreate, TaskRead
 
 __all__ = [
     "AgentRole",
+    "ApplyFixesRequest",
     "ArtifactContentRead",
     "ArtifactCreate",
     "ArtifactRead",
     "ArtifactType",
+    "DiffFileRead",
+    "DiffHunkRead",
+    "DiffLineRead",
     "GateDecisionCreate",
     "GateDecisionRead",
     "GateDecisionSubmit",
@@ -33,10 +43,12 @@ __all__ = [
     "HealthResponse",
     "RunCreate",
     "RunDetailRead",
+    "RunDiffRead",
     "RunMode",
     "RunRead",
     "RunStatus",
     "TaskCreate",
     "TaskRead",
     "TaskStatus",
+    "TestSuiteVerdictRead",
 ]

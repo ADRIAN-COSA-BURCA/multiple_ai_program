@@ -60,7 +60,7 @@ class QAVerifierAgent(BaseAgent[_UnusedQASchema]):
         attempts.append(result)
 
         for repair_num in range(1, self._max_repair_attempts + 1):
-            if result.passed:
+            if result.passed or result.verdict == "not_run" or result.skipped:
                 break
 
             existing_files = {
@@ -98,8 +98,9 @@ class QAVerifierAgent(BaseAgent[_UnusedQASchema]):
             )
         ]
 
-        if result.skipped:
-            summary = "Test execution skipped (no Python test files found)."
+        if result.verdict == "not_run" or result.skipped:
+            reason = result.not_run_reason or "no runnable test files found"
+            summary = f"NOT RUN: {reason}"
         elif result.passed and len(attempts) == 1:
             summary = f"PASS: All tests passed on attempt 1 ({result.summary})."
         elif result.passed:
@@ -117,6 +118,7 @@ class QAVerifierAgent(BaseAgent[_UnusedQASchema]):
             summary=summary,
             artifacts=artifacts,
             raw_output={
+                "verdict": result.verdict,
                 "passed": result.passed,
                 "attempts": len(attempts),
                 "repaired_files": sorted(patched_specs.keys()),

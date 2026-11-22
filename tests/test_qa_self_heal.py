@@ -18,8 +18,11 @@ def test_runner_passes_and_strips_sensitive_env(tmp_path, monkeypatch):
         "    assert 'MYSQL_PASSWORD' not in os.environ\n",
     )
 
-    res = run_workspace_tests(ws.root)
+    res = run_workspace_tests(ws.root, runner_mode="local_disposable")
     assert res.passed is True
+    assert res.verdict == "passed"
+    assert res.passed_count == 1
+    assert res.failed_count == 0
     assert res.exit_code == 0
     assert res.skipped is False
 
@@ -31,8 +34,9 @@ def test_runner_enforces_timeout(tmp_path):
         "import time\n\ndef test_hang():\n    time.sleep(5)\n",
     )
 
-    res = run_workspace_tests(ws.root, timeout_seconds=1)
+    res = run_workspace_tests(ws.root, timeout_seconds=1, runner_mode="local_disposable")
     assert res.passed is False
+    assert res.verdict == "failed"
     assert res.timed_out is True
     assert res.exit_code == 124
 
@@ -41,12 +45,33 @@ def test_runner_skips_when_no_tests_present(tmp_path):
     ws = WorkspaceTool(tmp_path / "run-empty")
     ws.write_text("app/main.py", "x = 1\n")
 
-    res = run_workspace_tests(ws.root)
-    assert res.passed is True
+    res = run_workspace_tests(ws.root, runner_mode="local_disposable")
+    assert res.passed is False
+    assert res.verdict == "not_run"
     assert res.skipped is True
 
 
-async def test_qa_self_healing_fixes_bug_and_writes_report(tmp_path):
+def test_runner_fails_closed_when_remote_unavailable(tmp_path):
+    ws = WorkspaceTool(tmp_path / "run-unavail")
+    ws.write_text("tests/test_one.py", "def test_one():\n    assert 1 == 1\n")
+
+    res = run_workspace_tests(
+        ws.root,
+        runner_mode="remote",
+        runner_url="http://127.0.0.1:9",
+        timeout_seconds=2,
+    )
+    assert res.passed is False
+    assert res.verdict == "not_run"
+    assert res.skipped is True
+    assert "Isolated runner unavailable" in (res.not_run_reason or "")
+
+
+async def test_qa_self_healing_fixes_bug_and_writes_report(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUNNER_MODE", "local_disposable")
+    from factory.config import get_settings
+
+    get_settings.cache_clear()
     ws = WorkspaceTool(tmp_path / "run-heal")
     # Deliberate bug in app/calc.py so attempt 1 fails.
     ws.write_text("app/__init__.py", "")

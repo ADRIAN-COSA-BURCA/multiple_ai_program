@@ -20,6 +20,15 @@ from factory.db.base import Base
 from factory.db.session import get_engine, get_session
 
 
+@pytest.fixture(autouse=True)
+def _default_test_runner_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Default unit tests to local_disposable snapshot runner unless overridden by a test."""
+    monkeypatch.setenv("RUNNER_MODE", "local_disposable")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
 @pytest.fixture
 async def sqlite_engine(tmp_path: Path) -> AsyncIterator[AsyncEngine]:
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'test.db'}")
@@ -54,7 +63,9 @@ async def _client_for(engine: AsyncEngine, workspaces_dir: Path) -> AsyncClient:
     app.dependency_overrides[get_session_factory] = lambda: maker
     # Offline demo LLM and an isolated workspace folder: no network, no real files.
     app.dependency_overrides[get_settings] = lambda: Settings(
-        llm_provider="fake", workspaces_dir=workspaces_dir
+        llm_provider="fake",
+        workspaces_dir=workspaces_dir,
+        runner_mode="local_disposable",
     )
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 

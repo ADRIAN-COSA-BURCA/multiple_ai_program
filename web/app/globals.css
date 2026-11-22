@@ -366,3 +366,134 @@ pre.code-viewer {
   color: var(--muted);
   font-size: 12.5px;
 }
+
+.tab-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+}
+
+.tab-btn {
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 6px;
+}
+
+.tab-btn.active {
+  border-color: var(--accent);
+  color: var(--text);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.verification-box {
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+.verification-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 14px;
+  align-items: center;
+}
+
+@media (max-width: 960px) {
+  .verification-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.diff-grid {
+  display: grid;
+  grid-template-columns: 270px 1fr;
+  gap: 14px;
+}
+
+@media (max-width: 960px) {
+  .diff-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.diff-viewer {
+  background: #060a14;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: auto;
+  max-height: 560px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.diff-hunk-header {
+  background: #131c31;
+  color: #93c5fd;
+  padding: 4px 10px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.diff-table tr.diff-line-add {
+  background: rgba(34, 197, 94, 0.14);
+}
+
+.diff-table tr.diff-line-del {
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.diff-lineno {
+  width: 44px;
+  padding: 1px 6px;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+  border-right: 1px solid var(--border);
+  font-size: 11.5px;
+}
+
+.diff-marker {
+  width: 22px;
+  padding: 1px 4px;
+  text-align: center;
+  font-weight: 700;
+  user-select: none;
+}
+
+.diff-line-add .diff-marker {
+  color: #86efac;
+}
+
+.diff-line-del .diff-marker {
+  color: #fca5a5;
+}
+
+.diff-code {
+  padding: 1px 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.badge.passed { background: rgba(34, 197, 94, 0.2); color: #86efac; }
+.badge.not_run,
+.badge.not_applied { background: rgba(245, 158, 11, 0.22); color: #fcd34d; }
+.badge.test-flag {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fcd34d;
+  margin-left: 6px;
+}

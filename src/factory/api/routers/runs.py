@@ -18,16 +18,22 @@ from factory.db.session import get_session
 from factory.llm import LLMClient
 from factory.pipelines import (
     PipelineNotAvailableError,
+    RefactorPreconditionError,
+    build_run_diff_payload,
+    check_apply_preconditions,
+    execute_apply_fixes_in_background,
     execute_run_in_background,
     gate_names_for,
     steps_for,
 )
 from factory.schemas import (
+    ApplyFixesRequest,
     ArtifactContentRead,
     GateDecisionRead,
     GateDecisionSubmit,
     RunCreate,
     RunDetailRead,
+    RunDiffRead,
     RunRead,
     RunStatus,
 )
@@ -295,3 +301,79 @@ async def download_workspace(
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@router.post("/{run_id}/apply", response_model=RunRead, status_code=status.HTTP_202_ACCEPTED)
+async def apply_approved_fixes(
+    run_id: UUID,
+    background: BackgroundTasks,
+    session: SessionDep,
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
+    llm: Annotated[LLMClient, Depends(get_llm_client)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    payload: ApplyFixesRequest | None = None,
+) -> Run:
+    """Explicit action to apply the approved fix plan to a disposable working copy and verify."""
+    run = await _get_run_or_404(session, run_id)
+    try:
+        await check_apply_preconditions(session, run)
+    except RefactorPreconditionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+    allowed_from = {RunStatus.COMPLETED, RunStatus.FAILED}
+    result = await session.execute(
+        update(Run)
+        .where(Run.id == run.id, Run.status.in_([s.value for s in allowed_from]))
+        .values(status=RunStatus.RUNNING.value)
+    )
+    await session.commit()
+    if result.rowcount != 1:
+        await session.refresh(run)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Run is '{run.status}'; finish or pause the audit run before applying fixes.",
+        )
+
+    await session.refresh(run)
+    scope_override = payload.scope_files if payload else None
+    background.add_task(
+        execute_apply_fixes_in_background,
+        run.id,
+        session_factory,
+        llm,
+        settings.workspaces_dir,
+        scope_override,
+    )
+    return run
+
+
+@router.get("/{run_id}/diff", response_model=RunDiffRead)
+async def get_run_diff(
+    run_id: UUID,
+    session: SessionDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> RunDiffRead:
+    """Return the recorded Git baseline vs working copy diff and isolated test verification."""
+    stmt = (
+        select(Run)
+        .where(Run.id == str(run_id))
+        .options(selectinload(Run.artifacts))
+    )
+    run = (await session.execute(stmt)).scalar_one_or_none()
+    if run is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+
+    workspace_root = (settings.workspaces_dir / run.id).resolve()
+    try:
+        workspace_root.relative_to(settings.workspaces_dir.resolve())
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid run workspace path",
+        ) from exc
+
+    diff_data = build_run_diff_payload(run, workspace_root, list(run.artifacts))
+    return RunDiffRead.model_validate(diff_data)

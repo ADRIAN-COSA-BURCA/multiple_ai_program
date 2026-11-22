@@ -275,12 +275,49 @@ DEMO_RESPONSES: dict[str, dict[str, Any]] = {
 
 
 def demo_responder(messages: list[LLMMessage], response_schema: type[BaseModel] | None) -> Any:
-    """Fallback for FakeLLMClient: answer by output schema name."""
+    """Fallback for FakeLLMClient: answer by output schema name (with refactor awareness)."""
     if response_schema is None:
         return "Offline demo response."
+    schema_name = response_schema.__name__
+    user_text = "\n".join(m.content for m in messages if m.role == "user")
+
+    # When refactoring or repairing a project that has RequestValidationError with raw exc.errors():
+    if (
+        schema_name == "BackendOutput"
+        and "RequestValidationError" in user_text
+        and "exc.errors()" in user_text
+    ):
+        import re
+
+        m = re.search(
+            r"### `app/main\.py`\n```\n(.*?)\n```\n\n(?:### |## )",
+            user_text,
+            re.DOTALL,
+        )
+        if m and "jsonable_encoder(exc.errors())" not in m.group(1):
+            orig_main = m.group(1)
+            patched_main = orig_main.replace(
+                "from fastapi import",
+                "from fastapi.encoders import jsonable_encoder\nfrom fastapi import",
+                1,
+            ).replace(
+                'content={"detail": exc.errors()}',
+                'content={"detail": jsonable_encoder(exc.errors())}',
+            )
+            if not patched_main.endswith("\n"):
+                patched_main += "\n"
+            return {
+                "summary": (
+                    "Wrapped exc.errors() with jsonable_encoder in validation_exception_handler "
+                    "so custom Pydantic ValueError objects serialize cleanly to HTTP 400 JSON."
+                ),
+                "files": [{"path": "app/main.py", "content": patched_main}],
+                "run_instructions": "pytest -q",
+            }
+
     try:
-        return DEMO_RESPONSES[response_schema.__name__]
+        return DEMO_RESPONSES[schema_name]
     except KeyError as exc:
         raise LLMError(
-            f"Offline demo mode has no canned answer for {response_schema.__name__}"
+            f"Offline demo mode has no canned answer for {schema_name}"
         ) from exc

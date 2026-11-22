@@ -42,6 +42,15 @@ class WorkspaceTool:
         if any(part.lower() == ".git" for part in posix.parts):
             raise WorkspaceBoundaryError(f"The .git folder is off limits: {relative_path}")
 
+        # Reject any symlink component along the path inside the workspace.
+        cursor = self._root
+        for part in posix.parts:
+            cursor = cursor / part
+            if cursor.is_symlink():
+                raise WorkspaceBoundaryError(
+                    f"Symlink paths are forbidden inside the workspace: {relative_path}"
+                )
+
         target = (self._root / Path(*posix.parts)).resolve()
         try:
             rel_resolved = target.relative_to(self._root)

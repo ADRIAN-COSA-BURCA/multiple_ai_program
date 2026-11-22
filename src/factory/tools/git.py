@@ -1,12 +1,212 @@
-"""Minimal Git wrapper: one local repository per generated project workspace."""
+"""Minimal Git wrapper: local repository commits and structured unified diff parsing."""
 
+from __future__ import annotations
+
+import re
 import shutil
 import subprocess
+from dataclasses import dataclass, field
 from pathlib import Path
+
+_HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")
 
 
 class GitError(RuntimeError):
     """Raised when git is missing or a git command fails."""
+
+
+@dataclass(frozen=True, slots=True)
+class DiffLine:
+    line_type: str  # "add" | "del" | "context"
+    marker: str  # "+" | "-" | " "
+    old_lineno: int | None
+    new_lineno: int | None
+    content: str
+
+
+@dataclass(frozen=True, slots=True)
+class DiffHunk:
+    header: str
+    old_start: int
+    old_count: int
+    new_start: int
+    new_count: int
+    lines: list[DiffLine] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class DiffFileEntry:
+    path: str
+    status: str  # "modified" | "added" | "deleted"
+    additions: int
+    deletions: int
+    is_test: bool
+    patch: str
+    hunks: list[DiffHunk] = field(default_factory=list)
+
+
+def is_test_file_path(path: str) -> bool:
+    normalised = path.replace("\\", "/").lower()
+    parts = normalised.split("/")
+    filename = parts[-1] if parts else normalised
+    test_suffixes = ("_test.py", ".test.ts", ".test.tsx", ".test.js", ".spec.ts", ".spec.js")
+    return (
+        "tests" in parts
+        or "test" in parts
+        or "__tests__" in parts
+        or filename.startswith("test_")
+        or filename.endswith(test_suffixes)
+        or filename == "conftest.py"
+    )
+
+
+def parse_unified_file_patch(patch_text: str) -> tuple[list[DiffHunk], int, int]:
+    """Parse a single-file unified git diff into structured hunks with old/new line numbers."""
+    hunks: list[DiffHunk] = []
+    current_lines: list[DiffLine] = []
+    current_meta: tuple[str, int, int, int, int] | None = None
+    old_ln = 0
+    new_ln = 0
+    additions = 0
+    deletions = 0
+
+    def _flush() -> None:
+        nonlocal current_meta, current_lines
+        if current_meta is not None:
+            hdr, os_, oc, ns, nc = current_meta
+            hunks.append(
+                DiffHunk(
+                    header=hdr,
+                    old_start=os_,
+                    old_count=oc,
+                    new_start=ns,
+                    new_count=nc,
+                    lines=list(current_lines),
+                )
+            )
+        current_meta = None
+        current_lines = []
+
+    skip_prefixes = (
+        "diff --git ",
+        "index ",
+        "--- ",
+        "+++ ",
+        "new file mode",
+        "deleted file mode",
+    )
+    for raw_line in patch_text.splitlines():
+        if raw_line.startswith(skip_prefixes):
+            continue
+        m = _HUNK_HEADER_RE.match(raw_line)
+        if m:
+            _flush()
+            old_start = int(m.group(1))
+            old_count = int(m.group(2)) if m.group(2) is not None else 1
+            new_start = int(m.group(3))
+            new_count = int(m.group(4)) if m.group(4) is not None else 1
+            current_meta = (raw_line, old_start, old_count, new_start, new_count)
+            old_ln = old_start
+            new_ln = new_start
+            continue
+
+        if current_meta is None:
+            continue
+
+        if raw_line.startswith("+"):
+            additions += 1
+            current_lines.append(
+                DiffLine(
+                    line_type="add",
+                    marker="+",
+                    old_lineno=None,
+                    new_lineno=new_ln,
+                    content=raw_line[1:],
+                )
+            )
+            new_ln += 1
+        elif raw_line.startswith("-"):
+            deletions += 1
+            current_lines.append(
+                DiffLine(
+                    line_type="del",
+                    marker="-",
+                    old_lineno=old_ln,
+                    new_lineno=None,
+                    content=raw_line[1:],
+                )
+            )
+            old_ln += 1
+        elif raw_line.startswith(" "):
+            current_lines.append(
+                DiffLine(
+                    line_type="context",
+                    marker=" ",
+                    old_lineno=old_ln,
+                    new_lineno=new_ln,
+                    content=raw_line[1:],
+                )
+            )
+            old_ln += 1
+            new_ln += 1
+        elif raw_line.startswith("\\ No newline at end of file"):
+            continue
+
+    _flush()
+    return hunks, additions, deletions
+
+
+def parse_unified_diff(
+    full_patch: str,
+    status_map: dict[str, str] | None = None,
+) -> list[DiffFileEntry]:
+    """Split a full multi-file `git diff` into structured DiffFileEntry objects."""
+    if not full_patch.strip():
+        return []
+
+    status_lookup = status_map or {}
+    chunks: list[tuple[str, list[str]]] = []
+    current_path: str | None = None
+    current_buf: list[str] = []
+
+    for line in full_patch.splitlines():
+        if line.startswith("diff --git "):
+            if current_path is not None:
+                chunks.append((current_path, current_buf))
+            # Extract b/<path>
+            parts = line.split(" b/", 1)
+            current_path = parts[1].strip() if len(parts) == 2 else line
+            current_buf = [line]
+        else:
+            if current_path is not None:
+                current_buf.append(line)
+
+    if current_path is not None:
+        chunks.append((current_path, current_buf))
+
+    entries: list[DiffFileEntry] = []
+    for path, buf in chunks:
+        file_patch = "\n".join(buf) + "\n"
+        hunks, adds, dels = parse_unified_file_patch(file_patch)
+        raw_status = status_lookup.get(path, "")
+        if raw_status.startswith("A") or "new file mode" in file_patch:
+            st = "added"
+        elif raw_status.startswith("D") or "deleted file mode" in file_patch:
+            st = "deleted"
+        else:
+            st = "modified"
+        entries.append(
+            DiffFileEntry(
+                path=path,
+                status=st,
+                additions=adds,
+                deletions=dels,
+                is_test=is_test_file_path(path),
+                patch=file_patch,
+                hunks=hunks,
+            )
+        )
+    return entries
 
 
 class GitTool:
@@ -27,7 +227,7 @@ class GitTool:
     def is_available() -> bool:
         return shutil.which("git") is not None
 
-    def _run(self, *args: str) -> str:
+    def _run(self, *args: str, strip: bool = True) -> str:
         if not self.is_available():
             raise GitError("git executable not found")
         cmd = [
@@ -53,7 +253,7 @@ class GitTool:
             raise GitError(f"git {args[0]} could not run: {exc}") from exc
         if proc.returncode != 0:
             raise GitError(f"git {args[0]} failed: {proc.stderr.strip() or proc.stdout.strip()}")
-        return proc.stdout.strip()
+        return proc.stdout.strip() if strip else proc.stdout
 
     def ensure_repo(self) -> None:
         self._root.mkdir(parents=True, exist_ok=True)
@@ -68,6 +268,37 @@ class GitTool:
             return None
         self._run("commit", "-m", message)
         return self._run("rev-parse", "--short", "HEAD")
+
+    def head_sha(self, *, short: bool = False) -> str | None:
+        if not (self._root / ".git").exists():
+            return None
+        args = ["rev-parse", "--short", "HEAD"] if short else ["rev-parse", "HEAD"]
+        try:
+            return self._run(*args)
+        except GitError:
+            return None
+
+    def diff_from(self, base_ref: str, target_ref: str = "HEAD") -> tuple[str, list[DiffFileEntry]]:
+        """Return (raw_unified_patch, structured_files) comparing `base_ref` to `target_ref`."""
+        if not (self._root / ".git").exists():
+            return "", []
+        name_status_out = self._run("diff", "--name-status", base_ref, target_ref)
+        status_map: dict[str, str] = {}
+        for line in name_status_out.splitlines():
+            parts = line.split("\t")
+            if len(parts) >= 2:
+                status_map[parts[-1].strip()] = parts[0].strip()
+
+        raw_patch = self._run(
+            "diff",
+            "--no-color",
+            "--unified=3",
+            base_ref,
+            target_ref,
+            strip=False,
+        )
+        entries = parse_unified_diff(raw_patch, status_map)
+        return raw_patch, entries
 
     def log(self) -> list[str]:
         """Commit subjects, oldest first."""

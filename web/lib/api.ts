@@ -79,6 +79,73 @@ export interface RunDetail extends RunSummary {
   gate_decisions: GateDecisionItem[];
 }
 
+export interface TestSuiteVerdict {
+  verdict: "passed" | "failed" | "not_run" | string;
+  passed: boolean;
+  exit_code: number;
+  command: string;
+  duration_seconds: number;
+  timed_out: boolean;
+  skipped: boolean;
+  not_run_reason: string | null;
+  summary: string;
+  passed_count: number;
+  failed_count: number;
+  error_count: number;
+  skipped_count: number;
+  isolated: boolean;
+  output: string;
+}
+
+export interface DiffLineItem {
+  line_type: "add" | "del" | "context" | string;
+  marker: string;
+  old_lineno: number | null;
+  new_lineno: number | null;
+  content: string;
+}
+
+export interface DiffHunkItem {
+  header: string;
+  old_start: number;
+  old_count: number;
+  new_start: number;
+  new_count: number;
+  lines: DiffLineItem[];
+}
+
+export interface DiffFileItem {
+  path: string;
+  status: "modified" | "added" | "deleted" | string;
+  additions: number;
+  deletions: number;
+  is_test: boolean;
+  patch: string;
+  hunks: DiffHunkItem[];
+}
+
+export interface RunDiff {
+  run_id: string;
+  mode: RunMode;
+  has_working_copy: boolean;
+  baseline_commit: string | null;
+  working_commit: string | null;
+  original_unchanged: boolean;
+  verification_status: "passed" | "failed" | "not_run" | "not_applied" | string;
+  repair_attempts: number;
+  max_repair_attempts: number;
+  test_report_artifact_id: string | null;
+  baseline_test: TestSuiteVerdict | null;
+  final_test: TestSuiteVerdict | null;
+  error: string | null;
+  files: DiffFileItem[];
+  total_additions: number;
+  total_deletions: number;
+  any_test_files_changed: boolean;
+  patch: string;
+  truncated: boolean;
+}
+
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -170,4 +237,20 @@ export function downloadWorkspaceUrl(runId: string): string {
 
 export function gateNameForMode(mode: RunMode): string {
   return mode === "ingest_existing" ? "gap_review" : "design_review";
+}
+
+export function applyApprovedFixes(
+  runId: string,
+  provider?: LlmProviderOption,
+  scopeFiles?: string[] | null
+): Promise<RunSummary> {
+  const q = provider ? `?provider=${encodeURIComponent(provider)}` : "";
+  return request<RunSummary>(`/runs/${runId}/apply${q}`, {
+    method: "POST",
+    body: JSON.stringify(scopeFiles ? { scope_files: scopeFiles } : {}),
+  });
+}
+
+export function getRunDiff(runId: string): Promise<RunDiff> {
+  return request<RunDiff>(`/runs/${runId}/diff`);
 }

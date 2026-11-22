@@ -123,6 +123,62 @@ class BackendAgent(BaseAgent[BackendOutput]):
             usage=usage,
         )
 
+    async def refactor_existing(
+        self,
+        ctx: AgentContext,
+        *,
+        existing_files: dict[str, str],
+        allowed_scope: set[str],
+        baseline_test_output: str,
+    ) -> AgentResult:
+        """Apply the approved refactoring task plan to an existing project's working copy."""
+        file_blocks = []
+        for path, content in sorted(existing_files.items()):
+            file_blocks.append(f"### `{path}`\n```\n{content[:6000]}\n```")
+        files_section = "\n\n".join(file_blocks) or "(no files)"
+        scope_list = (
+            ", ".join(f"`{p}`" for p in sorted(allowed_scope))
+            or "(any non-test source file)"
+        )
+
+        user_prompt = (
+            request_header(ctx)
+            + "\n"
+            + prior(ctx, "repo_map", "Scanned Repository Map")
+            + "\n"
+            + prior(ctx, "gap_analysis", "Approved Gap Analysis")
+            + "\n"
+            + prior(ctx, "tasks", "Approved Engineering Task Plan")
+            + f"\n## Approved File Scope\n{scope_list}\n"
+            + f"\n## Current Project Files\n{files_section}\n"
+            + f"\n## Baseline Test Output\n```\n{baseline_test_output}\n```\n"
+            + "\nApply the approved refactoring plan while preserving the existing stack and "
+            "framework. Return ONLY the complete, updated contents of the files within the "
+            "approved scope that need to be modified. Do NOT delete, skip, or weaken existing "
+            "acceptance tests."
+        )
+        messages = [
+            LLMMessage(role="system", content=self.system_prompt),
+            LLMMessage(role="user", content=user_prompt),
+        ]
+        last_error: LLMError | None = None
+        for _ in range(self.max_attempts):
+            try:
+                response = await self._llm.generate(
+                    messages,
+                    response_schema=self.output_schema,
+                    temperature=self.temperature,
+                    max_tokens=self.max_tokens,
+                )
+            except LLMError as exc:
+                last_error = exc
+                continue
+            if response.parsed is None:
+                last_error = LLMError("Backend refactor received no parsed output")
+                continue
+            return self.to_result(response.parsed, response.usage)
+        raise last_error or LLMError("Backend refactor produced no result")
+
     async def repair(
         self,
         ctx: AgentContext,

@@ -1,16 +1,22 @@
-"""Isolated multi-language test and syntax runner for generated project workspaces."""
+"""Isolated multi-language test and syntax runner for generated and ingested workspaces."""
 
-import json
-import os
-import shutil
-import subprocess
-import sys
+from __future__ import annotations
+
+import contextlib
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
-_MAX_OUTPUT_CHARS = 12_000
-_SKIP_DIRS = {".git", "node_modules", ".venv", "__pycache__", ".pytest_cache", "source"}
+import httpx
+
+from factory.config import get_settings
+from factory.runner_service import (
+    MAX_OUTPUT_CHARS,
+    SnapshotExecutionResult,
+    collect_project_snapshot,
+    execute_snapshot_tests,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,7 +29,14 @@ class TestRunResult:
     duration_seconds: float
     timed_out: bool = False
     skipped: bool = False
+    verdict: Literal["passed", "failed", "not_run"] = "not_run"
+    not_run_reason: str | None = None
     summary: str = ""
+    passed_count: int = 0
+    failed_count: int = 0
+    error_count: int = 0
+    skipped_count: int = 0
+    isolated: bool = True
 
     @property
     def combined_output(self) -> str:
@@ -33,246 +46,156 @@ class TestRunResult:
         if self.stderr.strip():
             parts.append(self.stderr.strip())
         text = "\n\n".join(parts)
-        if len(text) > _MAX_OUTPUT_CHARS:
-            return text[:_MAX_OUTPUT_CHARS] + "\n... (output truncated)"
+        if len(text) > MAX_OUTPUT_CHARS:
+            return text[:MAX_OUTPUT_CHARS] + "\n... (output truncated)"
         return text
 
 
-def _iter_workspace_files(root: Path, suffix: str) -> list[Path]:
-    out: list[Path] = []
-    for path in sorted(root.rglob(f"*{suffix}")):
-        rel = path.relative_to(root)
-        if any(part in _SKIP_DIRS for part in rel.parts):
-            continue
-        if path.is_file():
-            out.append(path)
-    return out
+def _from_snapshot_result(res: SnapshotExecutionResult) -> TestRunResult:
+    verdict: Literal["passed", "failed", "not_run"] = (
+        res.verdict if res.verdict in {"passed", "failed", "not_run"} else "not_run"
+    )  # type: ignore[assignment]
+    return TestRunResult(
+        passed=res.passed,
+        exit_code=res.exit_code,
+        command=res.command,
+        stdout=res.stdout,
+        stderr=res.stderr,
+        duration_seconds=res.duration_seconds,
+        timed_out=res.timed_out,
+        skipped=res.skipped,
+        verdict=verdict,
+        not_run_reason=res.not_run_reason,
+        summary=res.summary,
+        passed_count=res.passed_count,
+        failed_count=res.failed_count,
+        error_count=res.error_count,
+        skipped_count=res.skipped_count,
+        isolated=res.isolated,
+    )
 
 
-def _sanitized_env(workspace_root: Path) -> dict[str, str]:
-    """Minimal subprocess environment stripped of all API keys and DB credentials."""
-    py_paths = [str(workspace_root)]
-    if (workspace_root / "backend").is_dir():
-        py_paths.append(str(workspace_root / "backend"))
-    env: dict[str, str] = {
-        "PATH": os.environ.get("PATH", ""),
-        "PYTHONPATH": os.pathsep.join(py_paths),
-        "PYTHONDONTWRITEBYTECODE": "1",
-        "PYTHONUNBUFFERED": "1",
-        "HOME": str(workspace_root),
-    }
-    if "SYSTEMROOT" in os.environ:
-        env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
-    return env
-
-
-def _exec_cmd(
-    cmd: list[str],
+def _execute_via_remote_runner(
+    files: dict[str, str],
     *,
-    cwd: Path,
-    env: dict[str, str],
+    runner_url: str,
     timeout_seconds: int,
-) -> tuple[int, str, str, bool]:
+) -> TestRunResult:
+    """Send project snapshot to the isolated runner container over HTTP. Never falls back."""
+    start = time.monotonic()
+    url = f"{runner_url.rstrip('/')}/execute"
     try:
-        proc = subprocess.run(  # noqa: S603 - fixed tool executables, no shell
-            cmd,
-            cwd=cwd,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=timeout_seconds,
-            check=False,
+        with httpx.Client(timeout=timeout_seconds + 15.0) as client:
+            resp = client.post(
+                url,
+                json={"files": files, "timeout_seconds": timeout_seconds},
+            )
+    except httpx.HTTPError as exc:
+        duration = round(time.monotonic() - start, 2)
+        reason = f"Isolated runner unavailable at {runner_url} ({type(exc).__name__}: {exc})"
+        return TestRunResult(
+            passed=False,
+            exit_code=-1,
+            command="(not run)",
+            stdout="",
+            stderr="",
+            duration_seconds=duration,
+            skipped=True,
+            verdict="not_run",
+            not_run_reason=reason,
+            summary=f"NOT RUN: {reason}",
+            isolated=False,
         )
-        return proc.returncode, proc.stdout, proc.stderr, False
-    except subprocess.TimeoutExpired as exc:
-        out = (
-            exc.stdout.decode("utf-8", errors="replace")
-            if isinstance(exc.stdout, bytes)
-            else (exc.stdout or "")
+
+    if resp.status_code != 200:
+        duration = round(time.monotonic() - start, 2)
+        detail = resp.text[:300]
+        with contextlib.suppress(Exception):
+            detail = resp.json().get("detail", detail)
+        reason = f"Isolated runner returned HTTP {resp.status_code}: {detail}"
+        return TestRunResult(
+            passed=False,
+            exit_code=-1,
+            command="(not run)",
+            stdout="",
+            stderr="",
+            duration_seconds=duration,
+            skipped=True,
+            verdict="not_run",
+            not_run_reason=reason,
+            summary=f"NOT RUN: {reason}",
+            isolated=False,
         )
-        err = (
-            exc.stderr.decode("utf-8", errors="replace")
-            if isinstance(exc.stderr, bytes)
-            else (exc.stderr or "")
-        )
-        return 124, out, err, True
+
+    data = resp.json()
+    return _from_snapshot_result(SnapshotExecutionResult(**data))
 
 
 def run_workspace_tests(
     workspace_root: Path,
     *,
     timeout_seconds: int = 60,
+    runner_mode: Literal["remote", "local_disposable"] | None = None,
+    runner_url: str | None = None,
+    require_remote: bool = False,
 ) -> TestRunResult:
-    """Run applicable verifiers (Python pytest, JS/TS node/tsc/npm, PHP lint) in isolation."""
+    """Run applicable verifiers in an isolated disposable snapshot environment.
+
+    - In `remote` mode (or when `require_remote=True`), sends only the project file snapshot
+      to the isolated `runner` container (`http://runner:8090`). If unreachable, fails closed
+      with `verdict='not_run'` and never executes untrusted code inside the API process/container.
+    - In `local_disposable` mode (for unit tests without the runner container), copies only
+      the project snapshot into a fresh temporary directory outside the workspace, enforces
+      process/memory/time limits and secret stripping, and wipes the directory immediately.
+    """
+    settings = get_settings()
+    effective_mode = "remote" if require_remote else (runner_mode or settings.runner_mode)
+    effective_url = runner_url if runner_url is not None else settings.runner_url
+
     root = workspace_root.resolve()
-    env = _sanitized_env(root)
-    start = time.monotonic()
-
-    checks_run: list[str] = []
-    stdout_parts: list[str] = []
-    stderr_parts: list[str] = []
-    overall_exit = 0
-    timed_out = False
-
-    # 1. Python pytest
-    py_tests = [
-        p
-        for p in _iter_workspace_files(root, ".py")
-        if p.name.startswith("test_") or p.name.endswith("_test.py")
-    ]
-    if py_tests:
-        checks_run.append("pytest")
-        test_args = [str(p.relative_to(root)) for p in py_tests]
-        cmd = [
-            sys.executable,
-            "-m",
-            "pytest",
-            "-q",
-            "--tb=short",
-            "-p",
-            "no:cacheprovider",
-            f"--rootdir={root}",
-            "-o",
-            "addopts=",
-            *test_args,
-        ]
-        code, out, err, to = _exec_cmd(cmd, cwd=root, env=env, timeout_seconds=timeout_seconds)
-        stdout_parts.append(f"[pytest]\n{out.strip()}")
-        if err.strip():
-            stderr_parts.append(f"[pytest]\n{err.strip()}")
-        if code != 0 and overall_exit == 0:
-            overall_exit = code
-        timed_out = timed_out or to
-
-    # 2. Standalone JavaScript syntax check (`node --check`)
-    js_files = _iter_workspace_files(root, ".js")
-    if js_files and shutil.which("node"):
-        checks_run.append("node --check")
-        js_errors: list[str] = []
-        for js_file in js_files:
-            code, _out, err, to = _exec_cmd(
-                ["node", "--check", str(js_file)],
-                cwd=root,
-                env=env,
-                timeout_seconds=min(15, timeout_seconds),
-            )
-            if code != 0:
-                js_errors.append(f"{js_file.relative_to(root)}: {err.strip()}")
-                if overall_exit == 0:
-                    overall_exit = code
-            timed_out = timed_out or to
-        if js_errors:
-            stderr_parts.append("[node --check]\n" + "\n".join(js_errors))
-        else:
-            stdout_parts.append(f"[node --check] {len(js_files)} JS file(s) syntax OK")
-
-    # 3. Node/TypeScript project checks (`tsc --noEmit` / `npm test` when node_modules exists)
-    pkg_files = [
-        p
-        for p in sorted(root.rglob("package.json"))
-        if not any(part in _SKIP_DIRS for part in p.relative_to(root).parts)
-    ]
-    if pkg_files and shutil.which("npm"):
-        for pkg in pkg_files:
-            pkg_dir = pkg.parent
-            if not (pkg_dir / "node_modules").is_dir():
-                continue
-            try:
-                pkg_data = json.loads(pkg.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                continue
-            scripts = pkg_data.get("scripts") or {}
-            if (pkg_dir / "tsconfig.json").is_file() and shutil.which("npx"):
-                checks_run.append("tsc --noEmit")
-                code, out, err, to = _exec_cmd(
-                    ["npx", "tsc", "--noEmit"],
-                    cwd=pkg_dir,
-                    env=env,
-                    timeout_seconds=timeout_seconds,
-                )
-                stdout_parts.append(f"[tsc {pkg_dir.name}] exit={code}\n{out.strip()}".strip())
-                if err.strip():
-                    stderr_parts.append(f"[tsc {pkg_dir.name}]\n{err.strip()}")
-                if code != 0 and overall_exit == 0:
-                    overall_exit = code
-                timed_out = timed_out or to
-            test_script = str(scripts.get("test", ""))
-            if test_script and "no test specified" not in test_script.lower():
-                checks_run.append("npm test")
-                code, out, err, to = _exec_cmd(
-                    ["npm", "test"],
-                    cwd=pkg_dir,
-                    env=env,
-                    timeout_seconds=timeout_seconds,
-                )
-                stdout_parts.append(f"[npm test {pkg_dir.name}]\n{out.strip()}")
-                if err.strip():
-                    stderr_parts.append(f"[npm test {pkg_dir.name}]\n{err.strip()}")
-                if code != 0 and overall_exit == 0:
-                    overall_exit = code
-                timed_out = timed_out or to
-
-    # 4. PHP syntax lint (`php -l`)
-    php_files = _iter_workspace_files(root, ".php")
-    if php_files and shutil.which("php"):
-        checks_run.append("php -l")
-        php_errors: list[str] = []
-        for php_file in php_files:
-            code, out, err, to = _exec_cmd(
-                ["php", "-l", str(php_file)],
-                cwd=root,
-                env=env,
-                timeout_seconds=min(15, timeout_seconds),
-            )
-            if code != 0:
-                php_errors.append(f"{php_file.relative_to(root)}: {(err or out).strip()}")
-                if overall_exit == 0:
-                    overall_exit = code
-            timed_out = timed_out or to
-        if php_errors:
-            stderr_parts.append("[php -l]\n" + "\n".join(php_errors))
-        else:
-            stdout_parts.append(f"[php -l] {len(php_files)} PHP file(s) syntax OK")
-
-    duration = round(time.monotonic() - start, 2)
-    if not checks_run:
+    try:
+        files = collect_project_snapshot(root)
+    except ValueError as exc:
+        reason = f"Invalid project snapshot: {exc}"
         return TestRunResult(
-            passed=True,
-            exit_code=0,
-            command="(skipped)",
+            passed=False,
+            exit_code=-1,
+            command="(not run)",
             stdout="",
             stderr="",
-            duration_seconds=duration,
+            duration_seconds=0.0,
             skipped=True,
-            summary="No runnable test suites or supported language checks found; skipped.",
+            verdict="not_run",
+            not_run_reason=reason,
+            summary=f"NOT RUN: {reason}",
+            isolated=False,
         )
 
-    cmd_str = " && ".join(checks_run)
-    passed = overall_exit == 0 and not timed_out
-    if timed_out:
-        summary = f"Timed out after {timeout_seconds}s ({cmd_str})"
-    elif passed:
-        summary = f"All checks passed ({cmd_str})"
-    else:
-        summary = f"Checks failed with exit code {overall_exit} ({cmd_str})"
+    if effective_mode == "remote":
+        return _execute_via_remote_runner(
+            files,
+            runner_url=effective_url,
+            timeout_seconds=timeout_seconds,
+        )
 
-    return TestRunResult(
-        passed=passed,
-        exit_code=overall_exit,
-        command=cmd_str,
-        stdout="\n\n".join(p for p in stdout_parts if p),
-        stderr="\n\n".join(p for p in stderr_parts if p),
-        duration_seconds=duration,
-        timed_out=timed_out,
-        summary=summary,
+    snap_res = execute_snapshot_tests(
+        files,
+        timeout_seconds=timeout_seconds,
+        isolated_flag=True,
     )
+    return _from_snapshot_result(snap_res)
 
 
-def render_test_report(attempts: list[TestRunResult], repaired_files: list[str]) -> str:
-    """Render all verification/self-healing attempts into docs/test_report.md."""
+def render_test_report(
+    attempts: list[TestRunResult],
+    repaired_files: list[str],
+    *,
+    baseline: TestRunResult | None = None,
+) -> str:
+    """Render verification attempts (and optional baseline) into docs/test_report.md."""
     final = attempts[-1]
-    if final.skipped:
-        verdict = "SKIPPED"
+    if final.verdict == "not_run" or final.skipped:
+        verdict = "NOT RUN"
     elif final.passed:
         verdict = "PASSED (SELF-HEALED)" if len(attempts) > 1 else "PASSED"
     else:
@@ -284,18 +207,48 @@ def render_test_report(attempts: list[TestRunResult], repaired_files: list[str])
         f"- **Final Verdict:** {verdict}",
         f"- **Attempts:** {len(attempts)}",
     ]
+    if final.not_run_reason:
+        lines.append(f"- **Not Run / Note:** {final.not_run_reason}")
     if repaired_files:
         files_str = ", ".join(f"`{p}`" for p in sorted(set(repaired_files)))
-        lines.append(f"- **Files Patched During Self-Healing:** {files_str}")
+        lines.append(f"- **Files Patched:** {files_str}")
+
+    if baseline is not None:
+        base_status = (
+            "NOT RUN"
+            if (baseline.verdict == "not_run" or baseline.skipped)
+            else ("PASSED" if baseline.passed else "FAILED")
+        )
+        lines.extend(
+            [
+                "",
+                f"## Baseline Suite — {base_status}",
+                f"- **Command:** `{baseline.command}`",
+                f"- **Exit Code:** {baseline.exit_code} ({baseline.duration_seconds:.2f}s)",
+                f"- **Counts:** {baseline.passed_count} passed, "
+                f"{baseline.failed_count + baseline.error_count} failed, "
+                f"{baseline.skipped_count} skipped",
+                f"- **Summary:** {baseline.summary}",
+            ]
+        )
+        if baseline.combined_output:
+            lines.extend(["", "```", baseline.combined_output, "```"])
 
     for idx, res in enumerate(attempts, start=1):
-        status = "SKIPPED" if res.skipped else ("PASSED" if res.passed else "FAILED")
+        status = (
+            "NOT RUN"
+            if (res.verdict == "not_run" or res.skipped)
+            else ("PASSED" if res.passed else "FAILED")
+        )
         lines.extend(
             [
                 "",
                 f"## Attempt {idx} — {status}",
                 f"- **Command:** `{res.command}`",
                 f"- **Exit Code:** {res.exit_code} ({res.duration_seconds:.2f}s)",
+                f"- **Counts:** {res.passed_count} passed, "
+                f"{res.failed_count + res.error_count} failed, "
+                f"{res.skipped_count} skipped",
                 f"- **Summary:** {res.summary}",
             ]
         )

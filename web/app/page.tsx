@@ -5,11 +5,14 @@ import { MarkdownView } from "@/components/MarkdownView";
 import {
   API_BASE,
   ArtifactContent,
+  DiffFileItem,
   HealthStatus,
   LlmProviderOption,
   RunDetail,
+  RunDiff,
   RunMode,
   RunSummary,
+  applyApprovedFixes,
   createRun,
   deleteRun,
   downloadWorkspaceUrl,
@@ -17,6 +20,7 @@ import {
   getArtifactContent,
   getHealth,
   getRun,
+  getRunDiff,
   listRuns,
   resumeRun,
   startRun,
@@ -24,6 +28,7 @@ import {
 } from "@/lib/api";
 
 type RunFilter = "all" | "build_new" | "ingest_existing" | "awaiting_approval" | "failed";
+type DetailTab = "artifacts" | "git_diff";
 
 export default function DashboardPage() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
@@ -31,8 +36,16 @@ export default function DashboardPage() {
   const [filter, setFilter] = useState<RunFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<RunDetail | null>(null);
+  const [activeTab, setActiveTab] = useState<DetailTab>("artifacts");
   const [selectedArtifact, setSelectedArtifact] = useState<ArtifactContent | null>(null);
   const [mdViewMode, setMdViewMode] = useState<"preview" | "raw">("preview");
+
+  // Git Diff tab state
+  const [diffData, setDiffData] = useState<RunDiff | null>(null);
+  const [diffLoading, setDiffLoading] = useState(false);
+  const [diffError, setDiffError] = useState<string | null>(null);
+  const [selectedDiffPath, setSelectedDiffPath] = useState<string | null>(null);
+  const [patchCopied, setPatchCopied] = useState(false);
 
   // Create form state
   const [projectName, setProjectName] = useState("todo-api");
@@ -67,14 +80,36 @@ export default function DashboardPage() {
     }
   }, []);
 
-  const refreshDetail = useCallback(async (runId: string) => {
+  const refreshDiff = useCallback(async (runId: string) => {
+    setDiffLoading(true);
+    setDiffError(null);
     try {
-      const data = await getRun(runId);
-      setDetail(data);
+      const d = await getRunDiff(runId);
+      setDiffData(d);
+      setSelectedDiffPath((prev) =>
+        prev && d.files.some((f) => f.path === prev) ? prev : d.files[0]?.path || null
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load run details");
+      setDiffError(err instanceof Error ? err.message : "Failed to load Git diff");
+    } finally {
+      setDiffLoading(false);
     }
   }, []);
+
+  const refreshDetail = useCallback(
+    async (runId: string) => {
+      try {
+        const data = await getRun(runId);
+        setDetail(data);
+        if (data.mode === "ingest_existing") {
+          void refreshDiff(runId);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load run details");
+      }
+    },
+    [refreshDiff]
+  );
 
   useEffect(() => {
     void refreshHealth();
@@ -85,9 +120,12 @@ export default function DashboardPage() {
     if (!selectedId) {
       setDetail(null);
       setSelectedArtifact(null);
+      setDiffData(null);
       return;
     }
     setSelectedArtifact(null);
+    setDiffData(null);
+    setSelectedDiffPath(null);
     void refreshDetail(selectedId);
   }, [selectedId, refreshDetail]);
 
@@ -113,6 +151,13 @@ export default function DashboardPage() {
     return () => clearInterval(timer);
   }, [selectedId, detail?.status, refreshDetail, refreshRuns]);
 
+  // Load diff whenever switching to the Git Diff tab.
+  useEffect(() => {
+    if (activeTab === "git_diff" && detail) {
+      void refreshDiff(detail.id);
+    }
+  }, [activeTab, detail?.id, refreshDiff]);
+
   const filteredRuns = useMemo(() => {
     if (filter === "all") return runs;
     if (filter === "build_new" || filter === "ingest_existing") {
@@ -120,6 +165,22 @@ export default function DashboardPage() {
     }
     return runs.filter((r) => r.status === filter);
   }, [runs, filter]);
+
+  const canApplyFixes = useMemo(() => {
+    if (!detail || detail.mode !== "ingest_existing") return false;
+    if (detail.status !== "completed" && detail.status !== "failed") return false;
+    const hasTasksDoc = detail.artifacts.some((a) => a.name === "tasks");
+    const gapDecisions = detail.gate_decisions.filter((g) => g.gate_name === "gap_review");
+    const latestGap = gapDecisions[gapDecisions.length - 1];
+    return hasTasksDoc && latestGap?.decision === "approved";
+  }, [detail]);
+
+  const selectedDiffFile: DiffFileItem | null = useMemo(() => {
+    if (!diffData || diffData.files.length === 0) return null;
+    return (
+      diffData.files.find((f) => f.path === selectedDiffPath) || diffData.files[0] || null
+    );
+  }, [diffData, selectedDiffPath]);
 
   async function handleCreateAndStart(e: React.FormEvent) {
     e.preventDefault();
@@ -155,6 +216,22 @@ export default function DashboardPage() {
       await refreshRuns();
     } catch (err) {
       setError(err instanceof Error ? err.message : `Could not ${action} run`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleApplyFixes() {
+    if (!detail) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await applyApprovedFixes(detail.id, provider);
+      setActiveTab("git_diff");
+      await refreshDetail(detail.id);
+      await refreshRuns();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not apply approved fixes");
     } finally {
       setBusy(false);
     }
@@ -199,6 +276,7 @@ export default function DashboardPage() {
       await deleteRun(detail.id);
       setDetail(null);
       setSelectedArtifact(null);
+      setDiffData(null);
       setSelectedId(null);
       await refreshRuns();
     } catch (err) {
@@ -220,11 +298,56 @@ export default function DashboardPage() {
     }
   }
 
+  async function handleViewTestReport() {
+    if (!detail) return;
+    const reportArt =
+      (diffData?.test_report_artifact_id &&
+        detail.artifacts.find((a) => a.id === diffData.test_report_artifact_id)) ||
+      [...detail.artifacts].reverse().find((a) => a.name === "test_report");
+    if (!reportArt) return;
+    setActiveTab("artifacts");
+    await handleSelectArtifact(reportArt.id);
+  }
+
   async function handleCopy() {
     if (!selectedArtifact) return;
     await navigator.clipboard.writeText(selectedArtifact.content);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
+  }
+
+  async function handleCopyPatch() {
+    if (!diffData?.patch) return;
+    await navigator.clipboard.writeText(diffData.patch);
+    setPatchCopied(true);
+    setTimeout(() => setPatchCopied(false), 1500);
+  }
+
+  function handleDownloadPatch() {
+    if (!diffData?.patch || !detail) return;
+    const blob = new Blob([diffData.patch], { type: "text/x-diff;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${detail.project_name}-${detail.id.slice(0, 8)}.patch`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  function formatSuiteVerdict(
+    v: RunDiff["baseline_test"] | RunDiff["final_test"],
+    fallbackLabel: string
+  ): string {
+    if (!v) return fallbackLabel;
+    if (v.verdict === "not_run" || v.skipped) {
+      return `NOT RUN (${v.not_run_reason || "unavailable"})`;
+    }
+    if (v.passed_count > 0 || v.failed_count > 0) {
+      return `${v.passed_count} passed · ${v.failed_count} failed`;
+    }
+    return v.passed ? "PASSED" : `FAILED (exit ${v.exit_code})`;
   }
 
   const isMarkdown = selectedArtifact?.path.toLowerCase().endsWith(".md") ?? false;
@@ -405,6 +528,16 @@ export default function DashboardPage() {
                         Start
                       </button>
                     )}
+                    {canApplyFixes && (
+                      <button
+                        className="approve"
+                        onClick={handleApplyFixes}
+                        disabled={busy}
+                        title="Create disposable working copy, run baseline pytest, apply approved plan, and verify"
+                      >
+                        Apply Approved Fix Plan
+                      </button>
+                    )}
                     {detail.status === "failed" && (
                       <button onClick={() => handleStartOrResume("resume")} disabled={busy}>
                         Retry Failed Step
@@ -530,60 +663,314 @@ export default function DashboardPage() {
               )}
 
               <div className="card">
-                <h2>Artifacts ({detail.artifacts.length})</h2>
-                {detail.artifacts.length === 0 ? (
-                  <div className="muted">No artifacts generated yet.</div>
-                ) : (
-                  <div className="artifacts-grid">
-                    <div className="stack" style={{ gap: 6 }}>
-                      {detail.artifacts.map((a) => (
-                        <button
-                          key={a.id}
-                          type="button"
-                          className={`artifact-btn ${selectedArtifact?.id === a.id ? "active" : ""}`}
-                          onClick={() => handleSelectArtifact(a.id)}
-                        >
-                          <div>{a.path}</div>
-                          <div className="muted">
-                            v{a.version} · {a.size_bytes} B
-                          </div>
-                        </button>
-                      ))}
-                    </div>
+                <div className="tab-bar">
+                  <button
+                    type="button"
+                    className={`tab-btn ${activeTab === "artifacts" ? "active" : ""}`}
+                    onClick={() => setActiveTab("artifacts")}
+                  >
+                    Artifacts ({detail.artifacts.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`tab-btn ${activeTab === "git_diff" ? "active" : ""}`}
+                    onClick={() => setActiveTab("git_diff")}
+                  >
+                    Git Diff
+                    {diffData && diffData.files.length > 0 ? ` (${diffData.files.length})` : ""}
+                  </button>
+                </div>
 
-                    <div>
-                      {!selectedArtifact ? (
-                        <div className="muted">Loading artifact...</div>
-                      ) : (
-                        <div className="stack" style={{ gap: 8 }}>
-                          <div className="space-between">
-                            <h3 style={{ margin: 0 }}>
-                              {selectedArtifact.path} (v{selectedArtifact.version})
-                            </h3>
-                            <div className="row">
-                              {isMarkdown && (
-                                <button
-                                  className="secondary"
-                                  onClick={() =>
-                                    setMdViewMode((m) => (m === "preview" ? "raw" : "preview"))
-                                  }
-                                >
-                                  {mdViewMode === "preview" ? "Raw" : "Preview"}
+                {activeTab === "artifacts" ? (
+                  detail.artifacts.length === 0 ? (
+                    <div className="muted">No artifacts generated yet.</div>
+                  ) : (
+                    <div className="artifacts-grid">
+                      <div className="stack" style={{ gap: 6 }}>
+                        {detail.artifacts.map((a) => (
+                          <button
+                            key={a.id}
+                            type="button"
+                            className={`artifact-btn ${selectedArtifact?.id === a.id ? "active" : ""}`}
+                            onClick={() => handleSelectArtifact(a.id)}
+                          >
+                            <div>{a.path}</div>
+                            <div className="muted">
+                              v{a.version} · {a.size_bytes} B
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+
+                      <div>
+                        {!selectedArtifact ? (
+                          <div className="muted">Loading artifact...</div>
+                        ) : (
+                          <div className="stack" style={{ gap: 8 }}>
+                            <div className="space-between">
+                              <h3 style={{ margin: 0 }}>
+                                {selectedArtifact.path} (v{selectedArtifact.version})
+                              </h3>
+                              <div className="row">
+                                {isMarkdown && (
+                                  <button
+                                    className="secondary"
+                                    onClick={() =>
+                                      setMdViewMode((m) => (m === "preview" ? "raw" : "preview"))
+                                    }
+                                  >
+                                    {mdViewMode === "preview" ? "Raw" : "Preview"}
+                                  </button>
+                                )}
+                                <button className="secondary" onClick={handleCopy}>
+                                  {copied ? "Copied" : "Copy"}
                                 </button>
-                              )}
-                              <button className="secondary" onClick={handleCopy}>
-                                {copied ? "Copied" : "Copy"}
-                              </button>
+                              </div>
+                            </div>
+                            {isMarkdown && mdViewMode === "preview" ? (
+                              <MarkdownView content={selectedArtifact.content} />
+                            ) : (
+                              <pre className="code-viewer">{selectedArtifact.content}</pre>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )
+                ) : (
+                  <div className="stack" style={{ gap: 14 }}>
+                    {diffLoading && !diffData ? (
+                      <div className="muted">Loading Git diff and verification status...</div>
+                    ) : diffError ? (
+                      <div className="error-box">{diffError}</div>
+                    ) : !diffData || !diffData.has_working_copy ? (
+                      <div className="verification-box stack" style={{ gap: 10 }}>
+                        <div className="space-between">
+                          <strong>No patch yet</strong>
+                          <span className="badge not_applied">AUDIT ONLY</span>
+                        </div>
+                        <div className="muted">
+                          Approve a fix plan to create a working copy. Audit-only ingestion leaves
+                          the imported repository untouched until you explicitly apply an approved
+                          fix plan.
+                        </div>
+                        {diffData?.error && <div className="error-box">{diffData.error}</div>}
+                        {canApplyFixes && (
+                          <div>
+                            <button
+                              className="approve"
+                              onClick={handleApplyFixes}
+                              disabled={busy}
+                            >
+                              Apply Approved Fix Plan
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        <div className="space-between">
+                          <div>
+                            <div className="row">
+                              <strong>{detail.project_name}</strong>
+                              <span className={`badge ${diffData.verification_status}`}>
+                                {diffData.verification_status === "passed"
+                                  ? "READY FOR REVIEW · PASSED"
+                                  : diffData.verification_status === "not_run"
+                                  ? "NOT RUN"
+                                  : "VERIFICATION FAILED"}
+                              </span>
+                            </div>
+                            <div className="muted" style={{ marginTop: 4 }}>
+                              {diffData.original_unchanged
+                                ? "Original repository unchanged"
+                                : "Warning: source digest changed"}{" "}
+                              · Comparing baseline (
+                              <code>{diffData.baseline_commit || "base"}</code>) → working copy (
+                              <code>{diffData.working_commit || "HEAD"}</code>)
                             </div>
                           </div>
-                          {isMarkdown && mdViewMode === "preview" ? (
-                            <MarkdownView content={selectedArtifact.content} />
-                          ) : (
-                            <pre className="code-viewer">{selectedArtifact.content}</pre>
-                          )}
+                          <div className="row">
+                            <button
+                              type="button"
+                              className="secondary"
+                              onClick={handleCopyPatch}
+                              disabled={!diffData.patch}
+                            >
+                              {patchCopied ? "Copied patch" : "Copy patch"}
+                            </button>
+                            <button
+                              type="button"
+                              className="secondary"
+                              onClick={handleDownloadPatch}
+                              disabled={!diffData.patch}
+                            >
+                              Download patch
+                            </button>
+                          </div>
                         </div>
-                      )}
-                    </div>
+
+                        <div className="verification-box stack" style={{ gap: 8 }}>
+                          <div className="space-between">
+                            <strong style={{ fontSize: 12, letterSpacing: "0.04em" }}>
+                              VERIFICATION
+                            </strong>
+                            {(diffData.test_report_artifact_id ||
+                              detail.artifacts.some((a) => a.name === "test_report")) && (
+                              <button
+                                type="button"
+                                className="secondary"
+                                onClick={() => void handleViewTestReport()}
+                              >
+                                View test report
+                              </button>
+                            )}
+                          </div>
+                          <div className="verification-grid">
+                            <div>
+                              <span className="muted">Baseline: </span>
+                              <strong>
+                                {formatSuiteVerdict(diffData.baseline_test, "Not recorded")}
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="muted">After fix: </span>
+                              <strong>
+                                {formatSuiteVerdict(diffData.final_test, "Not recorded")}
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="muted">Repair attempts: </span>
+                              <strong>
+                                {diffData.repair_attempts} / {diffData.max_repair_attempts}
+                              </strong>
+                            </div>
+                          </div>
+                          {diffData.final_test?.not_run_reason && (
+                            <div className="muted">
+                              <strong>Reason:</strong> {diffData.final_test.not_run_reason}
+                            </div>
+                          )}
+                          {diffData.error && <div className="error-box">{diffData.error}</div>}
+                        </div>
+
+                        {diffData.truncated && (
+                          <div className="gate-banner">
+                            Large patch output was truncated to fit dashboard response bounds.
+                          </div>
+                        )}
+
+                        {diffData.files.length === 0 ? (
+                          <div className="verification-box muted">
+                            No changes detected between the recorded Git baseline and the working
+                            copy.
+                          </div>
+                        ) : (
+                          <div className="diff-grid">
+                            <div className="stack" style={{ gap: 8 }}>
+                              <div className="muted" style={{ fontWeight: 600 }}>
+                                CHANGED FILES ({diffData.files.length})
+                              </div>
+                              {diffData.files.map((file) => (
+                                <button
+                                  key={file.path}
+                                  type="button"
+                                  className={`artifact-btn ${
+                                    selectedDiffFile?.path === file.path ? "active" : ""
+                                  }`}
+                                  onClick={() => setSelectedDiffPath(file.path)}
+                                >
+                                  <div className="space-between">
+                                    <span>
+                                      {file.path}
+                                      {file.is_test && (
+                                        <span className="badge test-flag">TEST FILE</span>
+                                      )}
+                                    </span>
+                                    <span>
+                                      <span style={{ color: "#86efac" }}>+{file.additions}</span>{" "}
+                                      <span style={{ color: "#fca5a5" }}>−{file.deletions}</span>
+                                    </span>
+                                  </div>
+                                  <div className="muted" style={{ textTransform: "capitalize" }}>
+                                    {file.status}
+                                  </div>
+                                </button>
+                              ))}
+                              <div className="muted" style={{ marginTop: 4 }}>
+                                {diffData.files.length} file(s) changed (+
+                                {diffData.total_additions} −{diffData.total_deletions}) ·{" "}
+                                {diffData.any_test_files_changed ? (
+                                  <strong style={{ color: "#fcd34d" }}>
+                                    Test files modified — review carefully
+                                  </strong>
+                                ) : (
+                                  "No test files changed"
+                                )}
+                              </div>
+                            </div>
+
+                            <div>
+                              {selectedDiffFile && (
+                                <div className="stack" style={{ gap: 8 }}>
+                                  <div className="space-between">
+                                    <h3 style={{ margin: 0 }}>
+                                      {selectedDiffFile.path}
+                                      {selectedDiffFile.is_test && (
+                                        <span className="badge test-flag">TEST FILE</span>
+                                      )}
+                                    </h3>
+                                    <div className="muted">
+                                      <span style={{ color: "#86efac" }}>
+                                        +{selectedDiffFile.additions}
+                                      </span>{" "}
+                                      <span style={{ color: "#fca5a5" }}>
+                                        −{selectedDiffFile.deletions}
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <div className="diff-viewer">
+                                    {selectedDiffFile.hunks.map((hunk, hIdx) => (
+                                      <div key={`${selectedDiffFile.path}-hunk-${hIdx}`}>
+                                        <div className="diff-hunk-header">{hunk.header}</div>
+                                        <table className="diff-table">
+                                          <tbody>
+                                            {hunk.lines.map((ln, lIdx) => (
+                                              <tr
+                                                key={`${hIdx}-${lIdx}`}
+                                                className={
+                                                  ln.line_type === "add"
+                                                    ? "diff-line-add"
+                                                    : ln.line_type === "del"
+                                                    ? "diff-line-del"
+                                                    : ""
+                                                }
+                                              >
+                                                <td className="diff-lineno">
+                                                  {ln.old_lineno ?? ""}
+                                                </td>
+                                                <td className="diff-lineno">
+                                                  {ln.new_lineno ?? ""}
+                                                </td>
+                                                <td className="diff-marker">
+                                                  {ln.marker === "-" ? "−" : ln.marker}
+                                                </td>
+                                                <td className="diff-code">{ln.content}</td>
+                                              </tr>
+                                            ))}
+                                          </tbody>
+                                        </table>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
                   </div>
                 )}
               </div>
