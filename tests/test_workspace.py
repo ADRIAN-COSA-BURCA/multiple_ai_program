@@ -18,12 +18,19 @@ def test_workspace_read_write_list(tmp_path):
 
 @pytest.mark.parametrize(
     "bad_path",
-    ["../escape.txt", "a/../../escape.txt", "/etc/passwd", "C:\\Windows\\win.ini", ""],
+    ["../escape.txt", "a/../../escape.txt", "/etc/passwd", "C:\\Windows\\win.ini", "", ".", "./"],
 )
 def test_workspace_rejects_traversal(tmp_path, bad_path):
     ws = WorkspaceTool(tmp_path / "run-1")
     with pytest.raises(WorkspaceBoundaryError):
         ws.write_text(bad_path, "nope")
+
+
+def test_workspace_rejects_writing_over_a_directory(tmp_path):
+    ws = WorkspaceTool(tmp_path / "run-1")
+    ws.write_text("docs/prd.md", "x")
+    with pytest.raises(WorkspaceBoundaryError):
+        ws.write_text("docs", "nope")
 
 
 def test_workspace_rejects_symlink_escape(tmp_path):

@@ -33,3 +33,15 @@ async def test_create_list_get_run_and_submit_gate(client):
 async def test_get_unknown_run_returns_404(client):
     resp = await client.get(f"/runs/{uuid.uuid4()}")
     assert resp.status_code == 404
+
+
+async def test_gate_with_unknown_task_returns_404(client):
+    run_id = (await client.post("/runs", json={"project_name": "todo-api", "prompt": "x"})).json()[
+        "id"
+    ]
+    resp = await client.post(
+        f"/runs/{run_id}/gates",
+        json={"gate_name": "prd_review", "decision": "approved", "task_id": str(uuid.uuid4())},
+    )
+    assert resp.status_code == 404
+    assert (await client.get(f"/runs/{run_id}")).json()["gate_decisions"] == []

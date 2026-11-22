@@ -47,10 +47,17 @@ class WorkspaceTool:
                 f"Resolved path escapes workspace boundary: {relative_path}"
             ) from exc
 
+        if target == self._root:
+            raise WorkspaceBoundaryError(
+                f"Path must point to a file, not the workspace root: {relative_path}"
+            )
+
         return rel_resolved.as_posix(), target
 
     def write_text(self, relative_path: str, content: str) -> WrittenFile:
         rel, target = self._resolve(relative_path)
+        if target.is_dir():
+            raise WorkspaceBoundaryError(f"Path is an existing directory: {relative_path}")
         target.parent.mkdir(parents=True, exist_ok=True)
         raw = content.encode("utf-8")
         target.write_bytes(raw)

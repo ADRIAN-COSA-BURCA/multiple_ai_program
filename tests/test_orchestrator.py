@@ -156,3 +156,50 @@ async def test_orchestrator_cancels_on_gate_rejection(tmp_path, db_session):
     state = await orch.resume_run(run.id, STEPS)
     assert state["status"] == RunStatus.CANCELLED.value
     assert len(llm.calls) == 1  # Architect never ran
+
+
+class BadPathPMAgent(EchoPMAgent):
+    """Emits one valid artifact, then one that escapes the workspace."""
+
+    def to_result(self, parsed: DocSchema, usage: LLMUsage) -> AgentResult:
+        result = super().to_result(parsed, usage)
+        result.artifacts.append(ArtifactSpec(name="evil", path="../outside.md", content="nope"))
+        return result
+
+
+async def test_orchestrator_marks_failure_and_rolls_back_partial_artifacts(tmp_path, db_session):
+    llm = FakeLLMClient(responses=[{"summary": "PRD done", "body": "# PRD"}])
+    registry = AgentRegistry([BadPathPMAgent(llm), EchoArchitectAgent(llm)])
+    orch = FactoryOrchestrator(db_session, registry, tmp_path)
+
+    run = Run(project_name="todo-api", prompt="Build a todo API")
+    db_session.add(run)
+    await db_session.commit()
+    run_id = run.id
+
+    state = await orch.start_run(run_id, STEPS)
+    assert state["status"] == RunStatus.FAILED.value
+    assert "escapes workspace boundary" in state["error"]
+
+    db_session.expire_all()
+    run = await db_session.get(Run, run_id)
+    assert run.status == RunStatus.FAILED.value
+    assert run.prompt_tokens == 0
+
+    tasks = list(
+        (
+            await db_session.execute(
+                select(Task).where(Task.run_id == run_id).order_by(Task.sequence)
+            )
+        ).scalars()
+    )
+    assert [t.status for t in tasks] == [TaskStatus.FAILED.value, TaskStatus.PENDING.value]
+    assert "WorkspaceBoundaryError" in tasks[0].result_summary
+
+    # The first (valid) artifact row was flushed before the failure and must be rolled back.
+    arts = list(
+        (await db_session.execute(select(Artifact).where(Artifact.run_id == run_id))).scalars()
+    )
+    assert arts == []
+    assert not (tmp_path / "outside.md").exists()
+    assert len(llm.calls) == 1

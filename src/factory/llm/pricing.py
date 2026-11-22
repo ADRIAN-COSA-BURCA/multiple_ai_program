@@ -17,7 +17,7 @@ _QUANT = Decimal("0.000001")
 
 def estimate_cost_usd(model: str, prompt_tokens: int, completion_tokens: int) -> Decimal:
     """Estimate USD cost rounded to 6 decimal places."""
-    rates = MODEL_PRICING_PER_MILLION.get(model)
+    rates = MODEL_PRICING_PER_MILLION.get(model.strip().removeprefix("models/"))
     if rates is None:
         return Decimal("0.000000")
     in_rate, out_rate = rates

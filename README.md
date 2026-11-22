@@ -6,6 +6,7 @@ A multi-agent engineering platform built as a modular monolith (FastAPI, SQLAlch
 
 - [x] **Phase 1: Foundation & Infrastructure** — Completed & verified
 - [x] **Phase 2: Core Agent Framework & Orchestrator** — Completed & verified
+- [x] **Post-Phase 2 Audit & Hardening** — Completed (4 fixes, 37 tests)
 - [ ] **Phase 3: MVP Agent Pipeline (Build From Scratch)** — Next
 - [ ] **Phase 4: Existing Project Ingestion** — Planned
 - [ ] **Phase 5: Web UI (Next.js)** — Planned
@@ -55,6 +56,25 @@ Phase 2 built the reusable multi-agent runtime, provider-agnostic LLM layer, san
 - `alembic upgrade head` — migration `0001 -> 0002` applied cleanly; `DESCRIBE runs;` confirmed `prompt_tokens`, `completion_tokens`, and `estimated_cost_usd`.
 - `GET http://localhost:8000/health` — returned `{"status": "ok", "db": "ok"}`.
 - `ruff check .` and `pytest -v` — all checks passed (32/32 tests green).
+
+---
+
+## Post-Phase 2 Audit & Hardening (Completed)
+
+A full code audit of Phases 1 and 2 was carried out before starting Phase 3. The architecture was confirmed sound; four small defects were found and fixed, each with a regression test (test suite: 32 -> 37).
+
+| # | Problem found | Fix | Location | Test |
+|---|---|---|---|---|
+| 1 | When an agent step failed after artifact rows had been flushed, the orchestrator committed on a broken transaction, which could persist half-finished artifacts or raise a second error. | The failure path now rolls back first, then re-loads the run and task and marks them `failed` (with the exception type in `result_summary`). | `src/factory/orchestrator/graph.py` | `test_orchestrator_marks_failure_and_rolls_back_partial_artifacts` |
+| 2 | `POST /runs/{run_id}/gates` with an unknown `task_id` (or one from another run) caused a database foreign-key error (HTTP 500). | The task is checked first and a clean HTTP 404 is returned. | `src/factory/api/routers/runs.py` | `test_gate_with_unknown_task_returns_404` |
+| 3 | `WorkspaceTool` accepted `"."` (the workspace root) or an existing directory as a file path, failing with a raw OS error. | Both now raise `WorkspaceBoundaryError`. | `src/factory/tools/workspace.py` | `test_workspace_rejects_traversal[.]`, `[./]`, `test_workspace_rejects_writing_over_a_directory` |
+| 4 | A model name written as `models/gemini-2.5-flash` was not found in the pricing table, so cost was silently logged as `$0`. | The optional `models/` prefix is stripped before the lookup. | `src/factory/llm/pricing.py` | `test_pricing_and_factory` |
+
+### Plan adjustments agreed for Phase 3
+
+- **Git inside the container:** `python:3.12-slim` has no `git`, so it will be added to the `Dockerfile` to allow one Git repository per generated project.
+- **Execution model:** a full pipeline makes several LLM calls and can take up to a minute, so `factory run` (CLI) will run synchronously while the HTTP start/resume endpoints will use FastAPI background tasks. Redis stays deferred.
+- **Local `.env`:** add `GEMINI_MODEL=gemini-2.5-flash` and a `GEMINI_API_KEY` before the first live Gemini run (the offline `LLM_PROVIDER=fake` mode needs neither).
 
 ---
 

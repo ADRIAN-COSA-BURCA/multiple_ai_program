@@ -161,14 +161,20 @@ class FactoryOrchestrator:
 
                 return {"status": run.status, "error": None}
             except Exception as exc:
-                task.status = TaskStatus.FAILED.value
-                task.result_summary = str(exc)
-                task.finished_at = utcnow()
-                run.status = RunStatus.FAILED.value
+                # Discard any half-finished work (e.g. flushed artifact rows) so the
+                # session is usable again, then record the failure on fresh objects.
+                await self._session.rollback()
+                failed_run = await self._get_run(run_id)
+                failed_task = await self._session.get(Task, task_id)
+                if failed_task is not None:
+                    failed_task.status = TaskStatus.FAILED.value
+                    failed_task.result_summary = f"{type(exc).__name__}: {exc}"
+                    failed_task.finished_at = utcnow()
+                failed_run.status = RunStatus.FAILED.value
                 await self._session.commit()
                 return {
                     "next_action": "end",
-                    "status": run.status,
+                    "status": RunStatus.FAILED.value,
                     "error": str(exc),
                 }
 

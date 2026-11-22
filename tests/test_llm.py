@@ -53,6 +53,8 @@ def test_pricing_and_factory():
     cost = estimate_cost_usd("gemini-2.5-flash", 1_000_000, 500_000)
     assert cost == Decimal("0.450000")
     assert estimate_cost_usd("unknown-model", 1000, 1000) == Decimal("0.000000")
+    # The "models/" prefix Gemini accepts must not silently zero the cost.
+    assert estimate_cost_usd("models/gemini-2.5-flash", 1_000_000, 500_000) == cost
 
     fake = create_llm_client(Settings(llm_provider="fake"))
     assert isinstance(fake, FakeLLMClient)

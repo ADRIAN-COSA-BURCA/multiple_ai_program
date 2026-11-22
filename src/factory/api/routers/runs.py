@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from factory.db.models import GateDecision, Run
+from factory.db.models import GateDecision, Run, Task
 from factory.db.session import get_session
 from factory.schemas import (
     GateDecisionRead,
@@ -80,6 +80,13 @@ async def submit_gate_decision(
     run = await session.get(Run, str(run_id))
     if run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+
+    if payload.task_id is not None:
+        task = await session.get(Task, str(payload.task_id))
+        if task is None or task.run_id != run.id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Task not found in this run"
+            )
 
     decision = GateDecision(
         run_id=run.id,
