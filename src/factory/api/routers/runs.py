@@ -1,9 +1,12 @@
 """Runs, pipeline execution and human gate decision endpoints."""
 
+import io
+import shutil
+import zipfile
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
@@ -238,4 +241,57 @@ async def get_artifact_content(
             "created_at": artifact.created_at,
             "content": content,
         }
+    )
+
+
+@router.delete("/{run_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_run(
+    run_id: UUID,
+    session: SessionDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Response:
+    """Delete a run (cascades tasks/artifacts/gates) and remove its workspace directory."""
+    run = await _get_run_or_404(session, run_id)
+    if run.status == RunStatus.RUNNING.value:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot delete a run while it is running",
+        )
+    workspace_dir = (settings.workspaces_dir / run.id).resolve()
+    await session.delete(run)
+    await session.commit()
+    if workspace_dir.exists() and workspace_dir.is_dir():
+        shutil.rmtree(workspace_dir, ignore_errors=True)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{run_id}/download")
+async def download_workspace(
+    run_id: UUID,
+    session: SessionDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Response:
+    """Download the run workspace as a zip archive (excluding .git internals)."""
+    run = await _get_run_or_404(session, run_id)
+    workspace_dir = (settings.workspaces_dir / run.id).resolve()
+    if not workspace_dir.exists() or not workspace_dir.is_dir():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Workspace directory not found"
+        )
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for file_path in sorted(workspace_dir.rglob("*")):
+            if not file_path.is_file():
+                continue
+            rel = file_path.relative_to(workspace_dir)
+            if ".git" in rel.parts:
+                continue
+            zf.write(file_path, arcname=rel.as_posix())
+
+    filename = f"{run.project_name}-{run.id[:8]}.zip"
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )

@@ -1,8 +1,8 @@
 """Shared FastAPI dependencies (overridden in tests)."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from factory.config import Settings, get_settings
@@ -15,9 +15,13 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
     return get_sessionmaker()
 
 
-def get_llm_client(settings: Annotated[Settings, Depends(get_settings)]) -> LLMClient:
+def get_llm_client(
+    settings: Annotated[Settings, Depends(get_settings)],
+    provider: Annotated[Literal["gemini", "fake"] | None, Query()] = None,
+) -> LLMClient:
+    effective = settings.model_copy(update={"llm_provider": provider}) if provider else settings
     try:
-        return create_llm_client(settings)
+        return create_llm_client(effective)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

@@ -1,14 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { MarkdownView } from "@/components/MarkdownView";
 import {
+  API_BASE,
   ArtifactContent,
+  HealthStatus,
+  LlmProviderOption,
   RunDetail,
   RunMode,
   RunSummary,
   createRun,
+  deleteRun,
+  downloadWorkspaceUrl,
   gateNameForMode,
   getArtifactContent,
+  getHealth,
   getRun,
   listRuns,
   resumeRun,
@@ -16,15 +23,21 @@ import {
   submitGateDecision,
 } from "@/lib/api";
 
+type RunFilter = "all" | "build_new" | "ingest_existing" | "awaiting_approval" | "failed";
+
 export default function DashboardPage() {
+  const [health, setHealth] = useState<HealthStatus | null>(null);
   const [runs, setRuns] = useState<RunSummary[]>([]);
+  const [filter, setFilter] = useState<RunFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<RunDetail | null>(null);
   const [selectedArtifact, setSelectedArtifact] = useState<ArtifactContent | null>(null);
+  const [mdViewMode, setMdViewMode] = useState<"preview" | "raw">("preview");
 
   // Create form state
   const [projectName, setProjectName] = useState("todo-api");
   const [mode, setMode] = useState<RunMode>("build_new");
+  const [provider, setProvider] = useState<LlmProviderOption>("");
   const [sourcePath, setSourcePath] = useState("");
   const [prompt, setPrompt] = useState("");
 
@@ -36,11 +49,19 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const refreshHealth = useCallback(async () => {
+    try {
+      setHealth(await getHealth());
+    } catch {
+      setHealth({ status: "degraded", db: "error" });
+    }
+  }, []);
+
   const refreshRuns = useCallback(async () => {
     try {
       const data = await listRuns();
       setRuns(data);
-      setSelectedId((prev) => prev ?? (data[0]?.id || null));
+      setSelectedId((prev) => (prev && data.some((r) => r.id === prev) ? prev : data[0]?.id || null));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load runs");
     }
@@ -56,8 +77,9 @@ export default function DashboardPage() {
   }, []);
 
   useEffect(() => {
+    void refreshHealth();
     void refreshRuns();
-  }, [refreshRuns]);
+  }, [refreshHealth, refreshRuns]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -69,6 +91,18 @@ export default function DashboardPage() {
     void refreshDetail(selectedId);
   }, [selectedId, refreshDetail]);
 
+  // Auto-open the first artifact when switching to a run that has artifacts.
+  useEffect(() => {
+    if (!detail || detail.artifacts.length === 0) return;
+    if (selectedArtifact && selectedArtifact.run_id === detail.id) return;
+    const first = detail.artifacts[0];
+    void getArtifactContent(detail.id, first.id)
+      .then((content) => setSelectedArtifact(content))
+      .catch(() => {
+        // leave blank if file was removed on disk
+      });
+  }, [detail, selectedArtifact]);
+
   // Poll automatically while a run is actively executing.
   useEffect(() => {
     if (!selectedId || detail?.status !== "running") return;
@@ -78,6 +112,14 @@ export default function DashboardPage() {
     }, 2500);
     return () => clearInterval(timer);
   }, [selectedId, detail?.status, refreshDetail, refreshRuns]);
+
+  const filteredRuns = useMemo(() => {
+    if (filter === "all") return runs;
+    if (filter === "build_new" || filter === "ingest_existing") {
+      return runs.filter((r) => r.mode === filter);
+    }
+    return runs.filter((r) => r.status === filter);
+  }, [runs, filter]);
 
   async function handleCreateAndStart(e: React.FormEvent) {
     e.preventDefault();
@@ -90,7 +132,7 @@ export default function DashboardPage() {
         mode,
         source_path: mode === "ingest_existing" ? sourcePath.trim() : null,
       });
-      await startRun(created.id);
+      await startRun(created.id, provider);
       setPrompt("");
       setSelectedId(created.id);
       await refreshRuns();
@@ -107,8 +149,8 @@ export default function DashboardPage() {
     setError(null);
     setBusy(true);
     try {
-      if (action === "start") await startRun(detail.id);
-      else await resumeRun(detail.id);
+      if (action === "start") await startRun(detail.id, provider);
+      else await resumeRun(detail.id, provider);
       await refreshDetail(detail.id);
       await refreshRuns();
     } catch (err) {
@@ -130,12 +172,33 @@ export default function DashboardPage() {
         comment: gateComment.trim() || null,
         decided_by: "web-ui",
       });
-      await resumeRun(detail.id);
+      await resumeRun(detail.id, provider);
       setGateComment("");
       await refreshDetail(detail.id);
       await refreshRuns();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to submit gate decision");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteRun() {
+    if (!detail) return;
+    const confirmed = window.confirm(
+      `Delete run "${detail.project_name}" (${detail.id.slice(0, 8)}) and its workspace files?`
+    );
+    if (!confirmed) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await deleteRun(detail.id);
+      setDetail(null);
+      setSelectedArtifact(null);
+      setSelectedId(null);
+      await refreshRuns();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete run");
     } finally {
       setBusy(false);
     }
@@ -160,6 +223,8 @@ export default function DashboardPage() {
     setTimeout(() => setCopied(false), 1500);
   }
 
+  const isMarkdown = selectedArtifact?.path.toLowerCase().endsWith(".md") ?? false;
+
   return (
     <>
       <header className="topbar">
@@ -167,15 +232,27 @@ export default function DashboardPage() {
           <h1>Personal AI Software Factory</h1>
           <div className="subtitle">Multi-agent pipeline dashboard</div>
         </div>
-        <button
-          className="secondary"
-          onClick={() => {
-            void refreshRuns();
-            if (selectedId) void refreshDetail(selectedId);
-          }}
-        >
-          Refresh
-        </button>
+        <div className="row">
+          <div className="health-pill" title="FastAPI & MySQL live status">
+            <span
+              className={`health-dot ${health?.status === "ok" && health?.db === "ok" ? "ok" : "error"}`}
+            />
+            {health ? `API ${health.status.toUpperCase()} · DB ${health.db.toUpperCase()}` : "Checking..."}
+          </div>
+          <a className="btn-link secondary" href={`${API_BASE}/docs`} target="_blank" rel="noreferrer">
+            API Docs
+          </a>
+          <button
+            className="secondary"
+            onClick={() => {
+              void refreshHealth();
+              void refreshRuns();
+              if (selectedId) void refreshDetail(selectedId);
+            }}
+          >
+            Refresh
+          </button>
+        </div>
       </header>
 
       <main className="layout">
@@ -203,6 +280,19 @@ export default function DashboardPage() {
                 >
                   <option value="build_new">Build from scratch</option>
                   <option value="ingest_existing">Ingest existing repository</option>
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="provider">LLM provider</label>
+                <select
+                  id="provider"
+                  value={provider}
+                  onChange={(e) => setProvider(e.target.value as LlmProviderOption)}
+                >
+                  <option value="">Default (.env)</option>
+                  <option value="gemini">Live Gemini</option>
+                  <option value="fake">Offline Demo (free)</option>
                 </select>
               </div>
 
@@ -238,11 +328,33 @@ export default function DashboardPage() {
             </form>
           </section>
 
-          <section className="card">
-            <h2>Runs ({runs.length})</h2>
+          <section className="card stack" style={{ gap: 10 }}>
+            <div className="space-between">
+              <h2 style={{ margin: 0 }}>Runs ({filteredRuns.length})</h2>
+            </div>
+            <div className="row">
+              {(
+                [
+                  ["all", "All"],
+                  ["build_new", "Build"],
+                  ["ingest_existing", "Ingest"],
+                  ["awaiting_approval", "Gate"],
+                  ["failed", "Failed"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`chip ${filter === key ? "active" : ""}`}
+                  onClick={() => setFilter(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <div className="stack" style={{ gap: 8 }}>
-              {runs.length === 0 && <div className="muted">No runs yet.</div>}
-              {runs.map((r) => (
+              {filteredRuns.length === 0 && <div className="muted">No matching runs.</div>}
+              {filteredRuns.map((r) => (
                 <button
                   key={r.id}
                   type="button"
@@ -292,6 +404,20 @@ export default function DashboardPage() {
                     {detail.status === "failed" && (
                       <button onClick={() => handleStartOrResume("resume")} disabled={busy}>
                         Retry Failed Step
+                      </button>
+                    )}
+                    {detail.artifacts.length > 0 && (
+                      <a
+                        className="btn-link secondary"
+                        href={downloadWorkspaceUrl(detail.id)}
+                        download
+                      >
+                        Download .zip
+                      </a>
+                    )}
+                    {detail.status !== "running" && (
+                      <button className="danger" onClick={handleDeleteRun} disabled={busy}>
+                        Delete
                       </button>
                     )}
                   </div>
@@ -372,6 +498,26 @@ export default function DashboardPage() {
                 </div>
               </div>
 
+              {detail.gate_decisions.length > 0 && (
+                <div className="card">
+                  <h2>Gate History ({detail.gate_decisions.length})</h2>
+                  <div className="stack" style={{ gap: 8 }}>
+                    {detail.gate_decisions.map((g) => (
+                      <div key={g.id} className="task-row">
+                        <div className="space-between">
+                          <strong>{g.gate_name}</strong>
+                          <span className={`badge ${g.decision}`}>{g.decision}</span>
+                        </div>
+                        <div className="muted" style={{ marginTop: 4 }}>
+                          By: {g.decided_by} · {new Date(g.created_at).toLocaleString()}
+                        </div>
+                        {g.comment && <div style={{ fontSize: 13, marginTop: 6 }}>{g.comment}</div>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="card">
                 <h2>Artifacts ({detail.artifacts.length})</h2>
                 {detail.artifacts.length === 0 ? (
@@ -396,18 +542,34 @@ export default function DashboardPage() {
 
                     <div>
                       {!selectedArtifact ? (
-                        <div className="muted">Click an artifact to inspect its contents.</div>
+                        <div className="muted">Loading artifact...</div>
                       ) : (
                         <div className="stack" style={{ gap: 8 }}>
                           <div className="space-between">
-                            <h3>
+                            <h3 style={{ margin: 0 }}>
                               {selectedArtifact.path} (v{selectedArtifact.version})
                             </h3>
-                            <button className="secondary" onClick={handleCopy}>
-                              {copied ? "Copied" : "Copy"}
-                            </button>
+                            <div className="row">
+                              {isMarkdown && (
+                                <button
+                                  className="secondary"
+                                  onClick={() =>
+                                    setMdViewMode((m) => (m === "preview" ? "raw" : "preview"))
+                                  }
+                                >
+                                  {mdViewMode === "preview" ? "Raw" : "Preview"}
+                                </button>
+                              )}
+                              <button className="secondary" onClick={handleCopy}>
+                                {copied ? "Copied" : "Copy"}
+                              </button>
+                            </div>
                           </div>
-                          <pre className="code-viewer">{selectedArtifact.content}</pre>
+                          {isMarkdown && mdViewMode === "preview" ? (
+                            <MarkdownView content={selectedArtifact.content} />
+                          ) : (
+                            <pre className="code-viewer">{selectedArtifact.content}</pre>
+                          )}
                         </div>
                       )}
                     </div>

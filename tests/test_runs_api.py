@@ -161,3 +161,24 @@ async def test_get_artifact_content_and_cors(client):
 
     missing = await client.get(f"/runs/{run_id}/artifacts/{uuid.uuid4()}/content")
     assert missing.status_code == 404
+
+
+async def test_download_workspace_zip_and_delete_run(client, workspaces_dir):
+    import io
+    import zipfile
+
+    run_id = await _create(client)
+    assert (await client.post(f"/runs/{run_id}/start?provider=fake")).status_code == 202
+
+    dl = await client.get(f"/runs/{run_id}/download")
+    assert dl.status_code == 200
+    assert dl.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(dl.content)) as zf:
+        names = set(zf.namelist())
+        assert "docs/prd.md" in names
+        assert not any(n.startswith(".git/") for n in names)
+
+    deleted = await client.delete(f"/runs/{run_id}")
+    assert deleted.status_code == 204
+    assert not (workspaces_dir / run_id).exists()
+    assert (await client.get(f"/runs/{run_id}")).status_code == 404

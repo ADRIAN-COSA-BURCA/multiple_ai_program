@@ -1,4 +1,5 @@
 export type RunMode = "build_new" | "ingest_existing";
+export type LlmProviderOption = "" | "gemini" | "fake";
 export type RunStatus =
   | "pending"
   | "running"
@@ -8,6 +9,11 @@ export type RunStatus =
   | "cancelled";
 export type TaskStatus = "pending" | "running" | "completed" | "failed" | "skipped";
 export type GateDecisionType = "approved" | "rejected" | "changes_requested";
+
+export interface HealthStatus {
+  status: "ok" | "degraded";
+  db: "ok" | "error";
+}
 
 export interface RunSummary {
   id: string;
@@ -73,7 +79,7 @@ export interface RunDetail extends RunSummary {
   gate_decisions: GateDecisionItem[];
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
@@ -89,13 +95,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     try {
       const body = await res.json();
       if (typeof body?.detail === "string") detail = body.detail;
-      else if (Array.isArray(body?.detail)) detail = body.detail.map((d: { msg?: string }) => d.msg).join("; ");
+      else if (Array.isArray(body?.detail)) {
+        detail = body.detail.map((d: { msg?: string }) => d.msg).join("; ");
+      }
     } catch {
       // ignore non-JSON error body
     }
     throw new Error(detail);
   }
+  if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
+}
+
+export function getHealth(): Promise<HealthStatus> {
+  return request<HealthStatus>("/health");
 }
 
 export function listRuns(): Promise<RunSummary[]> {
@@ -118,12 +131,18 @@ export function createRun(payload: {
   });
 }
 
-export function startRun(runId: string): Promise<RunSummary> {
-  return request<RunSummary>(`/runs/${runId}/start`, { method: "POST" });
+export function startRun(runId: string, provider?: LlmProviderOption): Promise<RunSummary> {
+  const q = provider ? `?provider=${encodeURIComponent(provider)}` : "";
+  return request<RunSummary>(`/runs/${runId}/start${q}`, { method: "POST" });
 }
 
-export function resumeRun(runId: string): Promise<RunSummary> {
-  return request<RunSummary>(`/runs/${runId}/resume`, { method: "POST" });
+export function resumeRun(runId: string, provider?: LlmProviderOption): Promise<RunSummary> {
+  const q = provider ? `?provider=${encodeURIComponent(provider)}` : "";
+  return request<RunSummary>(`/runs/${runId}/resume${q}`, { method: "POST" });
+}
+
+export function deleteRun(runId: string): Promise<void> {
+  return request<void>(`/runs/${runId}`, { method: "DELETE" });
 }
 
 export function submitGateDecision(
@@ -143,6 +162,10 @@ export function submitGateDecision(
 
 export function getArtifactContent(runId: string, artifactId: string): Promise<ArtifactContent> {
   return request<ArtifactContent>(`/runs/${runId}/artifacts/${artifactId}/content`);
+}
+
+export function downloadWorkspaceUrl(runId: string): string {
+  return `${API_BASE}/runs/${runId}/download`;
 }
 
 export function gateNameForMode(mode: RunMode): string {

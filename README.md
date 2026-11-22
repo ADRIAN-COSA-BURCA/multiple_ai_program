@@ -9,7 +9,7 @@ A multi-agent engineering platform built as a modular monolith (FastAPI, SQLAlch
 - [x] **Post-Phase 2 Audit & Hardening** — Completed (4 fixes, 37 tests)
 - [x] **Phase 3: MVP Agent Pipeline (Build From Scratch)** — Completed (59 tests)
 - [x] **Phase 4: Existing Project Ingestion** — Completed (65 tests)
-- [x] **Phase 5: Web UI (Next.js)** — Completed (66 backend tests + Next.js build verified)
+- [x] **Phase 5: Web UI (Next.js)** — Completed & upgraded (67 backend tests + Next.js build verified)
 
 ---
 
@@ -183,10 +183,10 @@ Phase 5 added a Next.js + TypeScript dashboard (`web/`) running alongside the Fa
 
 | Component | Location | Details |
 |---|---|---|
-| CORS & artifact content API | `src/factory/config.py`, `api/main.py`, `api/routers/runs.py`, `schemas/artifact.py` | Enabled `CORSMiddleware` for `http://localhost:3000` (configurable via `CORS_ORIGINS`) and added `GET /runs/{run_id}/artifacts/{artifact_id}/content` to safely read generated files via `WorkspaceTool`. |
-| Next.js 15 + TypeScript app | `web/app/page.tsx`, `layout.tsx`, `globals.css`, `lib/api.ts` | Interactive dashboard supporting `build_new` and `ingest_existing` runs, automatic polling while `running`, task timeline with token/cost metrics, clickable artifact file inspector with copy button, and one-click **Approve & Resume** / **Reject & Cancel** gate controls. |
+| CORS, artifacts, zip & delete API | `src/factory/config.py`, `api/main.py`, `api/deps.py`, `api/routers/runs.py`, `schemas/artifact.py` | Enabled `CORSMiddleware` for `http://localhost:3000`, added `GET /runs/{run_id}/artifacts/{artifact_id}/content`, `GET /runs/{run_id}/download` (workspace `.zip` excluding `.git`), `DELETE /runs/{run_id}`, and optional `?provider=gemini|fake` override on `/start` and `/resume`. |
+| Next.js 15 + TypeScript app | `web/app/page.tsx`, `components/MarkdownView.tsx`, `layout.tsx`, `globals.css`, `lib/api.ts` | Interactive dashboard with live API/DB health pill & `/docs` link, per-run LLM provider selector (`.env` / Live Gemini / Offline Demo), runs filter chips (`All`, `Build`, `Ingest`, `Gate`, `Failed`), one-click **Download .zip** and **Delete**, Gate History card, auto-opened artifacts with **Preview / Raw** Markdown toggle, and **Approve & Resume** / **Reject & Cancel** controls. |
 | Docker Compose integration | `web/Dockerfile`, `docker-compose.yml`, `.env.example`, `.gitignore` | Added the `web` container (`node:22-alpine`) on port `3000` with `WATCHPACK_POLLING=true` and named volumes (`web_node_modules`, `web_next`) so Windows bind mounts stay clean. |
-| Automated verification | `tests/test_runs_api.py`, `npm run build`, `tsc --noEmit` | Backend suite expanded to 66 tests (including artifact content + CORS headers); Next.js production build and TypeScript strict check passed with zero errors. |
+| Automated verification | `tests/test_runs_api.py`, `npm run build`, `tsc --noEmit` | Backend suite expanded to 67 tests (including artifact content, CORS, workspace zip download, run deletion, and per-run provider override); Next.js production build and TypeScript strict check passed with zero errors. |
 
 ---
 
