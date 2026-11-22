@@ -4,6 +4,7 @@ from factory.agents.architect import ArchitectAgent
 from factory.agents.backend import BackendAgent
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
 from factory.agents.code_analyst import CodeAnalystAgent
+from factory.agents.frontend import FrontendAgent
 from factory.agents.product_manager import ProductManagerAgent
 from factory.agents.qa import QAVerifierAgent
 from factory.agents.registry import AgentRegistry
@@ -19,6 +20,7 @@ __all__ = [
     "BackendAgent",
     "BaseAgent",
     "CodeAnalystAgent",
+    "FrontendAgent",
     "ProductManagerAgent",
     "QAVerifierAgent",
     "SecurityReviewerAgent",

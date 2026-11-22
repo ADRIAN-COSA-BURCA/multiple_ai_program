@@ -15,6 +15,7 @@ EXT_LANGUAGE: dict[str, str] = {
     ".js": "JavaScript",
     ".jsx": "JavaScript",
     ".php": "PHP",
+    ".java": "Java",
     ".sql": "SQL",
     ".html": "HTML",
     ".css": "CSS",
@@ -33,6 +34,8 @@ KEY_FILENAMES: frozenset[str] = frozenset(
         "requirements.txt",
         "package.json",
         "composer.json",
+        "pom.xml",
+        "build.gradle",
         "dockerfile",
         "docker-compose.yml",
         "docker-compose.yaml",
@@ -63,7 +66,11 @@ _BINARY_EXTS: frozenset[str] = frozenset(
     }
 )
 
-_CLASS_RE = re.compile(r"^\s*(?:export\s+)?(?:abstract\s+)?class\s+([A-Za-z_]\w*)", re.MULTILINE)
+_CLASS_RE = re.compile(
+    r"^\s*(?:export\s+|public\s+|private\s+|protected\s+)?(?:abstract\s+|final\s+)?"
+    r"(?:class|interface|record)\s+([A-Za-z_]\w*)",
+    re.MULTILINE,
+)
 _FUNC_RE = re.compile(r"^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_]\w*)", re.MULTILINE)
 
 
@@ -191,7 +198,7 @@ def scan_repository(
         )
         if lang == "Python":
             _analyze_python(text, summary)
-        elif lang in {"TypeScript", "JavaScript", "PHP"}:
+        elif lang in {"TypeScript", "JavaScript", "PHP", "Java"}:
             _analyze_regex_symbols(text, summary)
 
         summaries.append(summary)

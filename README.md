@@ -13,6 +13,8 @@ A multi-agent engineering platform built as a modular monolith (FastAPI, SQLAlch
 - [x] **Phase 6A: Automated Test Execution & Self-Healing Loop** — Completed (71 backend tests)
 - [x] **Phase 6B: Reviewer Feedback Loop (`changes_requested` Rework)** — Completed (73 backend tests)
 - [x] **Phase 6C: Startup Recovery & Security Reviewer Agent** — Completed (75 backend tests)
+- [x] **Phase 7A: Full-Stack & Multi-Language Support** — Completed (79 backend tests)
+- [ ] **Phase 7B: Ingest-to-Refactor (Apply Fixes on Existing Apps) & Diff Viewer** — Next
 - [ ] **Phase 6D: Redis Job Queue & Qdrant Semantic Search** — Optional scale-up
 
 ---
@@ -253,12 +255,33 @@ Phase 6C closed the orphaned-run recovery gap and added an automated Application
 
 ---
 
-## Future Roadmap (Phase 6D — Optional Scale-Up)
+## Phase 7A: Full-Stack & Multi-Language Support (Completed)
 
-The core Personal AI Software Factory is now feature-complete for local single-user use. Optional future scale-up when needed:
+Phase 7A upgraded the factory from a Python-backend generator into a three-tier, multi-language web application builder and verifier supporting Next.js / React / HTML / CSS / JavaScript / TypeScript / Python / PHP / MySQL / Java.
 
-1. **Redis Job Queue:** Move long-running background jobs out of the FastAPI process into dedicated worker processes.
-2. **Qdrant Semantic Search:** Vector-index very large repositories (hundreds/thousands of files) for retrieval-augmented gap analysis and refactoring.
+### Updated `build_new` Pipeline (7 Steps)
+
+```
+PM -> Architect -> [design_review] -> Tech Lead -> Backend -> Frontend -> QA Multi-Lang Verify -> Security Review
+```
+
+### What Was Accomplished
+
+| Component | Location | Details |
+|---|---|---|
+| Frontend Engineer agent | `src/factory/agents/frontend.py`, `schemas/common.py`, `llm/demo.py` | Added `AgentRole.FRONTEND` and `FrontendAgent`: reads `prd`, `architecture`, `tasks`, and `backend_notes`, writes complete UI files under `frontend/` plus `docs/frontend.md`, and includes a canned HTML/CSS/JS demo frontend. |
+| Three-tier stack-aware prompts | `src/factory/agents/architect.py`, `agents/backend.py` | Updated Architect and Backend prompts to design and build three-tier web applications across Python/FastAPI, PHP/MySQL, Node/TS, Java, and Next.js/React/HTML/CSS/JS. |
+| Multi-language test & syntax runner | `src/factory/tools/test_runner.py`, `Dockerfile` | Auto-detects and runs `pytest` (Python), `node --check` (JavaScript), `tsc --noEmit` & `npm test` (TypeScript/Node projects), and `php -l` (PHP) inside an isolated environment stripped of secrets. Added `nodejs`, `npm`, and `php-cli` to the API image. |
+| Java & polyglot scanner | `src/factory/ingestion/scanner.py` | Added Java (`.java`, `pom.xml`, `build.gradle`) language detection and class/interface/record symbol extraction alongside Python AST, TS, JS, and PHP. |
+| Automated tests | `tests/test_fullstack.py`, plus pipeline/API/rework/LLM updates | Expanded suite from 75 to 79 tests covering `FrontendAgent`, Python + JS multi-language verification (including catching JS syntax errors), Java/PHP scanning, and the 7-step full-stack pipeline. |
+
+---
+
+## Future Roadmap
+
+1. **Phase 7B — Ingest-to-Refactor & Git Diff Viewer:** Let `ingest_existing` actually apply code fixes and new tests to existing web apps (not just audit them), run multi-language verification + self-healing, and display unified Git diffs in the dashboard.
+2. **Phase 7C — Multi-Provider LLMs:** Add OpenAI, Anthropic, and local Ollama providers to `src/factory/llm/` and the dashboard dropdown.
+3. **Phase 6D — Redis Job Queue & Qdrant Semantic Search:** Optional scale-up for concurrent workers and very large repositories.
 
 ---
 

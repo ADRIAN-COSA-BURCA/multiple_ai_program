@@ -62,7 +62,7 @@ async def test_changes_requested_reworks_gated_task_and_creates_v2(tmp_path, db_
 
     s3 = await execute_run(db_session, run.id, llm, tmp_path)
     assert s3["status"] == RunStatus.COMPLETED.value
-    assert len(llm.calls) == 6  # PM + Arch v1 + Arch v2 + Tech Lead + Backend + Security
+    assert len(llm.calls) == 7  # PM + Arch v1 + Arch v2 + Tech Lead + Backend + Frontend + Sec
 
 
 async def test_changes_requested_over_http(client):

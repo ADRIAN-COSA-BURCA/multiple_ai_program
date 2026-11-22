@@ -1,10 +1,11 @@
-"""Build-from-scratch pipeline: PM -> Architect -> [gate] -> Tech Lead -> Backend -> QA -> Sec."""
+"""Full-stack pipeline: PM -> Arch -> [gate] -> TechLead -> Backend -> Frontend -> QA -> Sec."""
 
 from factory.agents import (
     AgentRegistry,
     ArchitectAgent,
     BackendAgent,
     CodeAnalystAgent,
+    FrontendAgent,
     ProductManagerAgent,
     QAVerifierAgent,
     SecurityReviewerAgent,
@@ -39,9 +40,14 @@ BUILD_NEW_STEPS: list[TaskStep] = [
         description="Write the backend source files, tests and README into the workspace.",
     ),
     TaskStep(
+        agent_role=AgentRole.FRONTEND,
+        title="Implement the frontend",
+        description="Write the frontend UI files under frontend/ wired to the backend API.",
+    ),
+    TaskStep(
         agent_role=AgentRole.QA,
         title="Run tests and self-heal failures",
-        description="Run pytest in isolation, repair failures, and write docs/test_report.md.",
+        description="Run multi-language checks, repair failures, and write docs/test_report.md.",
     ),
     TaskStep(
         agent_role=AgentRole.SECURITY,
@@ -60,6 +66,7 @@ def build_registry(llm: LLMClient) -> AgentRegistry:
             ArchitectAgent(llm),
             TechLeadAgent(llm),
             backend,
+            FrontendAgent(llm),
             CodeAnalystAgent(llm),
             QAVerifierAgent(llm, backend),
             SecurityReviewerAgent(llm),

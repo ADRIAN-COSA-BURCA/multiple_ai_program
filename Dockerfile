@@ -8,9 +8,9 @@ ENV PYTHONUNBUFFERED=1 \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     PATH="/opt/venv/bin:$PATH"
 
-# git: each generated project workspace gets its own local repository
+# git + multi-language toolchains (nodejs/npm for JS/TS, php-cli for PHP syntax checks)
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git \
+    && apt-get install -y --no-install-recommends git nodejs npm php-cli \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

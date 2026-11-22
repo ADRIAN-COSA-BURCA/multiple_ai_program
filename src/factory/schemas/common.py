@@ -35,6 +35,7 @@ class AgentRole(StrEnum):
     ARCHITECT = "architect"
     TECH_LEAD = "tech_lead"
     BACKEND = "backend"
+    FRONTEND = "frontend"
     CODE_ANALYST = "code_analyst"
     QA = "qa"
     SECURITY = "security"

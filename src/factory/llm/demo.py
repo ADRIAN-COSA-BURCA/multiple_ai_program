@@ -230,6 +230,36 @@ DEMO_RESPONSES: dict[str, dict[str, Any]] = {
             "No raw SQL string interpolation detected",
         ],
     },
+    "FrontendOutput": {
+        "summary": "Implemented a clean HTML/CSS/JS Todo frontend wired to the FastAPI backend.",
+        "files": [
+            {
+                "path": "frontend/index.html",
+                "content": (
+                    '<!DOCTYPE html>\n<html lang="en">\n<head>\n'
+                    '  <meta charset="UTF-8" />\n  <title>Demo Todo App</title>\n'
+                    '  <link rel="stylesheet" href="styles.css" />\n</head>\n<body>\n'
+                    '  <main><h1>Demo Todo App</h1><ul id="todos"></ul></main>\n'
+                    '  <script src="app.js"></script>\n</body>\n</html>\n'
+                ),
+            },
+            {
+                "path": "frontend/styles.css",
+                "content": "body { font-family: sans-serif; max-width: 640px; margin: 2rem; }\n",
+            },
+            {
+                "path": "frontend/app.js",
+                "content": (
+                    "const API_URL = 'http://localhost:8000';\n"
+                    "async function loadTodos() {\n"
+                    "  const res = await fetch(`${API_URL}/todos`);\n"
+                    "  return res.json();\n"
+                    "}\n"
+                ),
+            },
+        ],
+        "run_instructions": "Open frontend/index.html in a browser with the API running on :8000.",
+    },
     "BackendOutput": {
         "summary": "Implemented the Demo Todo API with tests and a README (offline demo output).",
         "files": [

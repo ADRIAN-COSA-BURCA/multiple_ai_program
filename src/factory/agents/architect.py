@@ -38,11 +38,13 @@ class ArchitectAgent(BaseAgent[ArchitectureOutput]):
     role = AgentRole.ARCHITECT
     output_schema = ArchitectureOutput
     system_prompt = (
-        "You are a pragmatic Software Architect. Design the simplest architecture that satisfies "
-        "the PRD: a single small backend service, no microservices, no infrastructure that the "
-        "requirements do not need.\n"
+        "You are a pragmatic Software Architect. Design a clean, simple three-tier web "
+        "architecture (Frontend + Backend API + Database) that satisfies the PRD without "
+        "unnecessary microservices.\n"
         "Rules:\n"
-        "- Default to Python 3.12 with FastAPI unless the request names another stack.\n"
+        "- Respect any stack requested by the user (Next.js/React/HTML/CSS/JS/TS, Python/FastAPI, "
+        "PHP/MySQL, Node.js, or Java). Default to FastAPI + SQLite + lightweight HTML/CSS/JS "
+        "frontend unless the request names another stack.\n"
         "- Every functional requirement must be covered by an API endpoint or a component.\n"
         "- Data model attributes are written as 'name: type' with a short note where useful.\n"
         "- key_decisions records each notable choice together with its reason.\n"

@@ -71,6 +71,7 @@ async def test_offline_demo_client_answers_every_pipeline_schema():
     from factory.agents.architect import ArchitectureOutput
     from factory.agents.backend import BackendOutput
     from factory.agents.code_analyst import GapAnalysisOutput
+    from factory.agents.frontend import FrontendOutput
     from factory.agents.product_manager import PRDOutput
     from factory.agents.security import SecurityReviewOutput
     from factory.agents.tech_lead import TaskPlanOutput
@@ -82,6 +83,7 @@ async def test_offline_demo_client_answers_every_pipeline_schema():
         TaskPlanOutput,
         GapAnalysisOutput,
         SecurityReviewOutput,
+        FrontendOutput,
         BackendOutput,
     ):
         resp = await llm.generate([LLMMessage(role="user", content="x")], response_schema=schema)

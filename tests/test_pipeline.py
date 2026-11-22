@@ -48,8 +48,8 @@ async def test_four_agents_build_a_project_with_a_design_gate(tmp_path, db_sessi
     await _approve(db_session, run_id)
     state = await execute_run(db_session, run_id, llm, tmp_path)
     assert state["status"] == RunStatus.COMPLETED.value
-    assert len(llm.calls) == 5
-    assert await _statuses(db_session, run_id) == [TaskStatus.COMPLETED.value] * 6
+    assert len(llm.calls) == 6
+    assert await _statuses(db_session, run_id) == [TaskStatus.COMPLETED.value] * 7
 
     # Later agents were given the earlier documents.
     assert "# Product Requirements: Demo Todo API" in llm.calls[1][1].content
@@ -60,12 +60,12 @@ async def test_four_agents_build_a_project_with_a_design_gate(tmp_path, db_sessi
         (await db_session.execute(select(Artifact).where(Artifact.run_id == run_id))).scalars()
     )
     assert all(a.version == 1 for a in arts)
-    assert len(arts) == 11  # 6 documents (incl. test_report & security_review) + 5 source files
+    assert len(arts) == 15  # 7 documents + 5 backend files + 3 frontend files
     compile((workspace / "app/main.py").read_text(), "app/main.py", "exec")
 
     run = await db_session.get(Run, run_id)
-    assert run.prompt_tokens == 500
-    assert run.completion_tokens == 250
+    assert run.prompt_tokens == 600
+    assert run.completion_tokens == 300
 
     if GitTool.is_available():
         assert GitTool(workspace).log() == [
@@ -99,5 +99,5 @@ async def test_failed_backend_step_can_be_retried_without_redoing_earlier_work(
     # Retry: only the backend step runs again, now with a valid answer.
     state = await execute_run(db_session, run_id, llm, tmp_path)
     assert state["status"] == RunStatus.COMPLETED.value
-    assert len(llm.calls) == 6
+    assert len(llm.calls) == 7
     assert (tmp_path / run_id / "app/main.py").exists()
