@@ -203,3 +203,8 @@ async def test_orchestrator_marks_failure_and_rolls_back_partial_artifacts(tmp_p
     assert arts == []
     assert not (tmp_path / "outside.md").exists()
     assert len(llm.calls) == 1
+
+    # A failed task must never be skipped: resuming without a retry runs nothing new.
+    state = await orch.resume_run(run_id, STEPS)
+    assert state["status"] == RunStatus.FAILED.value
+    assert len(llm.calls) == 1

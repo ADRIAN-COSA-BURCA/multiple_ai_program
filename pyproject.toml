@@ -17,6 +17,9 @@ dependencies = [
     "google-genai>=1.0.0",
 ]
 
+[project.scripts]
+factory = "factory.cli:main"
+
 [dependency-groups]
 dev = [
     "pytest>=8.2",

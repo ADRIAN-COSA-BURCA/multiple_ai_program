@@ -43,13 +43,16 @@ class BaseAgent[T: BaseModel](ABC):
     """Abstract base class for all factory agents.
 
     Each agent executes a single structured LLM call validated against
-    `output_schema`, then converts the parsed model into an `AgentResult`.
+    `output_schema` (retried once on an LLM error), then converts the parsed
+    model into an `AgentResult`.
     """
 
     role: AgentRole
     system_prompt: str
     output_schema: type[T]
     temperature: float = 0.2
+    max_tokens: int | None = None
+    max_attempts: int = 2
 
     def __init__(self, llm: LLMClient) -> None:
         self._llm = llm
@@ -67,14 +70,23 @@ class BaseAgent[T: BaseModel](ABC):
             LLMMessage(role="system", content=self.system_prompt),
             LLMMessage(role="user", content=self.build_user_prompt(ctx)),
         ]
-        response = await self._llm.generate(
-            messages,
-            response_schema=self.output_schema,
-            temperature=self.temperature,
-        )
-        if response.parsed is None:
-            raise LLMError(
-                f"Agent {self.role.value} received no parsed output for "
-                f"{self.output_schema.__name__}"
-            )
-        return self.to_result(response.parsed, response.usage)
+        last_error: LLMError | None = None
+        for _ in range(self.max_attempts):
+            try:
+                response = await self._llm.generate(
+                    messages,
+                    response_schema=self.output_schema,
+                    temperature=self.temperature,
+                    max_tokens=self.max_tokens,
+                )
+            except LLMError as exc:  # transient API error or invalid structured output
+                last_error = exc
+                continue
+            if response.parsed is None:
+                last_error = LLMError(
+                    f"Agent {self.role.value} received no parsed output for "
+                    f"{self.output_schema.__name__}"
+                )
+                continue
+            return self.to_result(response.parsed, response.usage)
+        raise last_error or LLMError(f"Agent {self.role.value} produced no result")

@@ -1,15 +1,24 @@
-"""Runs and human gate decision endpoints."""
+"""Runs, pipeline execution and human gate decision endpoints."""
 
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
+from factory.api.deps import get_llm_client, get_session_factory
+from factory.config import Settings, get_settings
 from factory.db.models import GateDecision, Run, Task
 from factory.db.session import get_session
+from factory.llm import LLMClient
+from factory.pipelines import (
+    PipelineNotAvailableError,
+    execute_run_in_background,
+    gate_names_for,
+    steps_for,
+)
 from factory.schemas import (
     GateDecisionRead,
     GateDecisionSubmit,
@@ -21,12 +30,18 @@ from factory.schemas import (
 
 router = APIRouter(prefix="/runs", tags=["runs"])
 
+SessionDep = Annotated[AsyncSession, Depends(get_session)]
+
+
+async def _get_run_or_404(session: AsyncSession, run_id: UUID) -> Run:
+    run = await session.get(Run, str(run_id))
+    if run is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+    return run
+
 
 @router.post("", response_model=RunRead, status_code=status.HTTP_201_CREATED)
-async def create_run(
-    payload: RunCreate,
-    session: Annotated[AsyncSession, Depends(get_session)],
-) -> Run:
+async def create_run(payload: RunCreate, session: SessionDep) -> Run:
     run = Run(
         project_name=payload.project_name,
         prompt=payload.prompt,
@@ -40,18 +55,13 @@ async def create_run(
 
 
 @router.get("", response_model=list[RunRead])
-async def list_runs(
-    session: Annotated[AsyncSession, Depends(get_session)],
-) -> list[Run]:
+async def list_runs(session: SessionDep) -> list[Run]:
     stmt = select(Run).order_by(Run.created_at.desc())
     return list((await session.execute(stmt)).scalars().all())
 
 
 @router.get("/{run_id}", response_model=RunDetailRead)
-async def get_run(
-    run_id: UUID,
-    session: Annotated[AsyncSession, Depends(get_session)],
-) -> Run:
+async def get_run(run_id: UUID, session: SessionDep) -> Run:
     stmt = (
         select(Run)
         .where(Run.id == str(run_id))
@@ -67,19 +77,106 @@ async def get_run(
     return run
 
 
+async def _launch(
+    *,
+    run_id: UUID,
+    allowed_from: set[RunStatus],
+    session: AsyncSession,
+    background: BackgroundTasks,
+    session_factory: async_sessionmaker[AsyncSession],
+    llm: LLMClient,
+    settings: Settings,
+) -> Run:
+    run = await _get_run_or_404(session, run_id)
+    try:
+        steps_for(run.mode)
+    except PipelineNotAvailableError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    # Atomic status flip: only one caller can move the run into 'running'.
+    result = await session.execute(
+        update(Run)
+        .where(Run.id == run.id, Run.status.in_([s.value for s in allowed_from]))
+        .values(status=RunStatus.RUNNING.value)
+    )
+    await session.commit()
+    if result.rowcount != 1:
+        await session.refresh(run)
+        allowed = ", ".join(sorted(s.value for s in allowed_from))
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Run is '{run.status}'; this action needs status: {allowed}",
+        )
+
+    await session.refresh(run)
+    background.add_task(
+        execute_run_in_background, run.id, session_factory, llm, settings.workspaces_dir
+    )
+    return run
+
+
+@router.post("/{run_id}/start", response_model=RunRead, status_code=status.HTTP_202_ACCEPTED)
+async def start_run(
+    run_id: UUID,
+    background: BackgroundTasks,
+    session: SessionDep,
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
+    llm: Annotated[LLMClient, Depends(get_llm_client)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Run:
+    """Start the pipeline in the background. Poll GET /runs/{run_id} for progress."""
+    return await _launch(
+        run_id=run_id,
+        allowed_from={RunStatus.PENDING},
+        session=session,
+        background=background,
+        session_factory=session_factory,
+        llm=llm,
+        settings=settings,
+    )
+
+
+@router.post("/{run_id}/resume", response_model=RunRead, status_code=status.HTTP_202_ACCEPTED)
+async def resume_run(
+    run_id: UUID,
+    background: BackgroundTasks,
+    session: SessionDep,
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
+    llm: Annotated[LLMClient, Depends(get_llm_client)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Run:
+    """Continue after a gate decision, or retry a failed run from the failed task."""
+    return await _launch(
+        run_id=run_id,
+        allowed_from={RunStatus.AWAITING_APPROVAL, RunStatus.FAILED},
+        session=session,
+        background=background,
+        session_factory=session_factory,
+        llm=llm,
+        settings=settings,
+    )
+
+
 @router.post(
     "/{run_id}/gates",
     response_model=GateDecisionRead,
     status_code=status.HTTP_201_CREATED,
 )
 async def submit_gate_decision(
-    run_id: UUID,
-    payload: GateDecisionSubmit,
-    session: Annotated[AsyncSession, Depends(get_session)],
+    run_id: UUID, payload: GateDecisionSubmit, session: SessionDep
 ) -> GateDecision:
-    run = await session.get(Run, str(run_id))
-    if run is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+    """Record a human decision. Call POST /runs/{run_id}/resume afterwards to continue."""
+    run = await _get_run_or_404(session, run_id)
+
+    try:
+        known_gates = gate_names_for(run.mode)
+    except PipelineNotAvailableError:
+        known_gates = set()
+    if known_gates and payload.gate_name not in known_gates:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unknown gate '{payload.gate_name}'. Valid gates: {sorted(known_gates)}",
+        )
 
     if payload.task_id is not None:
         task = await session.get(Task, str(payload.task_id))

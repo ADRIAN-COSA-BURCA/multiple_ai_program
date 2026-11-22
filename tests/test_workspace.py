@@ -18,7 +18,17 @@ def test_workspace_read_write_list(tmp_path):
 
 @pytest.mark.parametrize(
     "bad_path",
-    ["../escape.txt", "a/../../escape.txt", "/etc/passwd", "C:\\Windows\\win.ini", "", ".", "./"],
+    [
+        "../escape.txt",
+        "a/../../escape.txt",
+        "/etc/passwd",
+        "C:\\Windows\\win.ini",
+        "",
+        ".",
+        "./",
+        ".git/config",
+        "sub/.GIT/hooks/pre-commit",
+    ],
 )
 def test_workspace_rejects_traversal(tmp_path, bad_path):
     ws = WorkspaceTool(tmp_path / "run-1")

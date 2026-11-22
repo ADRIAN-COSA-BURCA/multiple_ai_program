@@ -1,5 +1,7 @@
 """Minimal LangGraph Hub-and-Spoke orchestrator wired to SQLAlchemy persistence."""
 
+import asyncio
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -14,24 +16,36 @@ from factory.db.models import Artifact, GateDecision, Run, Task
 from factory.orchestrator.state import OrchestratorState, TaskStep
 from factory.schemas.common import AgentRole, GateDecisionType, RunStatus, TaskStatus
 from factory.tools.artifacts import ArtifactStore
+from factory.tools.git import GitError, GitTool
 from factory.tools.workspace import WorkspaceTool
+
+logger = logging.getLogger(__name__)
 
 
 class FactoryOrchestrator:
-    """Hub-and-Spoke LangGraph orchestrator for sequential agent execution and human gates."""
+    """Hub-and-Spoke LangGraph orchestrator for sequential agent execution and human gates.
+
+    The hub decides what happens next from the database state, the spoke runs one agent
+    task, and gate_check pauses the run until a human decision is recorded. Because every
+    decision is derived from the database, a run can be resumed by simply invoking the
+    graph again.
+    """
 
     def __init__(
         self,
         session: AsyncSession,
         registry: AgentRegistry,
         workspaces_dir: Path,
+        *,
+        git_commits: bool = False,
     ) -> None:
         self._session = session
         self._registry = registry
         self._workspaces_dir = workspaces_dir
+        self._git_commits = git_commits
 
     async def start_run(self, run_id: str, steps: list[TaskStep]) -> OrchestratorState:
-        """Seed tasks for a run (if not yet created) and execute until completion or human gate."""
+        """Seed tasks for a run (if not yet created) and execute until completion or a gate."""
         run = await self._get_run(run_id)
         existing_tasks = await self._get_tasks(run_id)
         if not existing_tasks:
@@ -54,9 +68,20 @@ class FactoryOrchestrator:
         await self._session.commit()
         return await self._execute_graph(run_id, steps)
 
-    async def resume_run(self, run_id: str, steps: list[TaskStep]) -> OrchestratorState:
-        """Resume a paused run (e.g. after a human gate decision has been recorded)."""
-        await self._get_run(run_id)
+    async def resume_run(
+        self, run_id: str, steps: list[TaskStep], *, retry_failed: bool = False
+    ) -> OrchestratorState:
+        """Resume a paused run (after a gate decision) or, optionally, retry failed tasks."""
+        run = await self._get_run(run_id)
+        if retry_failed:
+            for task in await self._get_tasks(run_id):
+                if task.status == TaskStatus.FAILED.value:
+                    task.status = TaskStatus.PENDING.value
+                    task.result_summary = None
+                    task.started_at = None
+                    task.finished_at = None
+            run.status = RunStatus.RUNNING.value
+            await self._session.commit()
         return await self._execute_graph(run_id, steps)
 
     async def _execute_graph(self, run_id: str, steps: list[TaskStep]) -> OrchestratorState:
@@ -68,6 +93,20 @@ class FactoryOrchestrator:
             run = await self._get_run(run_id)
             tasks = await self._get_tasks(run_id)
             completed_ids = [t.id for t in tasks if t.status == TaskStatus.COMPLETED.value]
+
+            # 0. Never run past a failed task; it must be retried explicitly.
+            failed = next((t for t in tasks if t.status == TaskStatus.FAILED.value), None)
+            if failed is not None:
+                run.status = RunStatus.FAILED.value
+                await self._session.commit()
+                return {
+                    "next_action": "end",
+                    "current_task_id": failed.id,
+                    "pending_gate_name": None,
+                    "completed_task_ids": completed_ids,
+                    "status": run.status,
+                    "error": failed.result_summary or "A task failed",
+                }
 
             # 1. Check if any completed task has an unapproved gate_after.
             for task in tasks:
@@ -157,12 +196,12 @@ class FactoryOrchestrator:
                 run.prompt_tokens += result.usage.prompt_tokens
                 run.completion_tokens += result.usage.completion_tokens
                 run.estimated_cost_usd += result.usage.estimated_cost_usd
+                commit_message = f"{task.sequence + 1:02d} {role.value}: {task.title}"
                 await self._session.commit()
-
-                return {"status": run.status, "error": None}
             except Exception as exc:
                 # Discard any half-finished work (e.g. flushed artifact rows) so the
                 # session is usable again, then record the failure on fresh objects.
+                logger.exception("Task %s failed", task_id)
                 await self._session.rollback()
                 failed_run = await self._get_run(run_id)
                 failed_task = await self._session.get(Task, task_id)
@@ -177,6 +216,9 @@ class FactoryOrchestrator:
                     "status": RunStatus.FAILED.value,
                     "error": str(exc),
                 }
+
+            await self._commit_workspace(workspace.root, commit_message)
+            return {"status": RunStatus.RUNNING.value, "error": None}
 
         async def gate_check_node(state: OrchestratorState) -> dict[str, Any]:
             run = await self._get_run(run_id)
@@ -235,7 +277,18 @@ class FactoryOrchestrator:
             "completed_task_ids": [],
             "error": None,
         }
-        return await graph.ainvoke(initial_state)
+        # Each task takes up to 3 graph steps (hub -> spoke -> hub), plus gate checks.
+        config = {"recursion_limit": max(50, len(steps) * 6 + 10)}
+        return await graph.ainvoke(initial_state, config=config)
+
+    async def _commit_workspace(self, root: Path, message: str) -> None:
+        """Commit the workspace to its own Git repo. Never fails the run."""
+        if not self._git_commits:
+            return
+        try:
+            await asyncio.to_thread(GitTool(root).commit_all, message)
+        except GitError as exc:
+            logger.warning("Workspace git commit skipped: %s", exc)
 
     async def _get_run(self, run_id: str) -> Run:
         run = await self._session.get(Run, run_id)

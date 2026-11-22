@@ -1,0 +1,88 @@
+"""Architect agent: turns the PRD into a system architecture and API/data design."""
+
+from pydantic import BaseModel
+
+from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
+from factory.agents.prompts import bullets, prior, request_header
+from factory.llm.base import LLMUsage
+from factory.schemas.common import AgentRole, ArtifactType
+
+
+class Component(BaseModel):
+    name: str
+    responsibility: str
+
+
+class DataModel(BaseModel):
+    name: str
+    attributes: list[str]
+
+
+class ApiEndpoint(BaseModel):
+    method: str
+    path: str
+    description: str
+
+
+class ArchitectureOutput(BaseModel):
+    summary: str
+    overview: str
+    tech_stack: list[str]
+    components: list[Component]
+    data_models: list[DataModel]
+    api_endpoints: list[ApiEndpoint]
+    key_decisions: list[str]
+
+
+class ArchitectAgent(BaseAgent[ArchitectureOutput]):
+    role = AgentRole.ARCHITECT
+    output_schema = ArchitectureOutput
+    system_prompt = (
+        "You are a pragmatic Software Architect. Design the simplest architecture that satisfies "
+        "the PRD: a single small backend service, no microservices, no infrastructure that the "
+        "requirements do not need.\n"
+        "Rules:\n"
+        "- Default to Python 3.12 with FastAPI unless the request names another stack.\n"
+        "- Every functional requirement must be covered by an API endpoint or a component.\n"
+        "- Data model attributes are written as 'name: type' with a short note where useful.\n"
+        "- key_decisions records each notable choice together with its reason.\n"
+        "- 'summary' is one or two sentences describing the design."
+    )
+
+    def build_user_prompt(self, ctx: AgentContext) -> str:
+        return (
+            request_header(ctx)
+            + "\n"
+            + prior(ctx, "prd", "Product Requirements Document")
+            + "\nDesign the architecture."
+        )
+
+    def to_result(self, parsed: ArchitectureOutput, usage: LLMUsage) -> AgentResult:
+        components = [f"**{c.name}**: {c.responsibility}" for c in parsed.components]
+        models = "\n\n".join(f"### {m.name}\n{bullets(m.attributes)}" for m in parsed.data_models)
+        rows = "\n".join(
+            f"| `{e.method.upper()}` | `{e.path}` | {e.description} |" for e in parsed.api_endpoints
+        )
+        markdown = (
+            "# Architecture\n\n"
+            f"## Overview\n{parsed.overview}\n\n"
+            f"## Tech Stack\n{bullets(parsed.tech_stack)}\n\n"
+            f"## Components\n{bullets(components)}\n\n"
+            f"## Data Models\n{models or '- (none)'}\n\n"
+            "## API Endpoints\n| Method | Path | Description |\n|---|---|---|\n"
+            f"{rows}\n\n"
+            f"## Key Decisions\n{bullets(parsed.key_decisions)}\n"
+        )
+        return AgentResult(
+            summary=parsed.summary,
+            artifacts=[
+                ArtifactSpec(
+                    name="architecture",
+                    path="docs/architecture.md",
+                    artifact_type=ArtifactType.MARKDOWN,
+                    content=markdown,
+                )
+            ],
+            raw_output=parsed.model_dump(),
+            usage=usage,
+        )

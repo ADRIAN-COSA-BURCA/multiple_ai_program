@@ -15,7 +15,7 @@ T = TypeVar("T", bound=BaseModel)
 class GeminiLLMClient(LLMClient):
     provider = "gemini"
 
-    def __init__(self, api_key: str, model: str = "gemini-2.5-flash") -> None:
+    def __init__(self, api_key: str, model: str = "gemini-3.8-flash") -> None:
         if not api_key:
             raise ValueError("GEMINI_API_KEY is required when LLM_PROVIDER=gemini")
         self.model = model
@@ -60,7 +60,10 @@ class GeminiLLMClient(LLMClient):
         text = raw.text or ""
         usage_meta = getattr(raw, "usage_metadata", None)
         prompt_tokens = int(getattr(usage_meta, "prompt_token_count", 0) or 0)
-        completion_tokens = int(getattr(usage_meta, "candidates_token_count", 0) or 0)
+        # Thinking tokens are billed as output, so count them with the completion.
+        completion_tokens = int(getattr(usage_meta, "candidates_token_count", 0) or 0) + int(
+            getattr(usage_meta, "thoughts_token_count", 0) or 0
+        )
         usage = LLMUsage(
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,

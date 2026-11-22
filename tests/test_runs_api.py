@@ -18,7 +18,7 @@ async def test_create_list_get_run_and_submit_gate(client):
 
     gate_resp = await client.post(
         f"/runs/{run_id}/gates",
-        json={"gate_name": "prd_review", "decision": "approved", "comment": "Ship it"},
+        json={"gate_name": "design_review", "decision": "approved", "comment": "Ship it"},
     )
     assert gate_resp.status_code == 201
     assert gate_resp.json()["decision"] == "approved"
@@ -27,7 +27,7 @@ async def test_create_list_get_run_and_submit_gate(client):
     assert detail_resp.status_code == 200
     detail = detail_resp.json()
     assert len(detail["gate_decisions"]) == 1
-    assert detail["gate_decisions"][0]["gate_name"] == "prd_review"
+    assert detail["gate_decisions"][0]["gate_name"] == "design_review"
 
 
 async def test_get_unknown_run_returns_404(client):
@@ -41,7 +41,102 @@ async def test_gate_with_unknown_task_returns_404(client):
     ]
     resp = await client.post(
         f"/runs/{run_id}/gates",
-        json={"gate_name": "prd_review", "decision": "approved", "task_id": str(uuid.uuid4())},
+        json={"gate_name": "design_review", "decision": "approved", "task_id": str(uuid.uuid4())},
     )
     assert resp.status_code == 404
     assert (await client.get(f"/runs/{run_id}")).json()["gate_decisions"] == []
+
+
+async def _create(client) -> str:
+    resp = await client.post(
+        "/runs", json={"project_name": "todo-api", "prompt": "Build a todo API"}
+    )
+    return resp.json()["id"]
+
+
+async def test_pipeline_over_http_pauses_at_gate_then_completes(client, workspaces_dir):
+    run_id = await _create(client)
+
+    started = await client.post(f"/runs/{run_id}/start")
+    assert started.status_code == 202
+    assert started.json()["status"] == "running"
+
+    # The offline pipeline finishes its background work before the response returns.
+    paused = (await client.get(f"/runs/{run_id}")).json()
+    assert paused["status"] == "awaiting_approval"
+    assert [t["status"] for t in paused["tasks"]] == [
+        "completed",
+        "completed",
+        "pending",
+        "pending",
+    ]
+    assert {a["name"] for a in paused["artifacts"]} == {"prd", "architecture"}
+
+    # Starting again, or resuming a run that is not paused/failed, is refused.
+    assert (await client.post(f"/runs/{run_id}/start")).status_code == 409
+
+    # Resuming without a decision just pauses again.
+    assert (await client.post(f"/runs/{run_id}/resume")).status_code == 202
+    assert (await client.get(f"/runs/{run_id}")).json()["status"] == "awaiting_approval"
+
+    gate = await client.post(
+        f"/runs/{run_id}/gates", json={"gate_name": "design_review", "decision": "approved"}
+    )
+    assert gate.status_code == 201
+    assert (await client.post(f"/runs/{run_id}/resume")).status_code == 202
+
+    done = (await client.get(f"/runs/{run_id}")).json()
+    assert done["status"] == "completed"
+    assert all(t["status"] == "completed" for t in done["tasks"])
+    paths = {a["path"] for a in done["artifacts"]}
+    assert {"docs/prd.md", "docs/architecture.md", "docs/tasks.md", "docs/backend.md"} <= paths
+    assert {"app/main.py", "tests/test_todos.py", "requirements.txt", "README.md"} <= paths
+    assert (workspaces_dir / run_id / "app" / "main.py").read_text().startswith('"""Demo Todo API')
+
+    assert (await client.post(f"/runs/{run_id}/resume")).status_code == 409
+
+
+async def test_rejecting_the_gate_cancels_the_run(client):
+    run_id = await _create(client)
+    await client.post(f"/runs/{run_id}/start")
+    await client.post(
+        f"/runs/{run_id}/gates",
+        json={"gate_name": "design_review", "decision": "rejected", "comment": "Wrong scope"},
+    )
+    await client.post(f"/runs/{run_id}/resume")
+
+    detail = (await client.get(f"/runs/{run_id}")).json()
+    assert detail["status"] == "cancelled"
+    assert [t["status"] for t in detail["tasks"]][2:] == ["pending", "pending"]
+
+
+async def test_start_guards(client):
+    assert (await client.post(f"/runs/{uuid.uuid4()}/start")).status_code == 404
+
+    run_id = await _create(client)
+    assert (await client.post(f"/runs/{run_id}/resume")).status_code == 409  # still pending
+
+    bad_gate = await client.post(
+        f"/runs/{run_id}/gates", json={"gate_name": "typo_gate", "decision": "approved"}
+    )
+    assert bad_gate.status_code == 400
+    assert "design_review" in bad_gate.json()["detail"]
+
+    ingest = await client.post(
+        "/runs", json={"project_name": "old-app", "prompt": "x", "mode": "ingest_existing"}
+    )
+    assert (await client.post(f"/runs/{ingest.json()['id']}/start")).status_code == 400
+
+
+async def test_start_returns_503_when_llm_is_not_configured(client, workspaces_dir):
+    from factory.config import Settings, get_settings
+
+    app = client._transport.app
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        llm_provider="gemini", gemini_api_key="", workspaces_dir=workspaces_dir
+    )
+    run_id = await _create(client)
+    resp = await client.post(f"/runs/{run_id}/start")
+    assert resp.status_code == 503
+    assert "GEMINI_API_KEY" in resp.json()["detail"]
+    assert (await client.get(f"/runs/{run_id}")).json()["status"] == "pending"

@@ -11,10 +11,15 @@ from factory.llm.base import LLMClient, LLMError, LLMMessage, LLMResponse, LLMUs
 
 T = TypeVar("T", bound=BaseModel)
 ResponseItem = str | BaseModel | dict[str, Any] | Callable[[list[LLMMessage]], Any]
+Fallback = Callable[[list[LLMMessage], type[BaseModel] | None], Any]
 
 
 class FakeLLMClient(LLMClient):
-    """Returns pre-configured responses in order and records every call."""
+    """Returns pre-configured responses in order and records every call.
+
+    When the queue is empty, `fallback(messages, response_schema)` supplies the answer
+    (used by the offline demo mode); without a fallback an LLMError is raised.
+    """
 
     provider = "fake"
 
@@ -26,12 +31,14 @@ class FakeLLMClient(LLMClient):
         prompt_tokens: int = 100,
         completion_tokens: int = 50,
         cost_per_call_usd: Decimal = Decimal("0.000100"),
+        fallback: Fallback | None = None,
     ) -> None:
         self.model = model
         self._responses: deque[ResponseItem] = deque(responses or [])
         self._prompt_tokens = prompt_tokens
         self._completion_tokens = completion_tokens
         self._cost_per_call = cost_per_call_usd
+        self._fallback = fallback
         self.calls: list[list[LLMMessage]] = []
 
     def enqueue(self, *items: ResponseItem) -> None:
@@ -46,12 +53,14 @@ class FakeLLMClient(LLMClient):
         max_tokens: int | None = None,
     ) -> LLMResponse[T]:
         self.calls.append(list(messages))
-        if not self._responses:
+        if self._responses:
+            item = self._responses.popleft()
+            if callable(item):
+                item = item(messages)
+        elif self._fallback is not None:
+            item = self._fallback(messages, response_schema)
+        else:
             raise LLMError("FakeLLMClient has no queued responses left")
-
-        item = self._responses.popleft()
-        if callable(item):
-            item = item(messages)
 
         parsed: T | None = None
         if response_schema is not None:

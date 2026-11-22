@@ -7,8 +7,8 @@ A multi-agent engineering platform built as a modular monolith (FastAPI, SQLAlch
 - [x] **Phase 1: Foundation & Infrastructure** — Completed & verified
 - [x] **Phase 2: Core Agent Framework & Orchestrator** — Completed & verified
 - [x] **Post-Phase 2 Audit & Hardening** — Completed (4 fixes, 37 tests)
-- [ ] **Phase 3: MVP Agent Pipeline (Build From Scratch)** — Next
-- [ ] **Phase 4: Existing Project Ingestion** — Planned
+- [x] **Phase 3: MVP Agent Pipeline (Build From Scratch)** — Completed (59 tests)
+- [ ] **Phase 4: Existing Project Ingestion** — Next
 - [ ] **Phase 5: Web UI (Next.js)** — Planned
 
 ---
@@ -70,36 +70,83 @@ A full code audit of Phases 1 and 2 was carried out before starting Phase 3. The
 | 3 | `WorkspaceTool` accepted `"."` (the workspace root) or an existing directory as a file path, failing with a raw OS error. | Both now raise `WorkspaceBoundaryError`. | `src/factory/tools/workspace.py` | `test_workspace_rejects_traversal[.]`, `[./]`, `test_workspace_rejects_writing_over_a_directory` |
 | 4 | A model name written as `models/gemini-2.5-flash` was not found in the pricing table, so cost was silently logged as `$0`. | The optional `models/` prefix is stripped before the lookup. | `src/factory/llm/pricing.py` | `test_pricing_and_factory` |
 
-### Plan adjustments agreed for Phase 3
+### Plan adjustments agreed for Phase 3 (all applied in Phase 3)
 
 - **Git inside the container:** `python:3.12-slim` has no `git`, so it will be added to the `Dockerfile` to allow one Git repository per generated project.
 - **Execution model:** a full pipeline makes several LLM calls and can take up to a minute, so `factory run` (CLI) will run synchronously while the HTTP start/resume endpoints will use FastAPI background tasks. Redis stays deferred.
-- **Local `.env`:** add `GEMINI_MODEL=gemini-2.5-flash` and a `GEMINI_API_KEY` before the first live Gemini run (the offline `LLM_PROVIDER=fake` mode needs neither).
+- **Local `.env`:** add a `GEMINI_API_KEY` (the model defaults to `gemini-3.8-flash`) before the first live Gemini run (the offline `LLM_PROVIDER=fake` mode needs neither).
 
 ---
 
-## Phase 3: MVP Agent Pipeline — Build From Scratch (Next)
+## Phase 3: MVP Agent Pipeline — Build From Scratch (Completed)
 
-Phase 3 will implement the first end-to-end vertical slice of real agents working together on a prompt and outputting versioned Markdown and code artifacts.
+Phase 3 delivered the first end-to-end vertical slice: four real agents turn one prompt into planning documents and a runnable backend project, with a human approval gate in the middle.
+
+### Pipeline
+
+```
+Product Manager -> Architect -> [human gate: design_review] -> Tech Lead -> Backend Engineer
+   docs/prd.md     docs/architecture.md                        docs/tasks.md   source files + docs/backend.md
+```
+
+### What Was Accomplished
+
+| Component | Location | Details |
+|---|---|---|
+| Four domain agents | `src/factory/agents/product_manager.py`, `architect.py`, `tech_lead.py`, `backend.py`, `prompts.py` | Each agent has its own system prompt and Pydantic output schema; structured output is rendered to Markdown deterministically. Later agents receive the earlier documents in their prompt. The Backend agent validates its file set (1-25 files, no duplicates, nothing under `docs/`). |
+| Agent robustness | `src/factory/agents/base.py` | One automatic retry when the LLM call fails or returns invalid structured output. |
+| Default pipeline | `src/factory/pipelines/build_new.py`, `runner.py` | `BUILD_NEW_STEPS`, the `design_review` gate, the agent registry, and `execute_run`, which starts a new run or continues one that is paused or failed. |
+| Failure handling & retry | `src/factory/orchestrator/graph.py` | A failed task is never skipped; resuming a failed run retries from the failed task without redoing earlier work. |
+| Git per generated project | `src/factory/tools/git.py`, `Dockerfile` | Each workspace `workspaces/<run_id>/` is its own Git repository with one commit per completed agent step. `git` is installed in the API image. Agents cannot write into `.git`. |
+| Execution endpoints | `src/factory/api/routers/runs.py`, `api/deps.py` | `POST /runs/{run_id}/start` and `POST /runs/{run_id}/resume` return `202` and run the pipeline as a background task (poll `GET /runs/{run_id}`). Double starts return `409`, unknown gate names `400`, a missing LLM key `503`. |
+| CLI | `src/factory/cli.py`, `pyproject.toml` | `factory run --project <slug> --prompt "<text>" [--provider fake|gemini] [--yes]` runs the whole pipeline, asks for approval at the gate, and prints tasks, artifacts, tokens and cost. |
+| Offline demo mode | `src/factory/llm/demo.py`, `fake.py` | `LLM_PROVIDER=fake` (or `--provider fake`) returns canned, schema-valid answers describing a small Todo API, so the pipeline runs with no API key and no cost. |
+| Gemini model update | `src/factory/config.py`, `llm/pricing.py`, `llm/gemini.py` | Default model changed from the deprecated `gemini-2.5-flash` to `gemini-3.8-flash`; pricing table refreshed; thinking tokens are counted as output tokens. |
+| Automated tests | `tests/test_mvp_agents.py`, `test_pipeline.py`, `test_git.py`, `test_cli.py`, plus additions | Test suite grew from 37 to 59 tests: agent rendering and validation, the full pipeline with gate and retry, HTTP start/resume flows, Git commits, and the CLI. |
+
+### Run the Pipeline
+
+Offline demo (no API key):
+
+```powershell
+docker compose exec api factory run --project todo-api --prompt "Build a todo API" --provider fake --yes
+```
+
+Live Gemini: put `GEMINI_API_KEY=<your key>` in `.env`, run `docker compose up -d` to reload it, then:
+
+```powershell
+docker compose exec api factory run --project todo-api --prompt "Build a REST API for a todo list with due dates"
+```
+
+The run pauses at the `design_review` gate so you can read `workspaces\<run_id>\docs\prd.md` and `architecture.md`, then type `a` to approve or `r` to reject. The generated project is in `C:\multiple_ai_program\workspaces\<run_id>\`.
+
+Over HTTP (interactive docs at http://localhost:8000/docs):
+
+1. `POST /runs` with `{"project_name": "todo-api", "prompt": "..."}`
+2. `POST /runs/{run_id}/start`, then poll `GET /runs/{run_id}` until `status` is `awaiting_approval`
+3. `POST /runs/{run_id}/gates` with `{"gate_name": "design_review", "decision": "approved"}`
+4. `POST /runs/{run_id}/resume`, then poll until `status` is `completed`
+
+### Known Limitations (by design, for later phases)
+
+- Live Gemini (`gemini-3.8-flash`) was verified end-to-end on a Todo API prompt (4/4 tasks completed, 15 artifacts, 4 workspace Git commits, 4,781 in / 12,780 out tokens, estimated cost `$0.051511`).
+- Generated code is written to disk but not executed or tested by the factory (sandboxed execution is planned for Phase 6).
+- A `changes_requested` gate decision keeps the run paused; automatic rework with the reviewer's feedback is not implemented yet.
+- Background runs live inside the API process: restarting the container mid-run leaves that run in `running`.
+
+---
+
+## Phase 4: Existing Project Ingestion (Next)
+
+Phase 4 will let the factory analyse a codebase that already exists instead of starting from a blank prompt.
 
 ### What We Will Build Next
 
-1. **Four Core Domain Agents (`src/factory/agents/`)**
-   - **Product Manager (`product_manager.py`):** Turns a user prompt into a structured PRD (`docs/prd.md`).
-   - **Architect (`architect.py`):** Reads the PRD and produces a system architecture and API/DB specification (`docs/architecture.md`).
-   - **Tech Lead (`tech_lead.py`):** Reads the PRD + architecture and creates an ordered engineering task plan (`docs/tasks.md`).
-   - **Backend Engineer (`backend.py`):** Reads the specs and generates initial backend source files inside `workspaces/<run_id>/`.
-
-2. **Default Build-From-Scratch Pipeline & Git Workspace Init**
-   - Standard sequential pipeline definition (`PM -> Architect -> [Human Gate] -> Tech Lead -> Backend`) wired into `FactoryOrchestrator`.
-   - Separate local Git repository initialized per generated project workspace.
-
-3. **Execution Endpoints & CLI Entry Point**
-   - API endpoints `POST /runs/{run_id}/start` and `POST /runs/{run_id}/resume` to drive the pipeline over HTTP.
-   - CLI entry point (`factory run`) so you can run a full pipeline from the terminal with either `LLM_PROVIDER=fake` (offline) or `LLM_PROVIDER=gemini` (live Gemini API key).
-
-4. **End-to-End Verification & Tests**
-   - Automated tests verifying all 4 agents execute in sequence, pause at the human gate, resume after approval, and emit versioned Markdown and code artifacts.
+1. **Repository intake:** accept a local folder (and optionally a Git URL) for runs in `ingest_existing` mode, copied into the run workspace; small migration to store the source location.
+2. **Repository scanner:** file-tree mapper with language detection, size limits and ignore rules (`.git`, `node_modules`, virtual environments, binaries).
+3. **Code structure mapping:** Python AST summary (modules, classes, functions, imports) plus a lightweight outline for other languages.
+4. **Gap Analysis workflow:** a new analyst agent that compares the scanned project with the user's goal and produces `docs/repo_map.md` and `docs/gap_analysis.md`, followed by a human gate and a Tech Lead improvement plan.
+5. **Tests:** scanner and AST mapper on fixture repositories, and the ingestion pipeline end to end with the offline LLM.
 
 ---
 

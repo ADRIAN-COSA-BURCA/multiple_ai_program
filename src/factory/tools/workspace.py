@@ -39,6 +39,9 @@ class WorkspaceTool:
         if posix.is_absolute() or ".." in posix.parts:
             raise WorkspaceBoundaryError(f"Path escapes workspace boundary: {relative_path}")
 
+        if any(part.lower() == ".git" for part in posix.parts):
+            raise WorkspaceBoundaryError(f"The .git folder is off limits: {relative_path}")
+
         target = (self._root / Path(*posix.parts)).resolve()
         try:
             rel_resolved = target.relative_to(self._root)
@@ -77,5 +80,10 @@ class WorkspaceTool:
         return target.exists()
 
     def list_files(self) -> list[str]:
-        files = [p.relative_to(self._root).as_posix() for p in self._root.rglob("*") if p.is_file()]
+        """All files in the workspace (relative POSIX paths), excluding Git internals."""
+        files = []
+        for p in self._root.rglob("*"):
+            rel = p.relative_to(self._root)
+            if p.is_file() and ".git" not in rel.parts:
+                files.append(rel.as_posix())
         return sorted(files)
