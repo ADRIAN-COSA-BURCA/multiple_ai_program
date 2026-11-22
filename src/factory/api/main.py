@@ -10,12 +10,22 @@ from fastapi.middleware.cors import CORSMiddleware
 from factory import __version__
 from factory.api.routers import health, runs
 from factory.config import get_settings
-from factory.db.session import get_engine
+from factory.db.session import get_engine, get_sessionmaker
+from factory.orchestrator import recover_interrupted_runs
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     logging.basicConfig(level=get_settings().log_level)
+    try:
+        async with get_sessionmaker()() as session:
+            recovered = await recover_interrupted_runs(session)
+            if recovered:
+                logger.warning("Recovered %d interrupted run(s) left in 'running' state", recovered)
+    except Exception as exc:
+        logger.debug("Startup recovery skipped (DB may not be initialized yet): %s", exc)
     yield
     await get_engine().dispose()
 

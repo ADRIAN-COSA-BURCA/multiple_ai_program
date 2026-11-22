@@ -37,6 +37,7 @@ class AgentRole(StrEnum):
     BACKEND = "backend"
     CODE_ANALYST = "code_analyst"
     QA = "qa"
+    SECURITY = "security"
 
 
 class ArtifactType(StrEnum):

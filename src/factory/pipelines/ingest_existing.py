@@ -1,4 +1,4 @@
-"""Existing-project ingestion pipeline: Scan -> Code Analyst -> [gap_review] -> Tech Lead."""
+"""Ingestion pipeline: Scan -> Code Analyst -> [gap_review] -> Tech Lead -> Security."""
 
 from factory.orchestrator.state import TaskStep
 from factory.schemas.common import AgentRole
@@ -16,5 +16,10 @@ INGEST_EXISTING_STEPS: list[TaskStep] = [
         agent_role=AgentRole.TECH_LEAD,
         title="Plan refactoring and improvement tasks",
         description="Produce docs/tasks.md from the approved gap analysis and repository map.",
+    ),
+    TaskStep(
+        agent_role=AgentRole.SECURITY,
+        title="Run security review",
+        description="Audit ingested source files and write docs/security_review.md.",
     ),
 ]

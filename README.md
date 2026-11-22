@@ -12,7 +12,8 @@ A multi-agent engineering platform built as a modular monolith (FastAPI, SQLAlch
 - [x] **Phase 5: Web UI (Next.js)** — Completed & upgraded (67 backend tests + Next.js build verified)
 - [x] **Phase 6A: Automated Test Execution & Self-Healing Loop** — Completed (71 backend tests)
 - [x] **Phase 6B: Reviewer Feedback Loop (`changes_requested` Rework)** — Completed (73 backend tests)
-- [ ] **Phase 6C: Specialist Agents & Startup Recovery** — Next
+- [x] **Phase 6C: Startup Recovery & Security Reviewer Agent** — Completed (75 backend tests)
+- [ ] **Phase 6D: Redis Job Queue & Qdrant Semantic Search** — Optional scale-up
 
 ---
 
@@ -232,10 +233,32 @@ Phase 6B completed the true human-in-the-loop workflow: when a reviewer requests
 
 ---
 
-## Future Roadmap (Phase 6C+)
+## Phase 6C: Startup Recovery & Security Reviewer Agent (Completed)
 
-1. **Phase 6C — Startup Recovery & Specialist Agents:** Automatically mark orphaned `running` runs as `failed` on API startup (so they can be retried cleanly), plus optional Security Reviewer / Frontend Engineer agents.
-2. **Phase 6D — Redis Job Queue & Qdrant Semantic Search:** Durable background workers across container restarts and vector-indexed retrieval for very large repositories.
+Phase 6C closed the orphaned-run recovery gap and added an automated Application Security Reviewer to both `build_new` and `ingest_existing` pipelines.
+
+### Updated Pipelines
+
+- **`build_new` (6 steps):** `PM -> Architect -> [design_review] -> Tech Lead -> Backend -> QA Verify & Self-Heal -> Security Review`
+- **`ingest_existing` (3 steps):** `Intake & AST Scan -> Code Analyst -> [gap_review] -> Tech Lead -> Security Review`
+
+### What Was Accomplished
+
+| Component | Location | Details |
+|---|---|---|
+| Startup recovery | `src/factory/orchestrator/recovery.py`, `api/main.py` | `recover_interrupted_runs` runs automatically on API startup, marking any orphaned `running` runs and tasks as `failed` with an explanation so they can be retried with **Retry Failed Step** instead of hanging forever. |
+| Security Reviewer agent | `src/factory/agents/security.py`, `schemas/common.py`, `llm/demo.py` | Added `AgentRole.SECURITY` and `SecurityReviewerAgent`, which inspects actual workspace source files for injection, hardcoded secrets, validation gaps, unsafe CORS, and error leakage, emitting `docs/security_review.md`. |
+| Pipeline wiring | `src/factory/pipelines/build_new.py`, `ingest_existing.py` | Wired `SecurityReviewerAgent` as the final audit step of both `build_new` and `ingest_existing`. |
+| Automated tests | `tests/test_phase6c.py`, plus pipeline/API/ingestion updates | Expanded suite from 73 to 75 tests covering orphaned-run startup recovery, `SecurityReviewerAgent` workspace scanning, and Gemini schema compatibility. |
+
+---
+
+## Future Roadmap (Phase 6D — Optional Scale-Up)
+
+The core Personal AI Software Factory is now feature-complete for local single-user use. Optional future scale-up when needed:
+
+1. **Redis Job Queue:** Move long-running background jobs out of the FastAPI process into dedicated worker processes.
+2. **Qdrant Semantic Search:** Vector-index very large repositories (hundreds/thousands of files) for retrieval-augmented gap analysis and refactoring.
 
 ---
 

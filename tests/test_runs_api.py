@@ -70,6 +70,7 @@ async def test_pipeline_over_http_pauses_at_gate_then_completes(client, workspac
         "pending",
         "pending",
         "pending",
+        "pending",
     ]
     assert {a["name"] for a in paused["artifacts"]} == {"prd", "architecture"}
 
@@ -96,6 +97,7 @@ async def test_pipeline_over_http_pauses_at_gate_then_completes(client, workspac
         "docs/tasks.md",
         "docs/backend.md",
         "docs/test_report.md",
+        "docs/security_review.md",
     } <= paths
     assert {"app/main.py", "tests/test_todos.py", "requirements.txt", "README.md"} <= paths
     assert (workspaces_dir / run_id / "app" / "main.py").read_text().startswith('"""Demo Todo API')
@@ -114,7 +116,12 @@ async def test_rejecting_the_gate_cancels_the_run(client):
 
     detail = (await client.get(f"/runs/{run_id}")).json()
     assert detail["status"] == "cancelled"
-    assert [t["status"] for t in detail["tasks"]][2:] == ["pending", "pending", "pending"]
+    assert [t["status"] for t in detail["tasks"]][2:] == [
+        "pending",
+        "pending",
+        "pending",
+        "pending",
+    ]
 
 
 async def test_start_guards(client):

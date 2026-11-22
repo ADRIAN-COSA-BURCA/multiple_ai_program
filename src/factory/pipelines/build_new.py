@@ -1,4 +1,4 @@
-"""Default build-from-scratch pipeline: PM -> Architect -> [gate] -> Tech Lead -> Backend -> QA."""
+"""Build-from-scratch pipeline: PM -> Architect -> [gate] -> Tech Lead -> Backend -> QA -> Sec."""
 
 from factory.agents import (
     AgentRegistry,
@@ -7,6 +7,7 @@ from factory.agents import (
     CodeAnalystAgent,
     ProductManagerAgent,
     QAVerifierAgent,
+    SecurityReviewerAgent,
     TechLeadAgent,
 )
 from factory.llm.base import LLMClient
@@ -42,6 +43,11 @@ BUILD_NEW_STEPS: list[TaskStep] = [
         title="Run tests and self-heal failures",
         description="Run pytest in isolation, repair failures, and write docs/test_report.md.",
     ),
+    TaskStep(
+        agent_role=AgentRole.SECURITY,
+        title="Run security review",
+        description="Audit generated source files and write docs/security_review.md.",
+    ),
 ]
 
 
@@ -56,5 +62,6 @@ def build_registry(llm: LLMClient) -> AgentRegistry:
             backend,
             CodeAnalystAgent(llm),
             QAVerifierAgent(llm, backend),
+            SecurityReviewerAgent(llm),
         ]
     )

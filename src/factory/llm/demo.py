@@ -212,6 +212,24 @@ DEMO_RESPONSES: dict[str, dict[str, Any]] = {
             "Refactor error handling and configuration",
         ],
     },
+    "SecurityReviewOutput": {
+        "summary": "Offline demo security review: no critical vulnerabilities detected.",
+        "overall_risk": "low",
+        "findings": [
+            {
+                "title": "No authentication on write endpoints",
+                "severity": "info",
+                "file_path": "app/main.py",
+                "description": "Endpoints are unauthenticated by design for the local MVP.",
+                "remediation": "Add token or session auth before exposing publicly.",
+            }
+        ],
+        "passed_checks": [
+            "Input payloads validated with Pydantic v2 models",
+            "No hardcoded credentials or secrets found",
+            "No raw SQL string interpolation detected",
+        ],
+    },
     "BackendOutput": {
         "summary": "Implemented the Demo Todo API with tests and a README (offline demo output).",
         "files": [

@@ -142,7 +142,7 @@ async def test_ingest_existing_pipeline_end_to_end(sample_repo, tmp_path, db_ses
 
     state2 = await execute_run(db_session, run.id, llm, tmp_path)
     assert state2["status"] == RunStatus.COMPLETED.value
-    assert len(llm.calls) == 2
+    assert len(llm.calls) == 3
     assert "# Gap Analysis" in llm.calls[1][1].content
 
     tasks = list(
@@ -152,17 +152,17 @@ async def test_ingest_existing_pipeline_end_to_end(sample_repo, tmp_path, db_ses
             )
         ).scalars()
     )
-    assert [t.status for t in tasks] == [TaskStatus.COMPLETED.value, TaskStatus.COMPLETED.value]
+    assert [t.status for t in tasks] == [TaskStatus.COMPLETED.value] * 3
 
     arts = list(
         (await db_session.execute(select(Artifact).where(Artifact.run_id == run.id))).scalars()
     )
-    assert {a.name for a in arts} == {"repo_map", "gap_analysis", "tasks"}
+    assert {a.name for a in arts} == {"repo_map", "gap_analysis", "tasks", "security_review"}
 
     if GitTool.is_available():
         log = GitTool(ws).log()
         assert log[0] == "00 intake: scan existing repository"
-        assert len(log) == 3
+        assert len(log) == 4
 
 
 async def test_ingest_over_http(client, sample_repo, workspaces_dir):
@@ -193,7 +193,12 @@ async def test_ingest_over_http(client, sample_repo, workspaces_dir):
 
     done = (await client.get(f"/runs/{run_id}")).json()
     assert done["status"] == "completed"
-    assert {a["name"] for a in done["artifacts"]} == {"repo_map", "gap_analysis", "tasks"}
+    assert {a["name"] for a in done["artifacts"]} == {
+        "repo_map",
+        "gap_analysis",
+        "tasks",
+        "security_review",
+    }
 
 
 def test_cli_ingest_offline(sample_repo, tmp_path, monkeypatch, capsys):
