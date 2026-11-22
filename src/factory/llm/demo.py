@@ -183,6 +183,35 @@ DEMO_RESPONSES: dict[str, dict[str, Any]] = {
             },
         ],
     },
+    "GapAnalysisOutput": {
+        "summary": "Offline demo gap analysis highlighting missing tests and error handling.",
+        "current_state": "The scanned repository is a small service with a simple structure.",
+        "strengths": [
+            "Clear directory layout",
+            "Minimal external dependencies",
+        ],
+        "gaps": [
+            {
+                "area": "Automated Test Coverage",
+                "severity": "high",
+                "description": "Core endpoints and edge cases lack comprehensive pytest coverage.",
+                "evidence_files": ["app/main.py"],
+                "recommendation": "Add pytest suites for success and validation error paths.",
+            },
+            {
+                "area": "Validation Error Handling",
+                "severity": "medium",
+                "description": "Error responses should use consistent JSON serialization.",
+                "evidence_files": ["app/main.py"],
+                "recommendation": "Use jsonable_encoder in custom exception handlers.",
+            },
+        ],
+        "risks": ["Regressions during refactoring without a baseline test suite"],
+        "recommended_next_steps": [
+            "Add baseline automated tests first",
+            "Refactor error handling and configuration",
+        ],
+    },
     "BackendOutput": {
         "summary": "Implemented the Demo Todo API with tests and a README (offline demo output).",
         "files": [

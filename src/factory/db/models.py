@@ -28,6 +28,7 @@ class Run(IdMixin, TimestampMixin, Base):
 
     project_name: Mapped[str] = mapped_column(String(100), index=True)
     mode: Mapped[str] = mapped_column(String(32), default="build_new")
+    source_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     prompt: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
     prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)

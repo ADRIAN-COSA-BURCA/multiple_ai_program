@@ -70,11 +70,12 @@ def test_pricing_and_factory():
 async def test_offline_demo_client_answers_every_pipeline_schema():
     from factory.agents.architect import ArchitectureOutput
     from factory.agents.backend import BackendOutput
+    from factory.agents.code_analyst import GapAnalysisOutput
     from factory.agents.product_manager import PRDOutput
     from factory.agents.tech_lead import TaskPlanOutput
 
     llm = create_llm_client(Settings(llm_provider="fake"))
-    for schema in (PRDOutput, ArchitectureOutput, TaskPlanOutput, BackendOutput):
+    for schema in (PRDOutput, ArchitectureOutput, TaskPlanOutput, GapAnalysisOutput, BackendOutput):
         resp = await llm.generate([LLMMessage(role="user", content="x")], response_schema=schema)
         assert isinstance(resp.parsed, schema)
         assert resp.usage.estimated_cost_usd == Decimal("0")

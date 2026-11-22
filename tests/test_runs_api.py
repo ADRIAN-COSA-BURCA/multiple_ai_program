@@ -122,10 +122,11 @@ async def test_start_guards(client):
     assert bad_gate.status_code == 400
     assert "design_review" in bad_gate.json()["detail"]
 
-    ingest = await client.post(
+    # ingest_existing without source_path is rejected at validation time (422).
+    bad_ingest = await client.post(
         "/runs", json={"project_name": "old-app", "prompt": "x", "mode": "ingest_existing"}
     )
-    assert (await client.post(f"/runs/{ingest.json()['id']}/start")).status_code == 400
+    assert bad_ingest.status_code == 422
 
 
 async def test_start_returns_503_when_llm_is_not_configured(client, workspaces_dir):

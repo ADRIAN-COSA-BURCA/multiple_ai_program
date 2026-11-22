@@ -36,7 +36,7 @@ def test_upgrade_and_downgrade(tmp_path):
     command.upgrade(cfg, "head")
     tables, run_cols = _inspect(db_file)
     assert tables >= EXPECTED
-    assert {"prompt_tokens", "completion_tokens", "estimated_cost_usd"} <= run_cols
+    assert {"prompt_tokens", "completion_tokens", "estimated_cost_usd", "source_path"} <= run_cols
 
     command.downgrade(cfg, "base")
     tables_after, _ = _inspect(db_file)

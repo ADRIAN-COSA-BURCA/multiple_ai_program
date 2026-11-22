@@ -1,8 +1,9 @@
-"""Agent framework (BaseAgent, envelopes, registry) and the four MVP agents."""
+"""Agent framework (BaseAgent, envelopes, registry) and domain agents."""
 
 from factory.agents.architect import ArchitectAgent
 from factory.agents.backend import BackendAgent
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
+from factory.agents.code_analyst import CodeAnalystAgent
 from factory.agents.product_manager import ProductManagerAgent
 from factory.agents.registry import AgentRegistry
 from factory.agents.tech_lead import TechLeadAgent
@@ -15,6 +16,7 @@ __all__ = [
     "ArtifactSpec",
     "BackendAgent",
     "BaseAgent",
+    "CodeAnalystAgent",
     "ProductManagerAgent",
     "TechLeadAgent",
 ]

@@ -46,6 +46,7 @@ async def create_run(payload: RunCreate, session: SessionDep) -> Run:
         project_name=payload.project_name,
         prompt=payload.prompt,
         mode=payload.mode.value,
+        source_path=payload.source_path,
         status=RunStatus.PENDING.value,
     )
     session.add(run)

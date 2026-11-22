@@ -4,6 +4,7 @@ from factory.agents import (
     AgentRegistry,
     ArchitectAgent,
     BackendAgent,
+    CodeAnalystAgent,
     ProductManagerAgent,
     TechLeadAgent,
 )
@@ -46,5 +47,6 @@ def build_registry(llm: LLMClient) -> AgentRegistry:
             ArchitectAgent(llm),
             TechLeadAgent(llm),
             BackendAgent(llm),
+            CodeAnalystAgent(llm),
         ]
     )

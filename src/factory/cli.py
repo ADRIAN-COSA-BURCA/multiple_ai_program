@@ -1,4 +1,4 @@
-"""Command-line entry point: `factory run` executes a pipeline end to end."""
+"""Command-line entry point: `factory run` and `factory ingest`."""
 
 import argparse
 import asyncio
@@ -12,7 +12,7 @@ from factory.db.models import Artifact, GateDecision, Run, Task
 from factory.db.session import get_engine, get_sessionmaker
 from factory.llm import create_llm_client
 from factory.pipelines import execute_run
-from factory.schemas.common import GateDecisionType, RunStatus
+from factory.schemas.common import GateDecisionType, RunMode, RunStatus
 from factory.schemas.run import RunCreate
 
 
@@ -52,17 +52,29 @@ async def _print_summary(session, run: Run, workspace: Path) -> None:
 
 
 async def _run(args: argparse.Namespace, settings: Settings) -> int:
-    payload = RunCreate(project_name=args.project, prompt=args.prompt)
+    mode = RunMode.INGEST_EXISTING if args.command == "ingest" else RunMode.BUILD_NEW
+    source_path = getattr(args, "source", None)
+    payload = RunCreate(
+        project_name=args.project,
+        prompt=args.prompt,
+        mode=mode,
+        source_path=source_path,
+    )
     llm = create_llm_client(settings)
     print(f"LLM provider: {llm.provider} ({llm.model})")
 
     try:
         async with get_sessionmaker()() as session:
-            run = Run(project_name=payload.project_name, prompt=payload.prompt)
+            run = Run(
+                project_name=payload.project_name,
+                prompt=payload.prompt,
+                mode=payload.mode.value,
+                source_path=payload.source_path,
+            )
             session.add(run)
             await session.commit()
             workspace = (settings.workspaces_dir / run.id).resolve()
-            print(f"Created run {run.id}")
+            print(f"Created run {run.id} ({payload.mode.value})")
 
             while True:
                 state = await execute_run(session, run.id, llm, settings.workspaces_dir)
@@ -113,6 +125,17 @@ def main(argv: list[str] | None = None) -> int:
         help="Override LLM_PROVIDER (fake = offline demo, no API key needed)",
     )
     run_cmd.add_argument("--yes", action="store_true", help="Auto-approve human gates")
+
+    ingest_cmd = sub.add_parser("ingest", help="Scan an existing repo and run gap analysis")
+    ingest_cmd.add_argument("--project", required=True, help="Project slug, e.g. legacy-api")
+    ingest_cmd.add_argument("--source", required=True, help="Local directory path or Git URL")
+    ingest_cmd.add_argument("--prompt", required=True, help="Improvement or refactoring goal")
+    ingest_cmd.add_argument(
+        "--provider",
+        choices=["gemini", "fake"],
+        help="Override LLM_PROVIDER (fake = offline demo, no API key needed)",
+    )
+    ingest_cmd.add_argument("--yes", action="store_true", help="Auto-approve human gates")
 
     args = parser.parse_args(argv)
     settings = get_settings()

@@ -42,6 +42,10 @@ class TechLeadAgent(BaseAgent[TaskPlanOutput]):
             + prior(ctx, "prd", "Product Requirements Document")
             + "\n"
             + prior(ctx, "architecture", "Architecture")
+            + "\n"
+            + prior(ctx, "repo_map", "Scanned Repository Map")
+            + "\n"
+            + prior(ctx, "gap_analysis", "Gap Analysis")
             + "\nWrite the engineering task plan."
         )
 

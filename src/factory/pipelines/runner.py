@@ -1,16 +1,20 @@
 """Glue between a stored run and the orchestrator: pick the pipeline and execute it."""
 
+import asyncio
 import logging
 from pathlib import Path
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from factory.db.models import Run, Task
+from factory.db.models import Artifact, Run, Task
+from factory.ingestion import intake_repository, render_repo_map, scan_repository
 from factory.llm.base import LLMClient
 from factory.orchestrator import FactoryOrchestrator, OrchestratorState, TaskStep
 from factory.pipelines.build_new import BUILD_NEW_STEPS, build_registry
-from factory.schemas.common import RunMode, RunStatus
+from factory.pipelines.ingest_existing import INGEST_EXISTING_STEPS
+from factory.schemas.common import ArtifactType, RunMode, RunStatus
+from factory.tools import ArtifactStore, GitError, GitTool, WorkspaceTool
 
 logger = logging.getLogger(__name__)
 
@@ -22,11 +26,52 @@ class PipelineNotAvailableError(ValueError):
 def steps_for(mode: str) -> list[TaskStep]:
     if mode == RunMode.BUILD_NEW.value:
         return BUILD_NEW_STEPS
+    if mode == RunMode.INGEST_EXISTING.value:
+        return INGEST_EXISTING_STEPS
     raise PipelineNotAvailableError(f"No pipeline is available yet for mode '{mode}'")
 
 
 def gate_names_for(mode: str) -> set[str]:
     return {step.gate_after for step in steps_for(mode) if step.gate_after}
+
+
+async def _prepare_ingestion_workspace(
+    session: AsyncSession, run: Run, workspaces_dir: Path
+) -> None:
+    """Copy/clone the existing repo into `<workspace>/source` and emit `docs/repo_map.md`."""
+    existing_map = (
+        await session.execute(
+            select(Artifact).where(Artifact.run_id == run.id, Artifact.name == "repo_map").limit(1)
+        )
+    ).scalar_one_or_none()
+    if existing_map is not None:
+        return
+
+    if not run.source_path:
+        raise ValueError("source_path is required for ingest_existing runs")
+
+    workspace = WorkspaceTool(workspaces_dir / run.id)
+    source_dir = await asyncio.to_thread(intake_repository, run.source_path, workspace.root)
+    scan = await asyncio.to_thread(scan_repository, source_dir)
+    repo_map_md = render_repo_map(scan)
+
+    store = ArtifactStore(session, workspace)
+    await store.save(
+        run_id=run.id,
+        task_id=None,
+        name="repo_map",
+        artifact_type=ArtifactType.MARKDOWN,
+        path="docs/repo_map.md",
+        content=repo_map_md,
+    )
+    await session.commit()
+
+    try:
+        await asyncio.to_thread(
+            GitTool(workspace.root).commit_all, "00 intake: scan existing repository"
+        )
+    except GitError as exc:
+        logger.warning("Workspace git commit skipped after intake: %s", exc)
 
 
 async def execute_run(
@@ -38,6 +83,9 @@ async def execute_run(
         raise LookupError(f"Run not found: {run_id}")
 
     steps = steps_for(run.mode)
+    if run.mode == RunMode.INGEST_EXISTING.value:
+        await _prepare_ingestion_workspace(session, run, workspaces_dir)
+
     orchestrator = FactoryOrchestrator(
         session, build_registry(llm), workspaces_dir, git_commits=True
     )

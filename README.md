@@ -8,8 +8,8 @@ A multi-agent engineering platform built as a modular monolith (FastAPI, SQLAlch
 - [x] **Phase 2: Core Agent Framework & Orchestrator** — Completed & verified
 - [x] **Post-Phase 2 Audit & Hardening** — Completed (4 fixes, 37 tests)
 - [x] **Phase 3: MVP Agent Pipeline (Build From Scratch)** — Completed (59 tests)
-- [ ] **Phase 4: Existing Project Ingestion** — Next
-- [ ] **Phase 5: Web UI (Next.js)** — Planned
+- [x] **Phase 4: Existing Project Ingestion** — Completed (65 tests)
+- [ ] **Phase 5: Web UI (Next.js)** — Next
 
 ---
 
@@ -136,17 +136,57 @@ Over HTTP (interactive docs at http://localhost:8000/docs):
 
 ---
 
-## Phase 4: Existing Project Ingestion (Next)
+## Phase 4: Existing Project Ingestion (Completed)
 
-Phase 4 will let the factory analyse a codebase that already exists instead of starting from a blank prompt.
+Phase 4 added the `ingest_existing` workflow so the factory can scan an existing local repository or Git URL, map its code structure, run a forensic gap analysis, pause for human review, and produce an ordered refactoring/improvement plan.
+
+### Pipeline
+
+```
+Repository Intake & AST Scan -> Code Analyst -> [human gate: gap_review] -> Tech Lead
+   source/ + docs/repo_map.md   docs/gap_analysis.md                        docs/tasks.md
+```
+
+### What Was Accomplished
+
+| Component | Location | Details |
+|---|---|---|
+| Schema & migration | `src/factory/db/migrations/versions/0003_source_path.py`, `models.py`, `schemas/run.py`, `common.py` | Added `source_path` to `runs` (required when `mode == "ingest_existing"`) and `AgentRole.CODE_ANALYST`. |
+| Repository intake | `src/factory/ingestion/intake.py` | Copies a local directory or shallow-clones a Git URL into `workspaces/<run_id>/source`, skipping ignored directories (`.git`, `node_modules`, `.venv`, `__pycache__`, build outputs) and removing nested `.git`. |
+| Scanner & AST mapper | `src/factory/ingestion/scanner.py` | Walks the repository with file/size/binary guards, detects languages, extracts Python imports/classes/methods/functions via stdlib `ast` (plus lightweight class/function outlines for TS/JS/PHP), captures key project manifests, and renders `docs/repo_map.md`. |
+| Code Analyst agent | `src/factory/agents/code_analyst.py` | `CodeAnalystAgent` compares `docs/repo_map.md` against the user's goal and emits structured `GapAnalysisOutput` rendered to `docs/gap_analysis.md`. |
+| Ingestion pipeline | `src/factory/pipelines/ingest_existing.py`, `runner.py`, `agents/tech_lead.py` | Runs intake + scan to emit `docs/repo_map.md`, then executes `CodeAnalystAgent -> [gap_review] -> TechLeadAgent`. `TechLeadAgent` now reads `repo_map` and `gap_analysis` when present. |
+| CLI & offline demo | `src/factory/cli.py`, `src/factory/llm/demo.py` | Added `factory ingest --project <slug> --source <path-or-url> --prompt "<goal>" [--provider fake|gemini] [--yes]` and canned `GapAnalysisOutput` for zero-cost offline testing. |
+| Automated tests | `tests/test_ingestion.py`, plus migration/API/LLM updates | Test suite grew from 59 to 65 tests covering AST/TS scanning, ignore rules, local intake, `CodeAnalystAgent`, full `ingest_existing` pipeline over LangGraph/HTTP/CLI, and migration `0003`. |
+
+### Run Existing Project Ingestion
+
+Offline demo (analyzing an existing folder inside the container, e.g. the factory's own `/app` or a generated workspace):
+
+```powershell
+docker compose exec api factory ingest --project self-audit --source /app --prompt "Identify missing error handling and test gaps" --provider fake --yes
+```
+
+Live Gemini:
+
+```powershell
+docker compose exec api factory ingest --project my-app --source /app/workspaces/<run_id> --prompt "Fix validation error serialization and harden tests"
+```
+
+---
+
+## Phase 5: Web UI — Next.js Dashboard (Next)
+
+Phase 5 will add a minimal Next.js + TypeScript dashboard in `web/` so you can drive runs and review artifacts in the browser instead of the CLI.
 
 ### What We Will Build Next
 
-1. **Repository intake:** accept a local folder (and optionally a Git URL) for runs in `ingest_existing` mode, copied into the run workspace; small migration to store the source location.
-2. **Repository scanner:** file-tree mapper with language detection, size limits and ignore rules (`.git`, `node_modules`, virtual environments, binaries).
-3. **Code structure mapping:** Python AST summary (modules, classes, functions, imports) plus a lightweight outline for other languages.
-4. **Gap Analysis workflow:** a new analyst agent that compares the scanned project with the user's goal and produces `docs/repo_map.md` and `docs/gap_analysis.md`, followed by a human gate and a Tech Lead improvement plan.
-5. **Tests:** scanner and AST mapper on fixture repositories, and the ingestion pipeline end to end with the offline LLM.
+1. **FastAPI CORS & artifact content endpoint:** Enable CORS for local Next.js (`http://localhost:3000`) and expose `GET /runs/{run_id}/artifacts/{artifact_id}/content` to read Markdown and code artifacts from the workspace.
+2. **Next.js dashboard (`web/` + Docker Compose service):**
+   - Submit new `build_new` or `ingest_existing` runs.
+   - Live-poll run status, task progress, token usage, and estimated cost.
+   - Inspect generated Markdown/code artifacts directly in the UI.
+   - Click **Approve** or **Reject** at human gates (`design_review`, `gap_review`) and automatically resume the run.
 
 ---
 
