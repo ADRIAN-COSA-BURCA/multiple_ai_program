@@ -341,10 +341,18 @@ Added **OpenAI**, **Anthropic Claude**, and **Ollama (local)** alongside Google 
 - **Comprehensive Engineering Blueprints (`src/factory/agents/blueprint.py`):** Stack-specific modern blueprints for Static Sites, Interactive/Animated Sites, Next.js/React SPAs, Python/FastAPI, Node.js/TypeScript, PHP 8.3+/MySQL, Java 21+/Spring Boot, Databases, Local/Azure/AWS hosting, and Android Kotlin/Compose, dynamically selected via `select_blueprint(...)` and wired into `PromptAnalystAgent`, `ArchitectAgent`, `TechLeadAgent`, `BackendAgent`, and `FrontendAgent`.
 - **Folder Pickers & Export (`POST /runs/upload-source`, `GET /runs/browse-sources`, `GET /runs/{run_id}/files`):** **Choose Windows Folder...** (`webkitdirectory` upload) and **Browse Workspaces** for `ingest_existing`, plus **Workspace** path display and **Save to Folder...** (`showDirectoryPicker`) on completed runs.
 
+## Multi-Language Isolated Test Runner Profiles (Completed)
+
+The isolated disposable test runner (`src/factory/runner_service.py`) executes snapshots without network access:
+- **Python:** Runs `pytest -q` or `python -m unittest` with memory and CPU bounds.
+- **TypeScript / JavaScript:** Detects `tsconfig.json` and runs `tsc --noEmit`. Uses `classify_tsc_output` to cleanly distinguish missing dependencies (`TS2307`/`TS2688`, reported safely as `not_run`) from real code syntax/type errors (`failed`). Runs `npm test` when `node_modules` is present; flags missing `node_modules` as `not_run`.
+- **PHP:** Runs `php -l` syntax validation across all `.php` files.
+- **Java:** Pre-warmed offline Maven cache (`/opt/m2-cache`) with JUnit 5 and `maven-surefire-plugin:3.2.5`. Executes `mvn -o -B -q -Dmaven.repo.local=/opt/m2-cache test` for JUnit 5 projects. Reports `not_run` cleanly when dependencies fall outside the offline cache or when Gradle is used; falls back to `javac` compilation check for plain Java files.
+
 ## Later roadmap
 
-- **Multi-provider LLMs:** Add OpenAI, Anthropic and local Ollama after the Phase 7B workflow is verified.
 - **Optional scale-up:** Revisit Redis and Qdrant when workload or repository size warrants them.
+
 
 ---
 

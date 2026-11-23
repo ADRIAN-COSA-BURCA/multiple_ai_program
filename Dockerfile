@@ -8,10 +8,31 @@ ENV PYTHONUNBUFFERED=1 \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     PATH="/opt/venv/bin:$PATH"
 
-# git + multi-language toolchains (nodejs/npm for JS/TS, php-cli for PHP syntax checks)
+# git + multi-language toolchains (Node/npm + TypeScript, PHP lint, JDK + Maven for Java)
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git nodejs npm php-cli \
+    && apt-get install -y --no-install-recommends git nodejs npm php-cli default-jdk-headless maven \
+    && npm install -g typescript@5 \
     && rm -rf /var/lib/apt/lists/*
+
+# Pre-warm an offline Maven repository (JUnit 5 + surefire) at build time, because the
+# isolated test runner has no network access. Projects needing other dependencies report NOT RUN.
+ENV MAVEN_OFFLINE_REPO=/opt/m2-cache
+RUN mkdir -p /tmp/warm/src/test/java /tmp/warm/src/main/java \
+    && printf '%s\n' \
+      '<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>' \
+      '<groupId>warm</groupId><artifactId>warm</artifactId><version>1</version>' \
+      '<properties><maven.compiler.release>17</maven.compiler.release>' \
+      '<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>' \
+      '<dependencies><dependency><groupId>org.junit.jupiter</groupId>' \
+      '<artifactId>junit-jupiter</artifactId><version>5.10.2</version><scope>test</scope>' \
+      '</dependency></dependencies>' \
+      '<build><plugins><plugin><groupId>org.apache.maven.plugins</groupId>' \
+      '<artifactId>maven-surefire-plugin</artifactId><version>3.2.5</version>' \
+      '</plugin></plugins></build></project>' > /tmp/warm/pom.xml \
+    && printf '%s\n' 'public class WarmTest { @org.junit.jupiter.api.Test void ok() {} }' \
+      > /tmp/warm/src/test/java/WarmTest.java \
+    && cd /tmp/warm && mvn -q -B -Dmaven.repo.local=/opt/m2-cache test \
+    && chmod -R a+rX /opt/m2-cache && rm -rf /tmp/warm
 
 WORKDIR /app
 

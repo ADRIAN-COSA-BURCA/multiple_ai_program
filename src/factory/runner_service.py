@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -272,6 +272,187 @@ def _iter_sandbox_files(root: Path, suffix: str) -> list[Path]:
     return out
 
 
+@dataclass(slots=True)
+class _ProfileOutcome:
+    """Result of one language profile (TypeScript, Java, ...)."""
+
+    checks: list[str] = field(default_factory=list)
+    not_run: list[str] = field(default_factory=list)
+    stdout: list[str] = field(default_factory=list)
+    stderr: list[str] = field(default_factory=list)
+    exit_code: int = 0
+    timed_out: bool = False
+
+    def record(self, label: str, code: int, out: str, err: str, timed_out: bool) -> None:
+        if out.strip():
+            self.stdout.append(f"[{label}]\n{out.strip()}")
+        if err.strip():
+            self.stderr.append(f"[{label}]\n{err.strip()}")
+        if code != 0 and self.exit_code == 0:
+            self.exit_code = code
+        self.timed_out = self.timed_out or timed_out
+
+
+# tsc errors that only mean "a dependency or its type declarations are not installed".
+_TSC_MISSING_DEP_CODES = frozenset(
+    {"TS2307", "TS2688", "TS7016", "TS2792", "TS7026", "TS2875", "TS2580", "TS2584"}
+)
+_TSC_ERROR_RE = re.compile(r"error (TS\d+):")
+_MVN_OFFLINE_MARKERS = (
+    "Cannot access",
+    "Could not resolve dependencies",
+    "Could not transfer artifact",
+    "Plugin org.",
+    "offline mode",
+)
+
+
+def classify_tsc_output(output: str) -> str:
+    """Return ``clean``, ``missing_deps`` or ``errors`` for ``tsc --noEmit`` output."""
+    codes = _TSC_ERROR_RE.findall(output)
+    if not codes:
+        return "clean"
+    if all(code in _TSC_MISSING_DEP_CODES for code in codes):
+        return "missing_deps"
+    return "errors"
+
+
+def _run_typescript_profile(
+    sandbox: Path, env: dict[str, str], timeout_seconds: int
+) -> _ProfileOutcome:
+    """`tsc --noEmit` per tsconfig (global tsc when node_modules is absent) + `npm test`."""
+    outcome = _ProfileOutcome()
+    tsconfigs = [
+        p
+        for p in sorted(sandbox.rglob("tsconfig.json"))
+        if not any(part in _SKIP_DIRS for part in p.relative_to(sandbox).parts)
+    ]
+    for cfg in tsconfigs:
+        pkg_dir = cfg.parent
+        rel = cfg.relative_to(sandbox).as_posix()
+        has_modules = (pkg_dir / "node_modules").is_dir()
+        if has_modules and shutil.which("npx"):
+            cmd = ["npx", "--no-install", "tsc", "--noEmit", "-p", "tsconfig.json"]
+        elif shutil.which("tsc"):
+            cmd = ["tsc", "--noEmit", "-p", "tsconfig.json"]
+        else:
+            outcome.not_run.append(f"{rel}: TypeScript compiler (tsc) not installed")
+            continue
+        code, out, err, to = _exec_sandboxed_cmd(
+            cmd, cwd=pkg_dir, env=env, timeout_seconds=timeout_seconds
+        )
+        combined = f"{out}\n{err}"
+        verdict = "clean" if code == 0 else classify_tsc_output(combined)
+        if verdict == "missing_deps" and not to:
+            outcome.not_run.append(
+                f"{rel}: tsc could not resolve dependencies/types (node_modules absent; "
+                "install is a separate controlled step) - type check not run"
+            )
+            continue
+        outcome.checks.append("tsc --noEmit")
+        outcome.record(f"tsc {rel}", code, out, err, to)
+
+    pkg_files = [
+        p
+        for p in sorted(sandbox.rglob("package.json"))
+        if not any(part in _SKIP_DIRS for part in p.relative_to(sandbox).parts)
+    ]
+    for pkg in pkg_files:
+        pkg_dir = pkg.parent
+        rel_pkg = pkg.relative_to(sandbox).as_posix()
+        try:
+            pkg_data = json.loads(pkg.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        test_script = str((pkg_data.get("scripts") or {}).get("test", ""))
+        if not test_script or "no test specified" in test_script.lower():
+            continue
+        if not (pkg_dir / "node_modules").is_dir():
+            outcome.not_run.append(
+                f"{rel_pkg}: node_modules absent (npm test not run in offline sandbox)"
+            )
+            continue
+        if not shutil.which("npm"):
+            outcome.not_run.append("npm not installed")
+            continue
+        outcome.checks.append("npm test")
+        code, out, err, to = _exec_sandboxed_cmd(
+            ["npm", "test"], cwd=pkg_dir, env=env, timeout_seconds=timeout_seconds
+        )
+        outcome.record(f"npm test {rel_pkg}", code, out, err, to)
+    return outcome
+
+
+def _java_env(env: dict[str, str]) -> dict[str, str]:
+    java_env = dict(env)
+    java_env["JAVA_TOOL_OPTIONS"] = "-Xmx256m -Xss512k -XX:ReservedCodeCacheSize=64m"
+    java_env["MAVEN_OPTS"] = "-Xmx256m"
+    return java_env
+
+
+def _run_java_profile(
+    sandbox: Path, env: dict[str, str], timeout_seconds: int
+) -> _ProfileOutcome:
+    """Maven offline tests, Gradle NOT RUN, or a plain `javac` compile check."""
+    outcome = _ProfileOutcome()
+    java_files = _iter_sandbox_files(sandbox, ".java")
+    poms = [
+        p
+        for p in sorted(sandbox.rglob("pom.xml"))
+        if not any(part in _SKIP_DIRS for part in p.relative_to(sandbox).parts)
+    ]
+    gradles = [
+        p
+        for name in ("build.gradle", "build.gradle.kts")
+        for p in sorted(sandbox.rglob(name))
+        if not any(part in _SKIP_DIRS for part in p.relative_to(sandbox).parts)
+    ]
+    if not (java_files or poms or gradles):
+        return outcome
+    if not shutil.which("javac"):
+        outcome.not_run.append("JDK (javac) not installed for Java checks")
+        return outcome
+    java_env = _java_env(env)
+
+    for gradle in gradles:
+        rel = gradle.relative_to(sandbox).as_posix()
+        outcome.not_run.append(f"{rel}: Gradle build/test profile is not installed in the runner")
+
+    if poms:
+        repo = os.environ.get("MAVEN_OFFLINE_REPO", "/opt/m2-cache")
+        for pom in poms:
+            rel = pom.relative_to(sandbox).as_posix()
+            if not shutil.which("mvn"):
+                outcome.not_run.append(f"{rel}: Maven (mvn) not installed")
+                continue
+            cmd = ["mvn", "-o", "-B", "-q", f"-Dmaven.repo.local={repo}", "test"]
+            code, out, err, to = _exec_sandboxed_cmd(
+                cmd, cwd=pom.parent, env=java_env, timeout_seconds=timeout_seconds
+            )
+            combined = f"{out}\n{err}"
+            if code != 0 and not to and any(m in combined for m in _MVN_OFFLINE_MARKERS):
+                outcome.not_run.append(
+                    f"{rel}: Maven dependencies/plugins are not in the offline cache "
+                    "(only JUnit 5 projects are pre-cached) - tests not run"
+                )
+                continue
+            outcome.checks.append("mvn test")
+            outcome.record(f"mvn test {rel}", code, out, err, to)
+    elif not gradles and java_files:
+        out_dir = sandbox / ".javac_out"
+        out_dir.mkdir(exist_ok=True)
+        rels = [str(p.relative_to(sandbox)) for p in java_files]
+        cmd = ["javac", "-proc:none", "-d", str(out_dir), *rels]
+        code, out, err, to = _exec_sandboxed_cmd(
+            cmd, cwd=sandbox, env=java_env, timeout_seconds=timeout_seconds
+        )
+        outcome.checks.append("javac")
+        outcome.record("javac", code, out, err, to)
+        if code == 0 and not to:
+            outcome.stdout.append(f"[javac] {len(rels)} Java file(s) compiled OK")
+    return outcome
+
+
 def execute_snapshot_tests(
     files: dict[str, str],
     *,
@@ -371,57 +552,18 @@ def execute_snapshot_tests(
             else:
                 not_run_notes.append("node runtime not installed for JS check")
 
-        # 3. Node/TypeScript project checks (`tsc --noEmit` / `npm test`)
-        pkg_files = [
-            p
-            for p in sorted(sandbox.rglob("package.json"))
-            if not any(part in _SKIP_DIRS for part in p.relative_to(sandbox).parts)
-        ]
-        for pkg in pkg_files:
-            pkg_dir = pkg.parent
-            if not (pkg_dir / "node_modules").is_dir():
-                rel_pkg = pkg.relative_to(sandbox)
-                not_run_notes.append(
-                    f"{rel_pkg}: node_modules absent (npm checks not run in offline sandbox)"
-                )
-                continue
-            if not shutil.which("npm"):
-                not_run_notes.append("npm not installed")
-                continue
-            try:
-                pkg_data = json.loads(pkg.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                continue
-            scripts = pkg_data.get("scripts") or {}
-            if (pkg_dir / "tsconfig.json").is_file() and shutil.which("npx"):
-                checks_run.append("tsc --noEmit")
-                code, out, err, to = _exec_sandboxed_cmd(
-                    ["npx", "tsc", "--noEmit"],
-                    cwd=pkg_dir,
-                    env=env,
-                    timeout_seconds=timeout_seconds,
-                )
-                stdout_parts.append(f"[tsc {pkg_dir.name}] exit={code}\n{out.strip()}".strip())
-                if err.strip():
-                    stderr_parts.append(f"[tsc {pkg_dir.name}]\n{err.strip()}")
-                if code != 0 and overall_exit == 0:
-                    overall_exit = code
-                timed_out = timed_out or to
-            test_script = str(scripts.get("test", ""))
-            if test_script and "no test specified" not in test_script.lower():
-                checks_run.append("npm test")
-                code, out, err, to = _exec_sandboxed_cmd(
-                    ["npm", "test"],
-                    cwd=pkg_dir,
-                    env=env,
-                    timeout_seconds=timeout_seconds,
-                )
-                stdout_parts.append(f"[npm test {pkg_dir.name}]\n{out.strip()}")
-                if err.strip():
-                    stderr_parts.append(f"[npm test {pkg_dir.name}]\n{err.strip()}")
-                if code != 0 and overall_exit == 0:
-                    overall_exit = code
-                timed_out = timed_out or to
+        # 3. Node/TypeScript (`tsc --noEmit`, `npm test`) and 3b. Java (mvn / javac)
+        for profile in (
+            _run_typescript_profile(sandbox, env, timeout_seconds),
+            _run_java_profile(sandbox, env, timeout_seconds),
+        ):
+            checks_run.extend(dict.fromkeys(profile.checks))
+            not_run_notes.extend(profile.not_run)
+            stdout_parts.extend(profile.stdout)
+            stderr_parts.extend(profile.stderr)
+            if profile.exit_code != 0 and overall_exit == 0:
+                overall_exit = profile.exit_code
+            timed_out = timed_out or profile.timed_out
 
         # 4. PHP syntax lint (`php -l`)
         php_files = _iter_sandbox_files(sandbox, ".php")
@@ -535,6 +677,9 @@ def create_runner_app() -> FastAPI:
             "pytest_available": True,
             "node_available": shutil.which("node") is not None,
             "php_available": shutil.which("php") is not None,
+            "tsc_available": shutil.which("tsc") is not None,
+            "java_available": shutil.which("javac") is not None,
+            "maven_available": shutil.which("mvn") is not None,
         }
 
     @app.post("/execute")
