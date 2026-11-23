@@ -3,6 +3,11 @@
 from pydantic import BaseModel
 
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
+from factory.agents.blueprint import (
+    ENGINEERING_BLUEPRINT,
+    STATIC_SITE_BLUEPRINT,
+    select_blueprint,
+)
 from factory.agents.prompts import bullets, prior, request_header
 from factory.llm.base import LLMUsage
 from factory.schemas.common import AgentRole, ArtifactType
@@ -48,14 +53,19 @@ class ArchitectAgent(BaseAgent[ArchitectureOutput]):
         "- Every functional requirement must be covered by an API endpoint or a component.\n"
         "- Data model attributes are written as 'name: type' with a short note where useful.\n"
         "- key_decisions records each notable choice together with its reason.\n"
-        "- 'summary' is one or two sentences describing the design."
+        "- 'summary' is one or two sentences describing the design.\n\n"
+        + ENGINEERING_BLUEPRINT
+        + "\n\n"
+        + STATIC_SITE_BLUEPRINT
     )
 
     def build_user_prompt(self, ctx: AgentContext) -> str:
+        selected = select_blueprint(stack=ctx.prompt, hosting=ctx.prompt)
         return (
             request_header(ctx)
             + "\n"
             + prior(ctx, "prd", "Product Requirements Document")
+            + f"\n## Project-Specific Architecture Blueprint\n{selected}\n"
             + "\nDesign the architecture."
         )
 

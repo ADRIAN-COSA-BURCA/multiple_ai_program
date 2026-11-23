@@ -151,3 +151,73 @@ class RunDiffRead(FactoryModel):
     any_test_files_changed: bool = False
     patch: str = ""
     truncated: bool = False
+
+
+class PromptAnalyzeRequest(FactoryModel):
+    project_name: str = Field(default="my-project", min_length=1, max_length=100)
+    prompt: str = Field(min_length=1, max_length=20_000)
+    mode: RunMode = RunMode.BUILD_NEW
+    source_path: str | None = Field(default=None, max_length=500)
+    answers: dict[str, str] = Field(default_factory=dict)
+
+
+class ClarifyingQuestionRead(FactoryModel):
+    id: str
+    question: str
+    why: str
+    options: list[str] = Field(default_factory=list)
+    recommended: str | None = None
+
+
+class StackRecommendationRead(FactoryModel):
+    app_type: str
+    architecture_tier: str
+    frontend: str
+    backend: str
+    database: str
+
+
+class PromptAnalyzeResponse(FactoryModel):
+    is_sufficient: bool
+    readiness_score: int
+    understanding: str
+    recommended_approach: str
+    stack: StackRecommendationRead
+    missing_details: list[str] = Field(default_factory=list)
+    questions: list[ClarifyingQuestionRead] = Field(default_factory=list)
+    refined_prompt: str
+    repo_scanned: bool = False
+
+
+class UploadedFileItem(FactoryModel):
+    path: str = Field(min_length=1, max_length=500)
+    content: str = Field(max_length=500_000)
+
+
+class UploadSourceRequest(FactoryModel):
+    folder_name: str = Field(default="uploaded-app", min_length=1, max_length=120)
+    files: list[UploadedFileItem] = Field(min_length=1, max_length=400)
+
+
+class UploadSourceResponse(FactoryModel):
+    source_path: str
+    file_count: int
+    skipped_count: int = 0
+
+
+class BrowseSourceEntry(FactoryModel):
+    name: str
+    path: str
+    has_source_subdir: bool = False
+
+
+class WorkspaceFileEntry(FactoryModel):
+    path: str
+    content: str
+
+
+class RunFilesResponse(FactoryModel):
+    run_id: UUID
+    workspace_path: str
+    files: list[WorkspaceFileEntry] = Field(default_factory=list)
+    truncated: bool = False

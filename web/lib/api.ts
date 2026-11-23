@@ -1,5 +1,19 @@
 export type RunMode = "build_new" | "ingest_existing";
-export type LlmProviderOption = "" | "gemini" | "fake";
+export type LlmProviderOption = "" | "gemini" | "openai" | "anthropic" | "ollama" | "fake";
+
+export interface LlmOverrides {
+  apiKey?: string;
+  model?: string;
+  baseUrl?: string;
+}
+
+function buildLlmHeaders(overrides?: LlmOverrides): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (overrides?.apiKey?.trim()) headers["X-LLM-API-Key"] = overrides.apiKey.trim();
+  if (overrides?.model?.trim()) headers["X-LLM-Model"] = overrides.model.trim();
+  if (overrides?.baseUrl?.trim()) headers["X-LLM-Base-URL"] = overrides.baseUrl.trim();
+  return headers;
+}
 export type RunStatus =
   | "pending"
   | "running"
@@ -146,6 +160,47 @@ export interface RunDiff {
   truncated: boolean;
 }
 
+export interface ClarifyingQuestion {
+  id: string;
+  question: string;
+  why: string;
+  options: string[];
+  recommended: string | null;
+}
+
+export interface StackRecommendation {
+  app_type: string;
+  architecture_tier: string;
+  frontend: string;
+  backend: string;
+  database: string;
+}
+
+export interface PromptAnalysis {
+  is_sufficient: boolean;
+  readiness_score: number;
+  understanding: string;
+  recommended_approach: string;
+  stack: StackRecommendation;
+  missing_details: string[];
+  questions: ClarifyingQuestion[];
+  refined_prompt: string;
+  repo_scanned: boolean;
+}
+
+export interface BrowseSourceEntry {
+  name: string;
+  path: string;
+  has_source_subdir: boolean;
+}
+
+export interface RunFilesResponse {
+  run_id: string;
+  workspace_path: string;
+  files: { path: string; content: string }[];
+  truncated: boolean;
+}
+
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -198,14 +253,28 @@ export function createRun(payload: {
   });
 }
 
-export function startRun(runId: string, provider?: LlmProviderOption): Promise<RunSummary> {
+export function startRun(
+  runId: string,
+  provider?: LlmProviderOption,
+  overrides?: LlmOverrides
+): Promise<RunSummary> {
   const q = provider ? `?provider=${encodeURIComponent(provider)}` : "";
-  return request<RunSummary>(`/runs/${runId}/start${q}`, { method: "POST" });
+  return request<RunSummary>(`/runs/${runId}/start${q}`, {
+    method: "POST",
+    headers: buildLlmHeaders(overrides),
+  });
 }
 
-export function resumeRun(runId: string, provider?: LlmProviderOption): Promise<RunSummary> {
+export function resumeRun(
+  runId: string,
+  provider?: LlmProviderOption,
+  overrides?: LlmOverrides
+): Promise<RunSummary> {
   const q = provider ? `?provider=${encodeURIComponent(provider)}` : "";
-  return request<RunSummary>(`/runs/${runId}/resume${q}`, { method: "POST" });
+  return request<RunSummary>(`/runs/${runId}/resume${q}`, {
+    method: "POST",
+    headers: buildLlmHeaders(overrides),
+  });
 }
 
 export function deleteRun(runId: string): Promise<void> {
@@ -242,15 +311,54 @@ export function gateNameForMode(mode: RunMode): string {
 export function applyApprovedFixes(
   runId: string,
   provider?: LlmProviderOption,
-  scopeFiles?: string[] | null
+  scopeFiles?: string[] | null,
+  overrides?: LlmOverrides
 ): Promise<RunSummary> {
   const q = provider ? `?provider=${encodeURIComponent(provider)}` : "";
   return request<RunSummary>(`/runs/${runId}/apply${q}`, {
     method: "POST",
+    headers: buildLlmHeaders(overrides),
     body: JSON.stringify(scopeFiles ? { scope_files: scopeFiles } : {}),
   });
 }
 
 export function getRunDiff(runId: string): Promise<RunDiff> {
   return request<RunDiff>(`/runs/${runId}/diff`);
+}
+
+export function analyzePrompt(
+  payload: {
+    project_name: string;
+    prompt: string;
+    mode: RunMode;
+    source_path?: string | null;
+    answers?: Record<string, string>;
+  },
+  provider?: LlmProviderOption,
+  overrides?: LlmOverrides
+): Promise<PromptAnalysis> {
+  const q = provider ? `?provider=${encodeURIComponent(provider)}` : "";
+  return request<PromptAnalysis>(`/runs/analyze${q}`, {
+    method: "POST",
+    headers: buildLlmHeaders(overrides),
+    body: JSON.stringify(payload),
+  });
+}
+
+export function uploadSourceFolder(payload: {
+  folder_name: string;
+  files: { path: string; content: string }[];
+}): Promise<{ source_path: string; file_count: number; skipped_count: number }> {
+  return request(`/runs/upload-source`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function browseSources(): Promise<BrowseSourceEntry[]> {
+  return request<BrowseSourceEntry[]>("/runs/browse-sources");
+}
+
+export function getRunFiles(runId: string): Promise<RunFilesResponse> {
+  return request<RunFilesResponse>(`/runs/${runId}/files`);
 }

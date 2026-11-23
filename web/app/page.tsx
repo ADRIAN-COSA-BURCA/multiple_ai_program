@@ -1,18 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MarkdownView } from "@/components/MarkdownView";
 import {
   API_BASE,
   ArtifactContent,
+  BrowseSourceEntry,
   DiffFileItem,
   HealthStatus,
   LlmProviderOption,
+  PromptAnalysis,
   RunDetail,
   RunDiff,
   RunMode,
   RunSummary,
+  analyzePrompt,
   applyApprovedFixes,
+  browseSources,
   createRun,
   deleteRun,
   downloadWorkspaceUrl,
@@ -21,10 +25,12 @@ import {
   getHealth,
   getRun,
   getRunDiff,
+  getRunFiles,
   listRuns,
   resumeRun,
   startRun,
   submitGateDecision,
+  uploadSourceFolder,
 } from "@/lib/api";
 
 type RunFilter = "all" | "build_new" | "ingest_existing" | "awaiting_approval" | "failed";
@@ -51,8 +57,20 @@ export default function DashboardPage() {
   const [projectName, setProjectName] = useState("todo-api");
   const [mode, setMode] = useState<RunMode>("build_new");
   const [provider, setProvider] = useState<LlmProviderOption>("");
+  const [apiKey, setApiKey] = useState("");
+  const [llmModel, setLlmModel] = useState("");
+  const [ollamaUrl, setOllamaUrl] = useState("");
+  const [rememberInSession, setRememberInSession] = useState(false);
   const [sourcePath, setSourcePath] = useState("");
   const [prompt, setPrompt] = useState("");
+  const [analysis, setAnalysis] = useState<PromptAnalysis | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [workspaceChoices, setWorkspaceChoices] = useState<BrowseSourceEntry[]>([]);
+  const [showWorkspacePicker, setShowWorkspacePicker] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [exportStatus, setExportStatus] = useState<string | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
 
   // Gate review state
   const [gateComment, setGateComment] = useState("");
@@ -114,7 +132,39 @@ export default function DashboardPage() {
   useEffect(() => {
     void refreshHealth();
     void refreshRuns();
+    try {
+      const savedKey = sessionStorage.getItem("factory_llm_api_key");
+      const savedModel = sessionStorage.getItem("factory_llm_model");
+      const savedUrl = sessionStorage.getItem("factory_llm_base_url");
+      if (savedKey || savedModel || savedUrl) {
+        if (savedKey) setApiKey(savedKey);
+        if (savedModel) setLlmModel(savedModel);
+        if (savedUrl) setOllamaUrl(savedUrl);
+        setRememberInSession(true);
+      }
+    } catch {
+      // ignore sessionStorage access issues
+    }
   }, [refreshHealth, refreshRuns]);
+
+  useEffect(() => {
+    try {
+      if (rememberInSession) {
+        if (apiKey) sessionStorage.setItem("factory_llm_api_key", apiKey);
+        else sessionStorage.removeItem("factory_llm_api_key");
+        if (llmModel) sessionStorage.setItem("factory_llm_model", llmModel);
+        else sessionStorage.removeItem("factory_llm_model");
+        if (ollamaUrl) sessionStorage.setItem("factory_llm_base_url", ollamaUrl);
+        else sessionStorage.removeItem("factory_llm_base_url");
+      } else {
+        sessionStorage.removeItem("factory_llm_api_key");
+        sessionStorage.removeItem("factory_llm_model");
+        sessionStorage.removeItem("factory_llm_base_url");
+      }
+    } catch {
+      // ignore sessionStorage access issues
+    }
+  }, [rememberInSession, apiKey, llmModel, ollamaUrl]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -182,19 +232,180 @@ export default function DashboardPage() {
     );
   }, [diffData, selectedDiffPath]);
 
+  const llmOverrides = useMemo(
+    () => ({
+      apiKey: apiKey.trim() || undefined,
+      model: llmModel.trim() || undefined,
+      baseUrl: provider === "ollama" ? ollamaUrl.trim() || undefined : undefined,
+    }),
+    [apiKey, llmModel, ollamaUrl, provider]
+  );
+
+  async function handleAnalyze(useAnswers = false) {
+    if (!prompt.trim()) {
+      setError("Please enter a prompt describing what you want to build or fix.");
+      return;
+    }
+    if (mode === "ingest_existing" && !sourcePath.trim()) {
+      setError("Please select or enter a source folder / Git URL first.");
+      return;
+    }
+    setError(null);
+    setAnalyzing(true);
+    try {
+      const res = await analyzePrompt(
+        {
+          project_name: projectName.trim() || "my-project",
+          prompt: prompt.trim(),
+          mode,
+          source_path: mode === "ingest_existing" ? sourcePath.trim() : null,
+          answers: useAnswers ? answers : {},
+        },
+        provider,
+        llmOverrides
+      );
+      setAnalysis(res);
+      if (!useAnswers) {
+        const defaults: Record<string, string> = {};
+        for (const q of res.questions) {
+          if (q.recommended) defaults[q.id] = q.recommended;
+        }
+        setAnswers(defaults);
+      }
+      if (res.is_sufficient && res.refined_prompt) {
+        setPrompt(res.refined_prompt);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to analyze prompt");
+    } finally {
+      setAnalyzing(false);
+    }
+  }
+
+  async function handleFolderPicked(e: React.ChangeEvent<HTMLInputElement>) {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+    setError(null);
+    setUploadStatus("Reading local folder...");
+    setBusy(true);
+    try {
+      const skipDirs = new Set([
+        ".git",
+        "node_modules",
+        ".venv",
+        "venv",
+        "__pycache__",
+        ".next",
+        "dist",
+        "build",
+      ]);
+      const payloadFiles: { path: string; content: string }[] = [];
+      let folderName = "uploaded-app";
+      for (const file of Array.from(fileList)) {
+        const rel = (file.webkitRelativePath || file.name).replace(/\\/g, "/");
+        const parts = rel.split("/").filter(Boolean);
+        if (parts.length > 1) {
+          folderName = parts[0];
+        }
+        const stripped = parts.length > 1 ? parts.slice(1) : parts;
+        if (stripped.some((p) => skipDirs.has(p))) continue;
+        if (file.size > 400_000) continue;
+        if (/\.(png|jpe?g|gif|ico|pdf|zip|db|sqlite3|pyc|exe|dll)$/i.test(file.name)) continue;
+        const text = await file.text();
+        if (text.includes("\u0000")) continue;
+        payloadFiles.push({ path: stripped.join("/"), content: text });
+        if (payloadFiles.length >= 350) break;
+      }
+      if (payloadFiles.length === 0) {
+        throw new Error("No readable text source files found in that folder.");
+      }
+      const res = await uploadSourceFolder({ folder_name: folderName, files: payloadFiles });
+      setSourcePath(res.source_path);
+      setAnalysis(null);
+      setUploadStatus(`Uploaded ${res.file_count} file(s) from "${folderName}"`);
+    } catch (err) {
+      setUploadStatus(null);
+      setError(err instanceof Error ? err.message : "Could not upload folder");
+    } finally {
+      setBusy(false);
+      e.target.value = "";
+    }
+  }
+
+  async function handleBrowseWorkspaces() {
+    setError(null);
+    try {
+      const items = await browseSources();
+      setWorkspaceChoices(items);
+      setShowWorkspacePicker((v) => !v);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not list container workspaces");
+    }
+  }
+
+  async function handleSaveToFolder() {
+    if (!detail) return;
+    setError(null);
+    setExportStatus(null);
+    const picker = (
+      window as unknown as {
+        showDirectoryPicker?: () => Promise<FileSystemDirectoryHandle>;
+      }
+    ).showDirectoryPicker;
+    if (!picker) {
+      setError(
+        "Direct folder saving requires Chrome or Edge on desktop. Use Download .zip instead."
+      );
+      return;
+    }
+    try {
+      const dirHandle = await picker();
+      setExportStatus("Saving files...");
+      const data = await getRunFiles(detail.id);
+      for (const f of data.files) {
+        const parts = f.path.split("/").filter(Boolean);
+        let currentDir = dirHandle;
+        for (let i = 0; i < parts.length - 1; i++) {
+          currentDir = await currentDir.getDirectoryHandle(parts[i], { create: true });
+        }
+        const fileHandle = await currentDir.getFileHandle(parts[parts.length - 1], {
+          create: true,
+        });
+        const writable = await fileHandle.createWritable();
+        await writable.write(f.content);
+        await writable.close();
+      }
+      setExportStatus(`Saved ${data.files.length} file(s) to selected folder.`);
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        setExportStatus(null);
+        return;
+      }
+      setExportStatus(null);
+      setError(err instanceof Error ? err.message : "Failed to save files to folder");
+    }
+  }
+
   async function handleCreateAndStart(e: React.FormEvent) {
     e.preventDefault();
+    if (!analysis?.is_sufficient) {
+      await handleAnalyze(false);
+      return;
+    }
     setError(null);
     setBusy(true);
     try {
       const created = await createRun({
         project_name: projectName.trim(),
-        prompt: prompt.trim(),
+        prompt: (analysis.refined_prompt || prompt).trim(),
         mode,
         source_path: mode === "ingest_existing" ? sourcePath.trim() : null,
       });
-      await startRun(created.id, provider);
+      await startRun(created.id, provider, llmOverrides);
       setPrompt("");
+      setAnalysis(null);
+      setAnswers({});
+      setUploadStatus(null);
       setSelectedId(created.id);
       await refreshRuns();
       await refreshDetail(created.id);
@@ -210,8 +421,8 @@ export default function DashboardPage() {
     setError(null);
     setBusy(true);
     try {
-      if (action === "start") await startRun(detail.id, provider);
-      else await resumeRun(detail.id, provider);
+      if (action === "start") await startRun(detail.id, provider, llmOverrides);
+      else await resumeRun(detail.id, provider, llmOverrides);
       await refreshDetail(detail.id);
       await refreshRuns();
     } catch (err) {
@@ -226,7 +437,7 @@ export default function DashboardPage() {
     setError(null);
     setBusy(true);
     try {
-      await applyApprovedFixes(detail.id, provider);
+      await applyApprovedFixes(detail.id, provider, undefined, llmOverrides);
       setActiveTab("git_diff");
       await refreshDetail(detail.id);
       await refreshRuns();
@@ -253,7 +464,7 @@ export default function DashboardPage() {
         comment: gateComment.trim() || null,
         decided_by: "web-ui",
       });
-      await resumeRun(detail.id, provider);
+      await resumeRun(detail.id, provider, llmOverrides);
       setGateComment("");
       await refreshDetail(detail.id);
       await refreshRuns();
@@ -403,7 +614,10 @@ export default function DashboardPage() {
                 <select
                   id="mode"
                   value={mode}
-                  onChange={(e) => setMode(e.target.value as RunMode)}
+                  onChange={(e) => {
+                    setMode(e.target.value as RunMode);
+                    setAnalysis(null);
+                  }}
                 >
                   <option value="build_new">Build from scratch</option>
                   <option value="ingest_existing">Ingest existing repository</option>
@@ -418,21 +632,151 @@ export default function DashboardPage() {
                   onChange={(e) => setProvider(e.target.value as LlmProviderOption)}
                 >
                   <option value="">Default (.env)</option>
-                  <option value="gemini">Live Gemini</option>
+                  <option value="gemini">Google Gemini</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="anthropic">Anthropic Claude</option>
+                  <option value="ollama">Ollama (local)</option>
                   <option value="fake">Offline Demo (free)</option>
                 </select>
               </div>
 
+              {(provider === "gemini" || provider === "openai" || provider === "anthropic") && (
+                <div className="stack" style={{ gap: 8 }}>
+                  <div>
+                    <label htmlFor="apiKey">API key (optional — uses .env if blank)</label>
+                    <input
+                      id="apiKey"
+                      type="password"
+                      autoComplete="off"
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      placeholder={
+                        provider === "openai"
+                          ? "sk-... (optional)"
+                          : provider === "anthropic"
+                          ? "sk-ant-... (optional)"
+                          : "AIza... (optional)"
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="llmModel">Model override (optional)</label>
+                    <input
+                      id="llmModel"
+                      value={llmModel}
+                      onChange={(e) => setLlmModel(e.target.value)}
+                      placeholder={
+                        provider === "openai"
+                          ? "gpt-4o-mini"
+                          : provider === "anthropic"
+                          ? "claude-sonnet-4-5"
+                          : "gemini-3.8-flash"
+                      }
+                    />
+                  </div>
+                  <label className="row" style={{ margin: 0, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      style={{ width: "auto" }}
+                      checked={rememberInSession}
+                      onChange={(e) => setRememberInSession(e.target.checked)}
+                    />
+                    <span>Remember in this browser tab (session only)</span>
+                  </label>
+                </div>
+              )}
+
+              {provider === "ollama" && (
+                <div className="stack" style={{ gap: 8 }}>
+                  <div>
+                    <label htmlFor="ollamaUrl">Ollama URL (optional — uses .env if blank)</label>
+                    <input
+                      id="ollamaUrl"
+                      value={ollamaUrl}
+                      onChange={(e) => setOllamaUrl(e.target.value)}
+                      placeholder="http://host.docker.internal:11434"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="llmModel">Ollama model (optional)</label>
+                    <input
+                      id="llmModel"
+                      value={llmModel}
+                      onChange={(e) => setLlmModel(e.target.value)}
+                      placeholder="qwen2.5-coder:7b"
+                    />
+                  </div>
+                </div>
+              )}
+
               {mode === "ingest_existing" && (
-                <div>
-                  <label htmlFor="source">Source path (container path or Git URL)</label>
-                  <input
-                    id="source"
-                    value={sourcePath}
-                    onChange={(e) => setSourcePath(e.target.value)}
-                    placeholder="/app/workspaces/<run_id> or https://github.com/..."
-                    required
-                  />
+                <div className="stack" style={{ gap: 8 }}>
+                  <div>
+                    <label htmlFor="source">Source folder or Git URL</label>
+                    <input
+                      id="source"
+                      value={sourcePath}
+                      onChange={(e) => {
+                        setSourcePath(e.target.value);
+                        setAnalysis(null);
+                      }}
+                      placeholder="Pick a folder below, or enter Git URL / container path"
+                      required
+                    />
+                  </div>
+                  <div className="row">
+                    <input
+                      ref={folderInputRef}
+                      type="file"
+                      // @ts-expect-error webkitdirectory is supported in Chromium/Firefox/Safari
+                      webkitdirectory=""
+                      multiple
+                      style={{ display: "none" }}
+                      onChange={handleFolderPicked}
+                    />
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => folderInputRef.current?.click()}
+                      disabled={busy}
+                    >
+                      Choose Windows Folder...
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={handleBrowseWorkspaces}
+                      disabled={busy}
+                    >
+                      Browse Workspaces
+                    </button>
+                  </div>
+                  {uploadStatus && <div className="muted">{uploadStatus}</div>}
+                  {showWorkspacePicker && (
+                    <div className="verification-box stack" style={{ gap: 6 }}>
+                      <div className="muted" style={{ fontWeight: 600 }}>
+                        Container Workspaces:
+                      </div>
+                      {workspaceChoices.length === 0 ? (
+                        <div className="muted">No workspaces found yet.</div>
+                      ) : (
+                        workspaceChoices.map((w) => (
+                          <button
+                            key={w.path}
+                            type="button"
+                            className="artifact-btn"
+                            onClick={() => {
+                              setSourcePath(w.path);
+                              setShowWorkspacePicker(false);
+                              setAnalysis(null);
+                            }}
+                          >
+                            {w.name}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -443,15 +787,101 @@ export default function DashboardPage() {
                 <textarea
                   id="prompt"
                   value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
+                  onChange={(e) => {
+                    setPrompt(e.target.value);
+                    setAnalysis(null);
+                  }}
                   placeholder="Describe what to build or analyze..."
                   required
                 />
               </div>
 
-              <button type="submit" disabled={busy}>
-                {busy ? "Working..." : "Create & Start Run"}
-              </button>
+              <div className="row">
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => void handleAnalyze(false)}
+                  disabled={busy || analyzing}
+                >
+                  {analyzing ? "Analyzing..." : "1. Analyze Requirements"}
+                </button>
+                <button
+                  type="submit"
+                  className={analysis?.is_sufficient ? "approve" : ""}
+                  disabled={busy || analyzing || !analysis?.is_sufficient}
+                  title={
+                    analysis?.is_sufficient
+                      ? "Requirements verified — start the build/ingest pipeline"
+                      : "Analyze requirements first until readiness is confirmed"
+                  }
+                >
+                  {busy ? "Working..." : "2. Create & Start Run"}
+                </button>
+              </div>
+
+              {analysis && (
+                <div className="verification-box stack" style={{ gap: 10 }}>
+                  <div className="space-between">
+                    <strong>Requirement Readiness</strong>
+                    <span className={`badge ${analysis.is_sufficient ? "passed" : "not_run"}`}>
+                      {analysis.is_sufficient
+                        ? `READY (${analysis.readiness_score}%)`
+                        : `NEEDS CLARIFICATION (${analysis.readiness_score}%)`}
+                    </span>
+                  </div>
+                  <div className="muted">{analysis.understanding}</div>
+                  <div className="muted">
+                    <strong>Recommended ({analysis.stack.architecture_tier}):</strong>{" "}
+                    {analysis.stack.frontend} · {analysis.stack.backend} ·{" "}
+                    {analysis.stack.database}
+                  </div>
+                  {analysis.missing_details.length > 0 && (
+                    <div className="muted">
+                      <strong>Missing details:</strong> {analysis.missing_details.join("; ")}
+                    </div>
+                  )}
+                  {analysis.questions.length > 0 && (
+                    <div className="stack" style={{ gap: 10 }}>
+                      {analysis.questions.map((q) => (
+                        <div key={q.id} className="stack" style={{ gap: 6 }}>
+                          <div style={{ fontSize: 13, fontWeight: 600 }}>{q.question}</div>
+                          <div className="muted">{q.why}</div>
+                          {q.options.length > 0 && (
+                            <div className="row">
+                              {q.options.map((opt) => (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  className={`chip ${answers[q.id] === opt ? "active" : ""}`}
+                                  onClick={() =>
+                                    setAnswers((prev) => ({ ...prev, [q.id]: opt }))
+                                  }
+                                >
+                                  {opt}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          <input
+                            value={answers[q.id] || ""}
+                            onChange={(e) =>
+                              setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
+                            }
+                            placeholder="Or type your custom answer..."
+                          />
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => void handleAnalyze(true)}
+                        disabled={analyzing || busy}
+                      >
+                        {analyzing ? "Re-analyzing..." : "Apply Answers & Re-Analyze"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </form>
           </section>
 
@@ -544,13 +974,24 @@ export default function DashboardPage() {
                       </button>
                     )}
                     {detail.artifacts.length > 0 && (
-                      <a
-                        className="btn-link secondary"
-                        href={downloadWorkspaceUrl(detail.id)}
-                        download
-                      >
-                        Download .zip
-                      </a>
+                      <>
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => void handleSaveToFolder()}
+                          disabled={busy}
+                          title="Save generated project files into any local folder on your PC"
+                        >
+                          Save to Folder...
+                        </button>
+                        <a
+                          className="btn-link secondary"
+                          href={downloadWorkspaceUrl(detail.id)}
+                          download
+                        >
+                          Download .zip
+                        </a>
+                      </>
                     )}
                     {detail.status !== "running" && (
                       <button className="danger" onClick={handleDeleteRun} disabled={busy}>
@@ -568,6 +1009,10 @@ export default function DashboardPage() {
                     <strong>Source:</strong> {detail.source_path}
                   </div>
                 )}
+                <div className="muted">
+                  <strong>Workspace:</strong> <code>workspaces/{detail.id}/</code>
+                </div>
+                {exportStatus && <div className="muted">{exportStatus}</div>}
                 <div className="muted">
                   <strong>Tokens:</strong> {detail.prompt_tokens} in / {detail.completion_tokens}{" "}
                   out · <strong>Estimated cost:</strong> ${detail.estimated_cost_usd}

@@ -199,3 +199,62 @@ async def test_download_workspace_zip_and_delete_run(client, workspaces_dir):
     assert deleted.status_code == 204
     assert not (workspaces_dir / run_id).exists()
     assert (await client.get(f"/runs/{run_id}")).status_code == 404
+
+
+async def test_llm_api_key_and_model_headers_override_empty_env(
+    client, workspaces_dir, monkeypatch
+):
+    from factory.config import Settings, get_settings
+    from factory.llm import FakeLLMClient
+    from factory.llm.demo import demo_responder
+
+    app = client._transport.app
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        llm_provider="gemini",
+        gemini_api_key="",
+        openai_api_key="",
+        anthropic_api_key="",
+        workspaces_dir=workspaces_dir,
+        runner_mode="local_disposable",
+    )
+
+    run_id = await _create(client)
+
+    # Without header or .env key -> 503
+    missing = await client.post(f"/runs/{run_id}/start?provider=openai")
+    assert missing.status_code == 503
+
+    # Verify dependency builds OpenAI/Anthropic/Ollama clients from headers without persisting keys
+    captured: list[tuple[str, str]] = []
+
+    def fake_create(effective: Settings):
+        if effective.llm_provider == "openai":
+            assert effective.openai_api_key == "sk-ephemeral-123"
+            assert effective.openai_model == "gpt-4.1-mini"
+            captured.append(("openai", effective.openai_model))
+        elif effective.llm_provider == "ollama":
+            assert effective.ollama_base_url == "http://127.0.0.1:11434"
+            assert effective.ollama_model == "llama3.2"
+            captured.append(("ollama", effective.ollama_model))
+        return FakeLLMClient(fallback=demo_responder)
+
+    monkeypatch.setattr("factory.api.deps.create_llm_client", fake_create)
+
+    ok_openai = await client.post(
+        f"/runs/{run_id}/start?provider=openai",
+        headers={"X-LLM-API-Key": "sk-ephemeral-123", "X-LLM-Model": "gpt-4.1-mini"},
+    )
+    assert ok_openai.status_code == 202
+    assert captured[0] == ("openai", "gpt-4.1-mini")
+
+    # Key must never appear in persisted run details
+    detail_text = (await client.get(f"/runs/{run_id}")).text
+    assert "sk-ephemeral-123" not in detail_text
+
+    run2_id = await _create(client)
+    ok_ollama = await client.post(
+        f"/runs/{run2_id}/start?provider=ollama",
+        headers={"X-LLM-Base-URL": "http://127.0.0.1:11434", "X-LLM-Model": "llama3.2"},
+    )
+    assert ok_ollama.status_code == 202
+    assert captured[1] == ("ollama", "llama3.2")

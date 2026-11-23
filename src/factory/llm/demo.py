@@ -274,12 +274,193 @@ DEMO_RESPONSES: dict[str, dict[str, Any]] = {
 }
 
 
+def _demo_prompt_analysis(user_text: str) -> dict[str, Any]:
+    import re
+
+    m = re.search(r"## Original request\n(.*?)\n\n## ", user_text, re.DOTALL)
+    raw_prompt = m.group(1).strip() if m else ""
+    is_ingest = "## Scanned Existing Repository Map" in user_text
+    has_answers = "## Clarified Specifications" in user_text
+    is_static = "static" in user_text.lower()
+    stack_keywords = (
+        "fastapi",
+        "next.js",
+        "react",
+        "html",
+        "mysql",
+        "sqlite",
+        "php",
+        "java",
+        "endpoint",
+    )
+    detailed = len(raw_prompt) >= 120 and any(kw in raw_prompt.lower() for kw in stack_keywords)
+
+    if is_ingest:
+        stack = {
+            "app_type": "existing_repo_fix",
+            "architecture_tier": "3-tier",
+            "frontend": "Existing repo stack",
+            "backend": "Existing repo stack",
+            "database": "Existing repo database",
+        }
+        if has_answers or detailed:
+            return {
+                "is_sufficient": True,
+                "readiness_score": 92,
+                "understanding": (
+                    "Analyze the existing repository, preserve its current stack, and produce a "
+                    "scoped fix/upgrade plan for the specified defects."
+                ),
+                "recommended_approach": (
+                    "Run repository scan, identify root causes in the existing architecture, and "
+                    "apply a minimal, test-verified patch in a disposable working copy."
+                ),
+                "stack": stack,
+                "missing_details": [],
+                "questions": [],
+                "refined_prompt": raw_prompt,
+            }
+        return {
+            "is_sufficient": False,
+            "readiness_score": 45,
+            "understanding": (
+                "You want to update or fix an existing repository: "
+                f"'{raw_prompt or 'unspecified'}'."
+            ),
+            "recommended_approach": (
+                "Scan the repository first, pinpoint the exact failing endpoints or modules, "
+                "and preserve the existing framework rather than rewriting it."
+            ),
+            "stack": stack,
+            "missing_details": [
+                "Specific symptoms, failing endpoints, or error messages to fix",
+                "Whether existing tests should pass unchanged or new tests should be added",
+            ],
+            "questions": [
+                {
+                    "id": "fix_scope",
+                    "question": "What is the primary goal for this existing project?",
+                    "why": "Prevents broad unintended rewrites and keeps the patch focused.",
+                    "options": [
+                        "Fix specific bug / failing tests",
+                        "Add a new feature or endpoint",
+                        "Refactor & improve security/error handling",
+                    ],
+                    "recommended": "Fix specific bug / failing tests",
+                },
+                {
+                    "id": "acceptance",
+                    "question": "How should we verify the change?",
+                    "why": "Defines the exact acceptance criteria for the QA verifier.",
+                    "options": [
+                        "Existing test suite must pass 100%",
+                        "Fix bug and add new unit/API tests",
+                    ],
+                    "recommended": "Existing test suite must pass 100%",
+                },
+            ],
+            "refined_prompt": raw_prompt,
+        }
+
+    # build_new mode
+    stack = {
+        "app_type": "static_website" if is_static else "full_stack_web_app",
+        "architecture_tier": "static" if is_static else "3-tier",
+        "frontend": "HTML5 + CSS3 + Vanilla JS" if is_static else "HTML5 / Next.js",
+        "backend": "None (Static Site)" if is_static else "Python / FastAPI",
+        "database": "None" if is_static else "SQLite / MySQL",
+    }
+    if has_answers or detailed:
+        return {
+            "is_sufficient": True,
+            "readiness_score": 94,
+            "understanding": (
+                "Build a clean, modular "
+                + ("static website" if is_static else "3-tier web application")
+                + " following the Engineering Blueprint."
+            ),
+            "recommended_approach": (
+                "Use semantic HTML5, responsive CSS, and modular JS under frontend/."
+                if is_static
+                else "Use clean Presentation -> API -> Service -> Repository separation with OOP."
+            ),
+            "stack": stack,
+            "missing_details": [],
+            "questions": [],
+            "refined_prompt": raw_prompt,
+        }
+
+    return {
+        "is_sufficient": False,
+        "readiness_score": 40,
+        "understanding": (
+            f"You want to build a new project from scratch: '{raw_prompt or 'unspecified'}'."
+        ),
+        "recommended_approach": (
+            "Clarify whether a backend/database is needed, choose the target stack, and list "
+            "the core pages or endpoints before generating code."
+        ),
+        "stack": stack,
+        "missing_details": [
+            "Application type (static website vs. full-stack web app)",
+            "Frontend, backend, and database stack choices",
+            "Required pages, sections, or API features",
+        ],
+        "questions": [
+            {
+                "id": "app_type",
+                "question": "What kind of project are we building?",
+                "why": "Determines whether to generate a pure static site or a multi-tier app.",
+                "options": [
+                    "Static Website (HTML/CSS/JS, no backend)",
+                    "3-Tier Web App (Frontend + API + Database)",
+                    "4-Tier Modular App (Presentation + API + Service + Repository)",
+                ],
+                "recommended": (
+                    "Static Website (HTML/CSS/JS, no backend)"
+                    if is_static
+                    else "3-Tier Web App (Frontend + API + Database)"
+                ),
+            },
+            {
+                "id": "frontend",
+                "question": "Which frontend stack should we use?",
+                "why": "Ensures UI components and build setup match your preference.",
+                "options": [
+                    "Modern HTML5 + Responsive CSS + Vanilla JS",
+                    "Next.js + TypeScript + React",
+                    "React + Vite",
+                ],
+                "recommended": "Modern HTML5 + Responsive CSS + Vanilla JS",
+            },
+            {
+                "id": "backend_db",
+                "question": "Which backend and database do you want?",
+                "why": "Avoids defaulting to the wrong server language or database.",
+                "options": [
+                    "None (Pure Static Site)",
+                    "Python (FastAPI) + SQLite",
+                    "Python (FastAPI) + MySQL",
+                    "Node.js / PHP + MySQL",
+                ],
+                "recommended": (
+                    "None (Pure Static Site)" if is_static else "Python (FastAPI) + SQLite"
+                ),
+            },
+        ],
+        "refined_prompt": raw_prompt,
+    }
+
+
 def demo_responder(messages: list[LLMMessage], response_schema: type[BaseModel] | None) -> Any:
     """Fallback for FakeLLMClient: answer by output schema name (with refactor awareness)."""
     if response_schema is None:
         return "Offline demo response."
     schema_name = response_schema.__name__
     user_text = "\n".join(m.content for m in messages if m.role == "user")
+
+    if schema_name == "PromptAnalysisOutput":
+        return _demo_prompt_analysis(user_text)
 
     # When refactoring or repairing a project that has RequestValidationError with raw exc.errors():
     if (

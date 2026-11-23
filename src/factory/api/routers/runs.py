@@ -1,8 +1,11 @@
 """Runs, pipeline execution and human gate decision endpoints."""
 
+import asyncio
 import io
 import shutil
+import uuid
 import zipfile
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
@@ -11,10 +14,12 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
+from factory.agents import AgentContext, PromptAnalystAgent
 from factory.api.deps import get_llm_client, get_session_factory
 from factory.config import Settings, get_settings
 from factory.db.models import Artifact, GateDecision, Run, Task
 from factory.db.session import get_session
+from factory.ingestion import IGNORED_DIRS, is_git_url, render_repo_map, scan_repository
 from factory.llm import LLMClient
 from factory.pipelines import (
     PipelineNotAvailableError,
@@ -29,13 +34,21 @@ from factory.pipelines import (
 from factory.schemas import (
     ApplyFixesRequest,
     ArtifactContentRead,
+    BrowseSourceEntry,
     GateDecisionRead,
     GateDecisionSubmit,
+    PromptAnalyzeRequest,
+    PromptAnalyzeResponse,
     RunCreate,
     RunDetailRead,
     RunDiffRead,
+    RunFilesResponse,
+    RunMode,
     RunRead,
     RunStatus,
+    UploadSourceRequest,
+    UploadSourceResponse,
+    WorkspaceFileEntry,
 )
 from factory.tools import WorkspaceBoundaryError, WorkspaceTool
 
@@ -70,6 +83,166 @@ async def create_run(payload: RunCreate, session: SessionDep) -> Run:
 async def list_runs(session: SessionDep) -> list[Run]:
     stmt = select(Run).order_by(Run.created_at.desc())
     return list((await session.execute(stmt)).scalars().all())
+
+
+def _scan_local_source_if_exists(source_path: str) -> str | None:
+    src = Path(source_path).expanduser().resolve()
+    if src.is_dir():
+        return render_repo_map(scan_repository(src))
+    return None
+
+
+@router.post("/analyze", response_model=PromptAnalyzeResponse)
+async def analyze_prompt(
+    payload: PromptAnalyzeRequest,
+    llm: Annotated[LLMClient, Depends(get_llm_client)],
+) -> PromptAnalyzeResponse:
+    """Pre-flight prompt & requirement analysis before creating/starting a full pipeline run."""
+    prior_artifacts: dict[str, str] = {}
+    repo_scanned = False
+
+    if (
+        payload.mode == RunMode.INGEST_EXISTING
+        and payload.source_path
+        and not is_git_url(payload.source_path)
+    ):
+        repo_map = await asyncio.to_thread(_scan_local_source_if_exists, payload.source_path)
+        if repo_map is not None:
+            prior_artifacts["repo_map"] = repo_map
+            repo_scanned = True
+
+    prompt_text = payload.prompt
+    if payload.answers:
+        answer_lines = "\n".join(
+            f"- {k}: {v}" for k, v in payload.answers.items() if v.strip()
+        )
+        if answer_lines:
+            prompt_text = f"{payload.prompt}\n\n## Clarified Specifications\n{answer_lines}"
+
+    ctx = AgentContext(
+        run_id="preflight",
+        task_id="analyze",
+        project_name=payload.project_name,
+        prompt=prompt_text,
+        task_title="Analyze prompt completeness and recommend architecture",
+        prior_artifacts=prior_artifacts,
+    )
+    res = await PromptAnalystAgent(llm).run(ctx)
+    data = dict(res.raw_output)
+    data["repo_scanned"] = repo_scanned
+    return PromptAnalyzeResponse.model_validate(data)
+
+
+@router.post("/upload-source", response_model=UploadSourceResponse)
+async def upload_source_folder(
+    payload: UploadSourceRequest,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> UploadSourceResponse:
+    """Stage a browser-selected local folder into `workspaces/_uploads/<id>` for ingestion."""
+    upload_id = str(uuid.uuid4())[:12]
+    upload_root = (settings.workspaces_dir / "_uploads" / upload_id).resolve()
+    ws = WorkspaceTool(upload_root)
+    saved = 0
+    skipped = 0
+    for item in payload.files:
+        rel = item.path.strip().replace("\\", "/").removeprefix("./")
+        parts = [p for p in rel.split("/") if p]
+        if not parts or any(p in IGNORED_DIRS for p in parts):
+            skipped += 1
+            continue
+        if parts[-1].lower().startswith(".env"):
+            skipped += 1
+            continue
+        try:
+            ws.write_text("/".join(parts), item.content)
+            saved += 1
+        except (WorkspaceBoundaryError, OSError):
+            skipped += 1
+
+    if saved == 0:
+        shutil.rmtree(upload_root, ignore_errors=True)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No valid text source files found in selected folder.",
+        )
+    return UploadSourceResponse(
+        source_path=str(upload_root),
+        file_count=saved,
+        skipped_count=skipped,
+    )
+
+
+@router.get("/browse-sources", response_model=list[BrowseSourceEntry])
+async def browse_sources(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> list[BrowseSourceEntry]:
+    """List available workspace folders inside the container for easy selection."""
+    root = settings.workspaces_dir.resolve()
+    if not root.is_dir():
+        return []
+    entries: list[BrowseSourceEntry] = []
+    for child in sorted(root.iterdir(), key=lambda p: p.name):
+        if not child.is_dir() or child.name.startswith("."):
+            continue
+        if child.name == "_uploads":
+            for up in sorted(child.iterdir(), key=lambda p: p.name):
+                if up.is_dir():
+                    entries.append(
+                        BrowseSourceEntry(
+                            name=f"uploaded/{up.name}",
+                            path=str(up),
+                            has_source_subdir=False,
+                        )
+                    )
+            continue
+        entries.append(
+            BrowseSourceEntry(
+                name=child.name,
+                path=str(child),
+                has_source_subdir=(child / "source").is_dir(),
+            )
+        )
+    return entries
+
+
+@router.get("/{run_id}/files", response_model=RunFilesResponse)
+async def list_run_files(
+    run_id: UUID,
+    session: SessionDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> RunFilesResponse:
+    """Return workspace text files for a run so the browser can save them to a local folder."""
+    run = await _get_run_or_404(session, run_id)
+    ws_root = (settings.workspaces_dir / run.id).resolve()
+    if not ws_root.is_dir():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Workspace directory not found"
+        )
+    ws = WorkspaceTool(ws_root)
+    files_out: list[WorkspaceFileEntry] = []
+    total_chars = 0
+    truncated = False
+    for rel in ws.list_files():
+        if rel.startswith((".pytest_cache/", "__pycache__/")):
+            continue
+        if rel.endswith((".db", ".sqlite3", ".pyc", ".png", ".jpg", ".zip")):
+            continue
+        try:
+            content = ws.read_text(rel)
+        except (OSError, UnicodeDecodeError):
+            continue
+        if len(files_out) >= 150 or total_chars + len(content) > 2_000_000:
+            truncated = True
+            break
+        files_out.append(WorkspaceFileEntry(path=rel, content=content))
+        total_chars += len(content)
+
+    return RunFilesResponse(
+        run_id=run.id,
+        workspace_path=f"workspaces/{run.id}",
+        files=files_out,
+        truncated=truncated,
+    )
 
 
 @router.get("/{run_id}", response_model=RunDetailRead)

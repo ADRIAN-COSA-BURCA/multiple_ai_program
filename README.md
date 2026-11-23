@@ -15,6 +15,8 @@ A multi-agent engineering platform built as a modular monolith (FastAPI, SQLAlch
 - [x] **Phase 6C: Startup Recovery & Security Reviewer Agent** — Completed (75 backend tests)
 - [x] **Phase 7A: Full-Stack & Multi-Language Support** — Completed (79 backend tests)
 - [x] **Phase 7B: Ingest-to-Refactor (Apply Fixes on Existing Apps) & Diff Viewer** — Completed (86 backend tests + Next.js build + live Todo API acceptance verified)
+- [x] **Multi-Provider LLM Support & In-UI Key Overrides** — Completed (Gemini, OpenAI, Anthropic, Ollama, Offline Demo + ephemeral `X-LLM-*` headers)
+- [x] **Pre-Flight Analysis Gate, Blueprints & Folder Pickers** — Completed (94 backend tests + gated `POST /runs/analyze` + `blueprint.py` + folder upload/export)
 - [ ] **Phase 6D: Redis Job Queue & Qdrant Semantic Search** — Optional scale-up
 
 ---
@@ -322,6 +324,22 @@ Phase 7B implemented both mandatory deliverables: an isolated disposable test ru
 
 
 
+
+## Multi-Provider LLM Support (Completed)
+
+Added **OpenAI**, **Anthropic Claude**, and **Ollama (local)** alongside Google Gemini and Offline Demo (`fake`):
+
+| Component | Location | Details |
+|---|---|---|
+| Provider adapters | `src/factory/llm/openai_client.py`, `anthropic_client.py`, `ollama_client.py` | Async `httpx` clients implementing `LLMClient.generate(...)` with structured Pydantic JSON output (OpenAI `response_format` `json_schema`, Anthropic `tool_use` schema enforcement, Ollama `format` JSON schema) and token usage tracking. |
+| Config, factory & pricing | `src/factory/config.py`, `llm/__init__.py`, `llm/pricing.py`, `.env.example` | Added `OPENAI_API_KEY`/`OPENAI_MODEL`/`OPENAI_BASE_URL`, `ANTHROPIC_API_KEY`/`ANTHROPIC_MODEL`/`ANTHROPIC_BASE_URL`, `OLLAMA_BASE_URL`/`OLLAMA_MODEL`, and OpenAI/Anthropic cost estimates. |
+| API, CLI & Dashboard | `src/factory/api/deps.py`, `src/factory/cli.py`, `web/lib/api.ts`, `web/app/page.tsx` | Exposed `gemini`, `openai`, `anthropic`, `ollama`, and `fake` across `?provider=` query overrides, CLI `--provider`, and the dashboard's **LLM provider** dropdown. Added optional in-UI API key (`X-LLM-API-Key`), model (`X-LLM-Model`), and Ollama URL (`X-LLM-Base-URL`) overrides kept strictly in memory/session with `.env` as fallback. |
+
+## Pre-Flight Analysis Gate, Blueprints & Folder Pickers (Completed)
+
+- **Gated Prompt Analysis (`src/factory/agents/prompt_analyst.py`, `POST /runs/analyze`):** Evaluates requirement sufficiency (`0–100` rubric, `is_sufficient` requires `>= 85`) before any full pipeline run starts. For `ingest_existing`, runs `scan_repository` first at zero LLM cost. **2. Create & Start Run** stays locked until requirements are ready or clarified via interactive Q&A.
+- **Comprehensive Engineering Blueprints (`src/factory/agents/blueprint.py`):** Stack-specific modern blueprints for Static Sites, Interactive/Animated Sites, Next.js/React SPAs, Python/FastAPI, Node.js/TypeScript, PHP 8.3+/MySQL, Java 21+/Spring Boot, Databases, Local/Azure/AWS hosting, and Android Kotlin/Compose, dynamically selected via `select_blueprint(...)` and wired into `PromptAnalystAgent`, `ArchitectAgent`, `TechLeadAgent`, `BackendAgent`, and `FrontendAgent`.
+- **Folder Pickers & Export (`POST /runs/upload-source`, `GET /runs/browse-sources`, `GET /runs/{run_id}/files`):** **Choose Windows Folder...** (`webkitdirectory` upload) and **Browse Workspaces** for `ingest_existing`, plus **Workspace** path display and **Save to Folder...** (`showDirectoryPicker`) on completed runs.
 
 ## Later roadmap
 

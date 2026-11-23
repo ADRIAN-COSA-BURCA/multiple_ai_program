@@ -24,7 +24,11 @@ from factory.runner_service import create_runner_app, parse_pytest_counts
 from factory.schemas import GateDecisionType, RunMode, RunStatus
 from factory.tools import GitTool
 
-TODO_FIXTURE_DIR = Path("workspaces/cf9cad33-72ef-4f8f-8609-9ffacde89056")
+TODO_FIXTURE_DIR = (
+    Path(__file__).resolve().parent.parent
+    / "workspaces"
+    / "cf9cad33-72ef-4f8f-8609-9ffacde89056"
+)
 
 
 @pytest.fixture
@@ -33,24 +37,182 @@ def todo_validation_repo(tmp_path: Path) -> Path:
     if TODO_FIXTURE_DIR.is_dir() and (TODO_FIXTURE_DIR / "app" / "main.py").is_file():
         return TODO_FIXTURE_DIR.resolve()
 
-    # Fallback mirror if tests run in an environment without the workspace folder
+    # Self-contained fallback mirror matching the 14-test Todo API validation-error fixture
     repo = tmp_path / "todo_fixture"
     (repo / "app").mkdir(parents=True)
     (repo / "tests").mkdir(parents=True)
-    (repo / "requirements.txt").write_text("fastapi\nsqlalchemy\npydantic\npytest\nhttpx\n")
+    (repo / "README.md").write_text("# Todo API\n")
+    (repo / "requirements.txt").write_text(
+        "fastapi>=0.110.0\nuvicorn\nsqlalchemy>=2.0.0\npydantic>=2.0.0\npytest>=8.0.0\n"
+    )
     (repo / "app" / "__init__.py").write_text("")
+    (repo / "app" / "database.py").write_text(
+        "from sqlalchemy import create_engine\n"
+        "from sqlalchemy.orm import declarative_base, sessionmaker\n"
+        "engine = create_engine(\n"
+        "    'sqlite:///./todos.db', connect_args={'check_same_thread': False}\n"
+        ")\n"
+        "SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)\n"
+        "Base = declarative_base()\n"
+        "def get_db():\n"
+        "    db = SessionLocal()\n"
+        "    try:\n        yield db\n"
+        "    finally:\n        db.close()\n"
+    )
+    (repo / "app" / "models.py").write_text(
+        "from datetime import datetime, timezone\n"
+        "from sqlalchemy import Boolean, Column, DateTime, Integer, String\n"
+        "from app.database import Base\n"
+        "def _now(): return datetime.now(timezone.utc)\n"
+        "class Todo(Base):\n"
+        "    __tablename__ = 'todos'\n"
+        "    id = Column(Integer, primary_key=True, autoincrement=True)\n"
+        "    title = Column(String, nullable=False)\n"
+        "    description = Column(String, nullable=True)\n"
+        "    completed = Column(Boolean, default=False, nullable=False)\n"
+        "    created_at = Column(DateTime(timezone=True), default=_now)\n"
+        "    updated_at = Column(DateTime(timezone=True), default=_now)\n"
+    )
+    (repo / "app" / "schemas.py").write_text(
+        "from datetime import datetime\n"
+        "from typing import Optional\n"
+        "from pydantic import BaseModel, ConfigDict, field_validator\n"
+        "class TodoCreate(BaseModel):\n"
+        "    title: str\n"
+        "    description: Optional[str] = None\n"
+        "    @field_validator('title')\n"
+        "    @classmethod\n"
+        "    def validate_title(cls, value: str) -> str:\n"
+        "        if not isinstance(value, str) or not value.strip():\n"
+        "            raise ValueError('Title must be a non-empty string')\n"
+        "        return value.strip()\n"
+        "class TodoUpdate(BaseModel):\n"
+        "    title: Optional[str] = None\n"
+        "    description: Optional[str] = None\n"
+        "    completed: Optional[bool] = None\n"
+        "    @field_validator('title')\n"
+        "    @classmethod\n"
+        "    def validate_title_if_provided(cls, value: Optional[str]) -> Optional[str]:\n"
+        "        if value is not None and (not isinstance(value, str) or not value.strip()):\n"
+        "            raise ValueError('Title must be a non-empty string')\n"
+        "        return value.strip() if value is not None else value\n"
+        "class TodoResponse(BaseModel):\n"
+        "    id: int\n    title: str\n    description: Optional[str] = None\n    completed: bool\n"
+        "    created_at: datetime\n    updated_at: datetime\n"
+        "    model_config = ConfigDict(from_attributes=True)\n"
+    )
+    (repo / "app" / "crud.py").write_text(
+        "from sqlalchemy.orm import Session\n"
+        "from app.models import Todo\n"
+        "from app.schemas import TodoCreate, TodoUpdate\n"
+        "def get_todos(db: Session):\n"
+        "    return db.query(Todo).order_by(Todo.id.asc()).all()\n"
+        "def get_todo(db: Session, todo_id: int):\n"
+        "    return db.query(Todo).filter(Todo.id == todo_id).first()\n"
+        "def create_todo(db: Session, todo_in: TodoCreate):\n"
+        "    t = Todo(title=todo_in.title, description=todo_in.description)\n"
+        "    db.add(t); db.commit(); db.refresh(t); return t\n"
+        "def update_todo(db: Session, db_todo: Todo, todo_in: TodoUpdate):\n"
+        "    for k, v in todo_in.model_dump(exclude_unset=True).items():\n"
+        "        setattr(db_todo, k, v)\n"
+        "    db.commit(); db.refresh(db_todo); return db_todo\n"
+        "def delete_todo(db: Session, db_todo: Todo):\n"
+        "    db.delete(db_todo); db.commit()\n"
+    )
     (repo / "app" / "main.py").write_text(
-        "from fastapi import FastAPI, Request, status\n"
+        "from fastapi import Depends, FastAPI, HTTPException, Request, Response, status\n"
         "from fastapi.exceptions import RequestValidationError\n"
         "from fastapi.responses import JSONResponse\n"
-        "from pydantic import BaseModel, field_validator\n\n"
-        "app = FastAPI()\n\n"
+        "from sqlalchemy.orm import Session\n"
+        "from app import crud\n"
+        "from app.database import get_db\n"
+        "from app.schemas import TodoCreate, TodoResponse, TodoUpdate\n"
+        "app = FastAPI(title='Todo API')\n"
         "@app.exception_handler(RequestValidationError)\n"
         "async def validation_exception_handler(request: Request, exc: RequestValidationError):\n"
         "    return JSONResponse(\n"
         "        status_code=status.HTTP_400_BAD_REQUEST,\n"
-        "        content={'detail': exc.errors()},\n"
+        '        content={"detail": exc.errors()},\n'
         "    )\n"
+        "@app.post('/todos', response_model=TodoResponse, status_code=201)\n"
+        "def create_todo(todo_in: TodoCreate, db: Session = Depends(get_db)):\n"
+        "    return crud.create_todo(db, todo_in)\n"
+        "@app.get('/todos', response_model=list[TodoResponse])\n"
+        "def list_todos(db: Session = Depends(get_db)):\n"
+        "    return crud.get_todos(db)\n"
+        "@app.get('/todos/{id}', response_model=TodoResponse)\n"
+        "def get_todo(id: int, db: Session = Depends(get_db)):\n"
+        "    t = crud.get_todo(db, id)\n"
+        "    if not t: raise HTTPException(404, 'Todo not found')\n"
+        "    return t\n"
+        "@app.patch('/todos/{id}', response_model=TodoResponse)\n"
+        "def update_todo(id: int, todo_in: TodoUpdate, db: Session = Depends(get_db)):\n"
+        "    t = crud.get_todo(db, id)\n"
+        "    if not t: raise HTTPException(404, 'Todo not found')\n"
+        "    return crud.update_todo(db, t, todo_in)\n"
+        "@app.delete('/todos/{id}', status_code=204)\n"
+        "def delete_todo(id: int, db: Session = Depends(get_db)):\n"
+        "    t = crud.get_todo(db, id)\n"
+        "    if not t: raise HTTPException(404, 'Todo not found')\n"
+        "    crud.delete_todo(db, t); return Response(status_code=204)\n"
+    )
+    (repo / "tests" / "__init__.py").write_text("")
+    (repo / "tests" / "conftest.py").write_text(
+        "import pytest\nfrom fastapi.testclient import TestClient\n"
+        "from sqlalchemy import create_engine\nfrom sqlalchemy.orm import sessionmaker\n"
+        "from sqlalchemy.pool import StaticPool\n"
+        "from app.database import Base, get_db\nfrom app.main import app\n"
+        "eng = create_engine(\n"
+        "    'sqlite:///:memory:',\n"
+        "    connect_args={'check_same_thread': False},\n"
+        "    poolclass=StaticPool,\n"
+        ")\n"
+        "SL = sessionmaker(autocommit=False, autoflush=False, bind=eng)\n"
+        "@pytest.fixture\ndef client():\n"
+        "    Base.metadata.create_all(bind=eng)\n    db = SL()\n"
+        "    app.dependency_overrides[get_db] = lambda: db\n"
+        "    with TestClient(app) as c: yield c\n"
+        "    app.dependency_overrides.clear(); db.close(); Base.metadata.drop_all(bind=eng)\n"
+    )
+    (repo / "tests" / "test_todos.py").write_text(
+        "def test_1(c):\n    pass\n"
+        if False
+        else (
+            "def test_1(client):\n"
+            "    assert client.post('/todos', json={'title': 'A'}).status_code == 201\n"
+            "def test_2(client):\n"
+            "    r = client.post('/todos', json={'title': 'B', 'description': 'd'})\n"
+            "    assert r.status_code == 201\n"
+            "def test_3_empty(client):\n"
+            "    assert client.post('/todos', json={'title': ''}).status_code == 400\n"
+            "def test_4_ws(client):\n"
+            "    assert client.post('/todos', json={'title': '   '}).status_code == 400\n"
+            "def test_5_missing(client):\n"
+            "    assert client.post('/todos', json={}).status_code == 400\n"
+            "def test_6(client):\n"
+            "    assert client.get('/todos').status_code == 200\n"
+            "def test_7(client):\n"
+            "    client.post('/todos', json={'title': 'X'})\n"
+            "    assert len(client.get('/todos').json()) == 1\n"
+            "def test_8(client):\n"
+            "    i = client.post('/todos', json={'title': 'X'}).json()['id']\n"
+            "    assert client.get(f'/todos/{i}').status_code == 200\n"
+            "def test_9(client):\n"
+            "    assert client.get('/todos/999').status_code == 404\n"
+            "def test_10(client):\n"
+            "    i = client.post('/todos', json={'title': 'X'}).json()['id']\n"
+            "    assert client.patch(f'/todos/{i}', json={'title': 'Y'}).status_code == 200\n"
+            "def test_11_patch_ws(client):\n"
+            "    i = client.post('/todos', json={'title': 'X'}).json()['id']\n"
+            "    assert client.patch(f'/todos/{i}', json={'title': '   '}).status_code == 400\n"
+            "def test_12(client):\n"
+            "    assert client.patch('/todos/999', json={'title': 'Y'}).status_code == 404\n"
+            "def test_13(client):\n"
+            "    i = client.post('/todos', json={'title': 'X'}).json()['id']\n"
+            "    assert client.delete(f'/todos/{i}').status_code == 204\n"
+            "def test_14(client):\n"
+            "    assert client.delete('/todos/999').status_code == 404\n"
+        )
     )
     return repo
 

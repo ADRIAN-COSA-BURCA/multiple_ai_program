@@ -145,7 +145,7 @@ def main(argv: list[str] | None = None) -> int:
     run_cmd.add_argument("--prompt", required=True, help="What to build")
     run_cmd.add_argument(
         "--provider",
-        choices=["gemini", "fake"],
+        choices=["gemini", "openai", "anthropic", "ollama", "fake"],
         help="Override LLM_PROVIDER (fake = offline demo, no API key needed)",
     )
     run_cmd.add_argument("--yes", action="store_true", help="Auto-approve human gates")
@@ -156,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
     ingest_cmd.add_argument("--prompt", required=True, help="Improvement or refactoring goal")
     ingest_cmd.add_argument(
         "--provider",
-        choices=["gemini", "fake"],
+        choices=["gemini", "openai", "anthropic", "ollama", "fake"],
         help="Override LLM_PROVIDER (fake = offline demo, no API key needed)",
     )
     ingest_cmd.add_argument("--yes", action="store_true", help="Auto-approve human gates")

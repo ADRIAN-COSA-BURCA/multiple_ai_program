@@ -10,6 +10,13 @@ MODEL_PRICING_PER_MILLION: dict[str, tuple[Decimal, Decimal]] = {
     "gemini-3.8-flash": (Decimal("0.75"), Decimal("3.75")),
     "gemini-3.6-flash": (Decimal("0.75"), Decimal("3.75")),
     "gemini-3.5-flash-lite": (Decimal("0.30"), Decimal("2.50")),
+    "gpt-4o": (Decimal("2.50"), Decimal("10.00")),
+    "gpt-4o-mini": (Decimal("0.15"), Decimal("0.60")),
+    "gpt-4.1": (Decimal("2.00"), Decimal("8.00")),
+    "gpt-4.1-mini": (Decimal("0.40"), Decimal("1.60")),
+    "claude-sonnet-4-5": (Decimal("3.00"), Decimal("15.00")),
+    "claude-haiku-4-5": (Decimal("1.00"), Decimal("5.00")),
+    "claude-3-5-sonnet-latest": (Decimal("3.00"), Decimal("15.00")),
     "fake-model": (Decimal("0.00"), Decimal("0.00")),
 }
 

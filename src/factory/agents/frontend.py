@@ -1,12 +1,34 @@
-"""Frontend Engineer agent: writes the frontend UI files wired to the backend API."""
+"""Frontend Engineer agent: writes the presentation tier under ``frontend/``.
+
+Runs after ``BackendAgent``. Handles static and animated sites, SPA/SSR apps
+(Next.js / React / TypeScript), API-connected UIs, and Android projects (where the UI
+lives in the Compose module, so only a short note is produced).
+"""
+
+from __future__ import annotations
+
+import re
 
 from pydantic import BaseModel
 
-from factory.agents.backend import MAX_FILES, RESERVED_PREFIX, GeneratedFile, artifact_type_for
+from factory.agents.backend import (
+    MAX_FILES,
+    RESERVED_PREFIX,
+    GeneratedFile,
+    artifact_type_for,
+    normalize_output_path,
+)
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
+from factory.agents.blueprint import select_blueprint
 from factory.agents.prompts import bullets, prior, request_header
 from factory.llm.base import LLMUsage
 from factory.schemas.common import AgentRole, ArtifactType
+
+FRONTEND_PREFIX = "frontend/"
+
+_BLUEPRINT_MAX_CHARS = 6000
+_ANDROID_RE = re.compile(r"\b(android|jetpack compose)\b", re.IGNORECASE)
+_WEB_UI_RE = re.compile(r"\b(next\.?js|react|vite|vue|svelte|html)\b", re.IGNORECASE)
 
 
 class FrontendOutput(BaseModel):
@@ -15,26 +37,109 @@ class FrontendOutput(BaseModel):
     run_instructions: str
 
 
+_ROLE = (
+    "You are a Principal Frontend Engineer building the presentation tier of the project. "
+    "Implement a clean, responsive, accessible UI, wired exactly to the backend API when "
+    "one exists."
+)
+
+_FILE_RULES = (
+    "FILE RULES:\n"
+    "- Place EVERY file under 'frontend/' (e.g. frontend/index.html, frontend/styles.css, "
+    "frontend/app.js, or frontend/package.json plus Next.js/React files).\n"
+    "- Return every file in full: no placeholders, no 'TODO', no omitted sections.\n"
+    "- Paths use forward slashes; never absolute, never contain '..', never under 'docs/' "
+    "or '.git/'. Never output a real '.env'; use 'frontend/.env.example' if needed.\n"
+    f"- At most {MAX_FILES} files; keep each file clean and focused.\n"
+    "- 'summary' is one or two sentences describing the frontend implementation.\n"
+    "- run_instructions lists the exact commands to open, build and test the UI."
+)
+
+_STATIC_RULES = (
+    "STATIC / MARKETING / PORTFOLIO SITES:\n"
+    "- Files: frontend/index.html, frontend/assets/css/{tokens,base,layout,components}.css "
+    "(or frontend/styles.css for a tiny site), frontend/assets/js/ modules (or "
+    "frontend/app.js), frontend/robots.txt, frontend/sitemap.xml.\n"
+    "- Semantic HTML5, CSS Custom Properties as design tokens, mobile-first Grid/Flexbox, "
+    "WCAG AA contrast, keyboard navigation, alt text, and SEO/OpenGraph meta tags."
+)
+
+_INTERACTIVE_RULES = (
+    "INTERACTIVE / ANIMATED SITES:\n"
+    "- Animate only transform and opacity; use IntersectionObserver for scroll reveals.\n"
+    "- Include '@media (prefers-reduced-motion: reduce)' plus a matchMedia check in JS.\n"
+    "- Keep animation controller classes/modules separate from DOM state; debounce or "
+    "throttle scroll/resize handlers; clean up listeners and observers."
+)
+
+_SPA_RULES = (
+    "SPA / SSR APPS (Next.js App Router / React / TypeScript):\n"
+    "- Feature-based structure: frontend/src/features/<feature>/..., "
+    "frontend/src/components/ui/..., frontend/src/lib/api.ts.\n"
+    "- Strict TypeScript with no 'any'. Render explicit loading, error, empty and success "
+    "states. Forms have accessible labels and inline validation."
+)
+
+_API_RULES = (
+    "API-CONNECTED FRONTENDS:\n"
+    "- Match the exact HTTP methods, URL paths, status codes and JSON field names from the "
+    "architecture and backend notes.\n"
+    "- Centralize all fetch calls in one API client module with error normalization and a "
+    "configurable base URL (never hardcode secrets or absolute production URLs).\n"
+    "- Never inject untrusted data with innerHTML; use textContent or framework escaping."
+)
+
+_ANDROID_RULES = (
+    "ANDROID PROJECTS:\n"
+    "- If the architecture is an Android Kotlin/Compose app, do NOT invent a web UI. "
+    "Output only a short frontend/README.md stating that the UI lives in the Android "
+    "Jetpack Compose module."
+)
+
+_SYSTEM_PROMPT = "\n\n".join(
+    (_ROLE, _FILE_RULES, _STATIC_RULES, _INTERACTIVE_RULES, _SPA_RULES, _API_RULES, _ANDROID_RULES)
+)
+
+
+def _artifact_text(ctx: AgentContext, name: str) -> str:
+    return str(ctx.prior_artifacts.get(name) or "")
+
+
+def _capped_blueprint(text: str) -> str:
+    """Select the blueprint for ``text`` and cap it so prompts stay concise."""
+    blueprint = select_blueprint(stack=text, hosting=text)
+    if len(blueprint) <= _BLUEPRINT_MAX_CHARS:
+        return blueprint
+    cut = blueprint[:_BLUEPRINT_MAX_CHARS].rsplit("\n", 1)[0]
+    return cut + "\n[... blueprint truncated ...]"
+
+
+def _is_android_project(ctx: AgentContext) -> bool:
+    """Conservative hint: Android markers present and no web UI framework in the design."""
+    design = f"{_artifact_text(ctx, 'architecture')} {_artifact_text(ctx, 'tasks')}"
+    if _WEB_UI_RE.search(design):
+        return False
+    return bool(_ANDROID_RE.search(f"{ctx.prompt} {design}"))
+
+
 class FrontendAgent(BaseAgent[FrontendOutput]):
     role = AgentRole.FRONTEND
     output_schema = FrontendOutput
-    system_prompt = (
-        "You are a senior Frontend Engineer building the presentation tier of a three-tier web "
-        "application. Implement a clean, responsive UI wired directly to the backend API.\n"
-        "Rules:\n"
-        "- Place all frontend files under 'frontend/' (e.g. frontend/index.html, "
-        "frontend/styles.css, frontend/app.js, or frontend/package.json + Next.js/React files "
-        "when Next.js/React/TypeScript is requested).\n"
-        "- Return every file in full: no placeholders, no 'TODO', no omitted sections.\n"
-        "- Paths are relative to the project root, use forward slashes, and never start with "
-        "'docs/' or contain '..'.\n"
-        f"- At most {MAX_FILES} files; keep each file clean and focused.\n"
-        "- Match the exact HTTP methods, URL paths, and JSON field names from the architecture "
-        "and backend implementation.\n"
-        "- 'summary' is one or two sentences describing the frontend implementation."
-    )
+    system_prompt = _SYSTEM_PROMPT
 
     def build_user_prompt(self, ctx: AgentContext) -> str:
+        text = f"{ctx.prompt} {_artifact_text(ctx, 'architecture')}"
+        selected = _capped_blueprint(text)
+        if _is_android_project(ctx):
+            directive = (
+                "This is an ANDROID project. Output only a short frontend/README.md "
+                "explaining that the UI lives in the Jetpack Compose module."
+            )
+        else:
+            directive = (
+                "Build the web UI under frontend/ following the blueprint below and the "
+                "exact API contract from the architecture and backend notes."
+            )
         return (
             request_header(ctx)
             + "\n"
@@ -45,6 +150,8 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
             + prior(ctx, "tasks", "Engineering Task Plan")
             + "\n"
             + prior(ctx, "backend_notes", "Backend Implementation Notes")
+            + f"\n## Project Type Directive\n{directive}\n"
+            + f"\n## Frontend Blueprint\n{selected}\n"
             + "\nWrite the frontend UI files under frontend/."
         )
 
@@ -57,12 +164,14 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
         artifacts: list[ArtifactSpec] = []
         seen: set[str] = set()
         for file in parsed.files:
-            path = file.path.strip().replace("\\", "/").removeprefix("./")
+            path = normalize_output_path(file.path)
             key = path.lower()
+            if f"{key}/".startswith(RESERVED_PREFIX):
+                raise ValueError(f"Frontend agent may not write into {RESERVED_PREFIX}: {path}")
+            if not path.startswith(FRONTEND_PREFIX):
+                raise ValueError(f"Frontend agent must write under {FRONTEND_PREFIX}: {path}")
             if key in seen:
                 raise ValueError(f"Frontend agent returned the same path twice: {path}")
-            if key.startswith(RESERVED_PREFIX):
-                raise ValueError(f"Frontend agent may not write into {RESERVED_PREFIX}: {path}")
             seen.add(key)
             artifacts.append(
                 ArtifactSpec(
