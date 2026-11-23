@@ -221,3 +221,22 @@ class RunFilesResponse(FactoryModel):
     workspace_path: str
     files: list[WorkspaceFileEntry] = Field(default_factory=list)
     truncated: bool = False
+
+
+class GitHubPushRequest(FactoryModel):
+    repo_url: str = Field(
+        min_length=1, max_length=500, description="Remote Git/GitHub repository URL"
+    )
+    branch: str = Field(default="main", min_length=1, max_length=100)
+    token: str | None = Field(default=None, max_length=300, description="Personal Access Token")
+    force: bool = Field(default=False, description="Whether to force push")
+
+
+
+class GitHubPushResponse(FactoryModel):
+    success: bool
+    repo_url: str
+    branch: str
+    commit_hash: str
+    message: str
+

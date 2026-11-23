@@ -362,3 +362,29 @@ export function browseSources(): Promise<BrowseSourceEntry[]> {
 export function getRunFiles(runId: string): Promise<RunFilesResponse> {
   return request<RunFilesResponse>(`/runs/${runId}/files`);
 }
+
+export interface GitHubPushPayload {
+  repo_url: string;
+  branch?: string;
+  token?: string;
+  force?: boolean;
+}
+
+export interface GitHubPushResult {
+  success: boolean;
+  repo_url: string;
+  branch: string;
+  commit_hash: string;
+  message: string;
+}
+
+export function pushToGitHub(
+  runId: string,
+  payload: GitHubPushPayload
+): Promise<GitHubPushResult> {
+  return request<GitHubPushResult>(`/runs/${runId}/push-github`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+

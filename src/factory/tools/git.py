@@ -45,6 +45,20 @@ class DiffFileEntry:
     hunks: list[DiffHunk] = field(default_factory=list)
 
 
+@dataclass(frozen=True, slots=True)
+class GitPushResult:
+    success: bool
+    repo_url: str
+    branch: str
+    commit_hash: str
+    message: str
+
+
+def sanitize_git_output(text: str) -> str:
+    """Scrub embedded passwords or access tokens from git output/error strings."""
+    return re.sub(r"(https?://)[^@/]+@", r"\1***@", text)
+
+
 def is_test_file_path(path: str) -> bool:
     normalised = path.replace("\\", "/").lower()
     parts = normalised.split("/")
@@ -306,3 +320,64 @@ class GitTool:
             return []
         out = self._run("log", "--reverse", "--format=%s")
         return out.splitlines() if out else []
+
+    def push_to_remote(
+        self,
+        repo_url: str,
+        *,
+        branch: str = "main",
+        token: str | None = None,
+        force: bool = False,
+        remote_name: str = "origin",
+    ) -> GitPushResult:
+        """Push workspace commits to a remote Git repository (e.g. GitHub).
+
+        Uses an ephemeral in-memory authenticated URL if `token` is given, and
+        ensures tokens are never written into `.git/config` or leaked in error strings.
+        """
+        clean_url = repo_url.strip()
+        if not clean_url:
+            raise GitError("Remote repository URL is required.")
+        clean_url = sanitize_git_output(clean_url).replace("***@", "")
+
+        if not (self._root / ".git").exists():
+            raise GitError("Workspace has no git repository.")
+        head = self.head_sha(short=True)
+        if not head:
+            raise GitError("Workspace has no git commits to push.")
+
+        target_push_url = clean_url
+        if token and token.strip():
+            tok = token.strip()
+            if clean_url.startswith("https://"):
+                target_push_url = f"https://x-access-token:{tok}@{clean_url[8:]}"
+            elif clean_url.startswith("http://"):
+                target_push_url = f"http://x-access-token:{tok}@{clean_url[7:]}"
+
+        cmd = ["push", target_push_url, f"HEAD:{branch}"]
+        if force:
+            cmd.insert(1, "--force")
+
+        try:
+            self._run(*cmd, strip=True)
+        except GitError as exc:
+            sanitized = sanitize_git_output(str(exc))
+            raise GitError(sanitized) from None
+
+        try:
+            remotes = self._run("remote").splitlines()
+            if remote_name in remotes:
+                self._run("remote", "set-url", remote_name, clean_url)
+            else:
+                self._run("remote", "add", remote_name, clean_url)
+        except GitError:
+            pass
+
+        return GitPushResult(
+            success=True,
+            repo_url=clean_url,
+            branch=branch,
+            commit_hash=head,
+            message=f"Pushed HEAD ({head}) to {clean_url} on branch {branch} successfully.",
+        )
+

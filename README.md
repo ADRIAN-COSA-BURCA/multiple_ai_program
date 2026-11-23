@@ -349,9 +349,21 @@ The isolated disposable test runner (`src/factory/runner_service.py`) executes s
 - **PHP:** Runs `php -l` syntax validation across all `.php` files.
 - **Java:** Pre-warmed offline Maven cache (`/opt/m2-cache`) with JUnit 5 and `maven-surefire-plugin:3.2.5`. Executes `mvn -o -B -q -Dmaven.repo.local=/opt/m2-cache test` for JUnit 5 projects. Reports `not_run` cleanly when dependencies fall outside the offline cache or when Gradle is used; falls back to `javac` compilation check for plain Java files.
 
+## Upgrade 1: GitHub Remote Push & Sync (Completed)
+
+Allows one-click linking and pushing of generated or refactored workspace commits directly to GitHub:
+- **Git Engine (`src/factory/tools/git.py`):** `push_to_remote(...)` pushes HEAD to any remote Git repository. Uses ephemeral in-memory authenticated URLs (`https://x-access-token:<pat>@...`) that are never written to disk or `.git/config`. Error messages automatically scrub personal access tokens via `sanitize_git_output(...)`.
+- **API (`POST /runs/{run_id}/push-github`):** Accepts `repo_url`, `branch` (default `main`), optional `token` (falls back to `GITHUB_TOKEN` from `.env`), and `force` flag.
+- **Web UI (`web/app/page.tsx`, `web/lib/api.ts`):** Added a **"Push to GitHub..."** action button in the run viewer. Opens a clean modal dialog with repository URL, branch, optional PAT, and force push toggle, with live status and error alerts.
+
 ## Later roadmap
 
+- **Upgrade 2:** Dedicated Auth & Identity Agent (OWASP-compliant AuthN/AuthZ).
+- **Upgrade 3:** Universal Code & Asset Vault (0-token CSS/JS/Python snippet injection).
+- **Upgrade 4:** In-Dashboard Live Web Preview (interactive iframe preview).
+- **Upgrade 5:** One-Click Step Rollback / Undo.
 - **Optional scale-up:** Revisit Redis and Qdrant when workload or repository size warrants them.
+
 
 
 ---

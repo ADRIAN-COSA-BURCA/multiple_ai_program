@@ -37,6 +37,8 @@ from factory.schemas import (
     BrowseSourceEntry,
     GateDecisionRead,
     GateDecisionSubmit,
+    GitHubPushRequest,
+    GitHubPushResponse,
     PromptAnalyzeRequest,
     PromptAnalyzeResponse,
     RunCreate,
@@ -50,7 +52,7 @@ from factory.schemas import (
     UploadSourceResponse,
     WorkspaceFileEntry,
 )
-from factory.tools import WorkspaceBoundaryError, WorkspaceTool
+from factory.tools import GitError, GitTool, WorkspaceBoundaryError, WorkspaceTool
 
 router = APIRouter(prefix="/runs", tags=["runs"])
 
@@ -550,3 +552,55 @@ async def get_run_diff(
 
     diff_data = build_run_diff_payload(run, workspace_root, list(run.artifacts))
     return RunDiffRead.model_validate(diff_data)
+
+
+@router.post("/{run_id}/push-github", response_model=GitHubPushResponse)
+async def push_run_to_github(
+    run_id: UUID,
+    payload: GitHubPushRequest,
+    session: SessionDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> GitHubPushResponse:
+    """Push the generated or refactored workspace commits to a remote GitHub repository."""
+    run = await session.get(Run, str(run_id))
+    if run is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+
+    workspace_root = (settings.workspaces_dir / run.id).resolve()
+    try:
+        workspace_root.relative_to(settings.workspaces_dir.resolve())
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid run workspace path",
+        ) from exc
+
+    if not workspace_root.exists() or not (workspace_root / ".git").exists():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Workspace git repository does not exist or has no commits yet.",
+        )
+
+    token = payload.token or settings.github_token
+    git_tool = GitTool(workspace_root)
+    try:
+        result = git_tool.push_to_remote(
+            payload.repo_url,
+            branch=payload.branch,
+            token=token,
+            force=payload.force,
+        )
+    except GitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"GitHub push failed: {exc}",
+        ) from exc
+
+    return GitHubPushResponse(
+        success=result.success,
+        repo_url=result.repo_url,
+        branch=result.branch,
+        commit_hash=result.commit_hash,
+        message=result.message,
+    )
+

@@ -27,6 +27,7 @@ import {
   getRunDiff,
   getRunFiles,
   listRuns,
+  pushToGitHub,
   resumeRun,
   startRun,
   submitGateDecision,
@@ -79,6 +80,17 @@ export default function DashboardPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+
+  // GitHub Push modal state (Upgrade 1)
+  const [showGitHubModal, setShowGitHubModal] = useState(false);
+  const [gitHubRepoUrl, setGitHubRepoUrl] = useState("");
+  const [gitHubBranch, setGitHubBranch] = useState("main");
+  const [gitHubToken, setGitHubToken] = useState("");
+  const [gitHubForce, setGitHubForce] = useState(false);
+  const [gitHubBusy, setGitHubBusy] = useState(false);
+  const [gitHubSuccess, setGitHubSuccess] = useState<string | null>(null);
+  const [gitHubError, setGitHubError] = useState<string | null>(null);
+
 
   const refreshHealth = useCallback(async () => {
     try {
@@ -385,6 +397,28 @@ export default function DashboardPage() {
       setError(err instanceof Error ? err.message : "Failed to save files to folder");
     }
   }
+
+  async function handlePushToGitHub(e: React.FormEvent) {
+    e.preventDefault();
+    if (!detail) return;
+    setGitHubError(null);
+    setGitHubSuccess(null);
+    setGitHubBusy(true);
+    try {
+      const res = await pushToGitHub(detail.id, {
+        repo_url: gitHubRepoUrl.trim(),
+        branch: gitHubBranch.trim() || "main",
+        token: gitHubToken.trim() || undefined,
+        force: gitHubForce,
+      });
+      setGitHubSuccess(res.message);
+    } catch (err) {
+      setGitHubError(err instanceof Error ? err.message : "GitHub push failed");
+    } finally {
+      setGitHubBusy(false);
+    }
+  }
+
 
   async function handleCreateAndStart(e: React.FormEvent) {
     e.preventDefault();
@@ -984,6 +1018,19 @@ export default function DashboardPage() {
                         >
                           Save to Folder...
                         </button>
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => {
+                            setShowGitHubModal(true);
+                            setGitHubSuccess(null);
+                            setGitHubError(null);
+                          }}
+                          disabled={busy}
+                          title="Link and push workspace commits directly to a remote GitHub repository"
+                        >
+                          Push to GitHub...
+                        </button>
                         <a
                           className="btn-link secondary"
                           href={downloadWorkspaceUrl(detail.id)}
@@ -1423,6 +1470,114 @@ export default function DashboardPage() {
           )}
         </section>
       </main>
+
+      {showGitHubModal && (
+        <div className="modal-backdrop" onClick={() => !gitHubBusy && setShowGitHubModal(false)}>
+          <div className="modal-card stack" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h2 style={{ margin: 0, fontSize: "18px" }}>Push Project to GitHub</h2>
+              <button
+                type="button"
+                className="secondary"
+                style={{ padding: "2px 8px", fontSize: "14px" }}
+                onClick={() => !gitHubBusy && setShowGitHubModal(false)}
+                disabled={gitHubBusy}
+              >
+                ✕
+              </button>
+            </div>
+            <p className="muted" style={{ margin: "4px 0 12px", fontSize: "13px" }}>
+              Push all commits and generated files from workspace{" "}
+              <code>{detail?.id.slice(0, 8)}</code> to your remote GitHub repository.
+            </p>
+
+            <form onSubmit={handlePushToGitHub} className="stack">
+              <div>
+                <label style={{ display: "block", fontSize: "12px", marginBottom: "4px" }}>
+                  <strong>GitHub Repository URL *</strong>
+                </label>
+                <input
+                  type="text"
+                  placeholder="https://github.com/username/repository.git"
+                  value={gitHubRepoUrl}
+                  onChange={(e) => setGitHubRepoUrl(e.target.value)}
+                  required
+                  disabled={gitHubBusy}
+                  style={{ width: "100%" }}
+                />
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: "12px" }}>
+                <div>
+                  <label style={{ display: "block", fontSize: "12px", marginBottom: "4px" }}>
+                    <strong>Branch</strong>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="main"
+                    value={gitHubBranch}
+                    onChange={(e) => setGitHubBranch(e.target.value)}
+                    disabled={gitHubBusy}
+                    style={{ width: "100%" }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: "block", fontSize: "12px", marginBottom: "4px" }}>
+                    <strong>Personal Access Token (PAT)</strong>
+                  </label>
+                  <input
+                    type="password"
+                    placeholder="ghp_... (or leave blank if set in .env)"
+                    value={gitHubToken}
+                    onChange={(e) => setGitHubToken(e.target.value)}
+                    disabled={gitHubBusy}
+                    style={{ width: "100%" }}
+                  />
+                </div>
+              </div>
+
+              <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={gitHubForce}
+                  onChange={(e) => setGitHubForce(e.target.checked)}
+                  disabled={gitHubBusy}
+                />
+                <span>Force push (<code>--force</code>, overwrite remote branch history)</span>
+              </label>
+
+              {gitHubError && (
+                <div className="alert danger" style={{ fontSize: "13px" }}>
+                  {gitHubError}
+                </div>
+              )}
+              {gitHubSuccess && (
+                <div className="alert ok" style={{ fontSize: "13px" }}>
+                  {gitHubSuccess}
+                </div>
+              )}
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setShowGitHubModal(false)}
+                  disabled={gitHubBusy}
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  className="approve"
+                  disabled={gitHubBusy || !gitHubRepoUrl.trim()}
+                >
+                  {gitHubBusy ? "Pushing..." : "Push to GitHub"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </>
   );
 }

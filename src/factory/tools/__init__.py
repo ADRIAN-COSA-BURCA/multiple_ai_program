@@ -6,9 +6,11 @@ from factory.tools.git import (
     DiffHunk,
     DiffLine,
     GitError,
+    GitPushResult,
     GitTool,
     is_test_file_path,
     parse_unified_diff,
+    sanitize_git_output,
 )
 from factory.tools.test_runner import TestRunResult, render_test_report, run_workspace_tests
 from factory.tools.workspace import WorkspaceBoundaryError, WorkspaceTool, WrittenFile
@@ -19,6 +21,7 @@ __all__ = [
     "DiffHunk",
     "DiffLine",
     "GitError",
+    "GitPushResult",
     "GitTool",
     "TestRunResult",
     "WorkspaceBoundaryError",
@@ -28,4 +31,5 @@ __all__ = [
     "parse_unified_diff",
     "render_test_report",
     "run_workspace_tests",
+    "sanitize_git_output",
 ]

@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://host.docker.internal:11434"
     ollama_model: str = "qwen2.5-coder:7b"
 
+    # GitHub integration (Upgrade 1)
+    github_token: str | None = None
+
     # Isolated disposable test runner (Phase 7B)
     runner_url: str = "http://runner:8090"
     runner_mode: Literal["remote", "local_disposable"] = "remote"
