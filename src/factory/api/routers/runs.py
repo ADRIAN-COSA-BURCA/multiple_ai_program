@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+import mimetypes
 import shutil
 import uuid
 import zipfile
@@ -10,6 +11,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
+from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
@@ -39,6 +41,7 @@ from factory.schemas import (
     GateDecisionSubmit,
     GitHubPushRequest,
     GitHubPushResponse,
+    PreviewStatusResponse,
     PromptAnalyzeRequest,
     PromptAnalyzeResponse,
     RunCreate,
@@ -603,4 +606,160 @@ async def push_run_to_github(
         commit_hash=result.commit_hash,
         message=result.message,
     )
+
+
+_PREVIEW_HEADERS = {
+    "Cache-Control": "no-cache, no-store, must-revalidate",
+    "Pragma": "no-cache",
+    "Expires": "0",
+    "Content-Security-Policy": (
+        "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:; "
+        "frame-ancestors 'self' http://localhost:3000 http://127.0.0.1:3000;"
+    ),
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+def _find_preview_entry(workspace_root: Path) -> Path | None:
+    """Find the primary HTML entry point in a workspace."""
+    candidates = (
+        workspace_root / "frontend" / "index.html",
+        workspace_root / "index.html",
+        workspace_root / "frontend" / "public" / "index.html",
+        workspace_root / "public" / "index.html",
+    )
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    for html_file in sorted(workspace_root.rglob("*.html")):
+        rel = html_file.relative_to(workspace_root)
+        if not any(part.startswith(".") for part in rel.parts):
+            return html_file
+    return None
+
+
+def _resolve_preview_file(workspace_root: Path, subpath: str) -> Path | None:
+    """Resolve subpath safely within workspace root (or frontend subfolder)."""
+    subpath_clean = subpath.strip().lstrip("/")
+    if not subpath_clean:
+        return _find_preview_entry(workspace_root)
+
+    # 1. Direct path check
+    direct = (workspace_root / subpath_clean).resolve()
+    try:
+        direct.relative_to(workspace_root)
+    except ValueError:
+        return None
+    rel_direct = direct.relative_to(workspace_root)
+    if direct.is_file() and not any(p.startswith(".") for p in rel_direct.parts):
+        return direct
+    if direct.is_dir() and (direct / "index.html").is_file():
+        return direct / "index.html"
+
+    # 2. Check under frontend/
+    fe_target = (workspace_root / "frontend" / subpath_clean).resolve()
+    try:
+        fe_target.relative_to(workspace_root)
+    except ValueError:
+        return None
+    rel_fe = fe_target.relative_to(workspace_root)
+    if fe_target.is_file() and not any(p.startswith(".") for p in rel_fe.parts):
+        return fe_target
+
+    return None
+
+
+def _get_preview_media_type(file_path: Path) -> str:
+    suffix = file_path.suffix.lower()
+    if suffix == ".html":
+        return "text/html; charset=utf-8"
+    if suffix == ".css":
+        return "text/css; charset=utf-8"
+    if suffix in (".js", ".mjs"):
+        return "application/javascript; charset=utf-8"
+    if suffix == ".json":
+        return "application/json; charset=utf-8"
+    if suffix == ".svg":
+        return "image/svg+xml"
+    guessed, _ = mimetypes.guess_type(str(file_path))
+    return guessed or "application/octet-stream"
+
+
+@router.get("/{run_id}/preview-status", response_model=PreviewStatusResponse)
+async def get_preview_status(
+    run_id: UUID,
+    session: SessionDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> PreviewStatusResponse:
+    """Check if this run has an HTML entry point available for live preview."""
+    run = await session.get(Run, str(run_id))
+    if run is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+
+    workspace_root = (settings.workspaces_dir / run.id).resolve()
+    if not workspace_root.is_dir():
+        return PreviewStatusResponse(available=False, entry_path=None)
+
+    entry = _find_preview_entry(workspace_root)
+    if entry is None:
+        return PreviewStatusResponse(available=False, entry_path=None)
+
+    rel_path = entry.relative_to(workspace_root).as_posix()
+    return PreviewStatusResponse(available=True, entry_path=rel_path)
+
+
+@router.get("/{run_id}/preview")
+async def get_preview_entry(
+    run_id: UUID,
+    session: SessionDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Response:
+    """Serve the primary HTML entry point for iframe preview."""
+    run = await session.get(Run, str(run_id))
+    if run is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+
+    workspace_root = (settings.workspaces_dir / run.id).resolve()
+    if not workspace_root.is_dir():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    entry = _find_preview_entry(workspace_root)
+    if entry is None:
+        fallback_html = (
+            "<!DOCTYPE html><html><head><title>Preview Unavailable</title>"
+            "<style>body{background:#0b1120;color:#94a3b8;font-family:sans-serif;"
+            "padding:48px;text-align:center;}h2{color:#e5e7eb;}code{color:#38bdf8;}</style></head>"
+            "<body><h2>No HTML Entry Point Found</h2>"
+            "<p>This workspace does not contain a static <code>index.html</code> entry point.</p>"
+            "</body></html>"
+        )
+        return HTMLResponse(content=fallback_html, status_code=200, headers=_PREVIEW_HEADERS)
+
+    media_type = _get_preview_media_type(entry)
+    return FileResponse(entry, media_type=media_type, headers=_PREVIEW_HEADERS)
+
+
+@router.get("/{run_id}/preview/{subpath:path}")
+async def get_preview_asset(
+    run_id: UUID,
+    subpath: str,
+    session: SessionDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Response:
+    """Serve static assets (CSS, JS, images, fonts) linked by preview HTML."""
+    run = await session.get(Run, str(run_id))
+    if run is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+
+    workspace_root = (settings.workspaces_dir / run.id).resolve()
+    if not workspace_root.is_dir():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    target = _resolve_preview_file(workspace_root, subpath)
+    if target is None or not target.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+
+    media_type = _get_preview_media_type(target)
+    return FileResponse(target, media_type=media_type, headers=_PREVIEW_HEADERS)
+
 

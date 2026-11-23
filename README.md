@@ -356,13 +356,24 @@ Allows one-click linking and pushing of generated or refactored workspace commit
 - **API (`POST /runs/{run_id}/push-github`):** Accepts `repo_url`, `branch` (default `main`), optional `token` (falls back to `GITHUB_TOKEN` from `.env`), and `force` flag.
 - **Web UI (`web/app/page.tsx`, `web/lib/api.ts`):** Added a **"Push to GitHub..."** action button in the run viewer. Opens a clean modal dialog with repository URL, branch, optional PAT, and force push toggle, with live status and error alerts.
 
+## Upgrade 4: In-Dashboard Live Web Preview (Completed)
+
+Interactive live rendering of generated web applications directly in the dashboard:
+- **API Endpoints (`src/factory/api/routers/runs.py`):** 
+  - `GET /runs/{run_id}/preview-status`: Probes for entry points (`frontend/index.html`, `index.html`, or any generated HTML file).
+  - `GET /runs/{run_id}/preview` & `GET /runs/{run_id}/preview/{subpath:path}`: Serves entry HTML and linked static assets (CSS, JS, images, fonts) with appropriate MIME types, `Content-Security-Policy` sandbox framing permissions, and path traversal guards.
+- **Interactive UI (`web/components/LivePreview.tsx`, `web/app/page.tsx`):**
+  - Added a dedicated **"Live Preview 👁️"** tab in the project inspector whenever HTML files exist.
+  - Multi-viewport switcher: **Desktop (100%)**, **Tablet (768px)**, and **Mobile (375px)** device preview frames.
+  - Quick actions: **Reload Live Preview**, **Open in Standalone Tab**, and entry point indicator.
+
 ## Later roadmap
 
 - **Upgrade 2:** Dedicated Auth & Identity Agent (OWASP-compliant AuthN/AuthZ).
 - **Upgrade 3:** Universal Code & Asset Vault (0-token CSS/JS/Python snippet injection).
-- **Upgrade 4:** In-Dashboard Live Web Preview (interactive iframe preview).
 - **Upgrade 5:** One-Click Step Rollback / Undo.
 - **Optional scale-up:** Revisit Redis and Qdrant when workload or repository size warrants them.
+
 
 
 

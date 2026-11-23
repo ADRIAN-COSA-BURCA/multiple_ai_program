@@ -388,3 +388,17 @@ export function pushToGitHub(
   });
 }
 
+export interface PreviewStatus {
+  available: boolean;
+  entry_path: string | null;
+}
+
+export function getPreviewStatus(runId: string): Promise<PreviewStatus> {
+  return request<PreviewStatus>(`/runs/${runId}/preview-status`);
+}
+
+export function getPreviewUrl(runId: string): string {
+  return `${API_BASE}/runs/${runId}/preview`;
+}
+
+

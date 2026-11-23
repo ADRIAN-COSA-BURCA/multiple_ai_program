@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MarkdownView } from "@/components/MarkdownView";
+import { LivePreview } from "@/components/LivePreview";
 import {
   API_BASE,
   ArtifactContent,
@@ -9,6 +10,7 @@ import {
   DiffFileItem,
   HealthStatus,
   LlmProviderOption,
+  PreviewStatus,
   PromptAnalysis,
   RunDetail,
   RunDiff,
@@ -23,6 +25,7 @@ import {
   gateNameForMode,
   getArtifactContent,
   getHealth,
+  getPreviewStatus,
   getRun,
   getRunDiff,
   getRunFiles,
@@ -35,7 +38,7 @@ import {
 } from "@/lib/api";
 
 type RunFilter = "all" | "build_new" | "ingest_existing" | "awaiting_approval" | "failed";
-type DetailTab = "artifacts" | "git_diff";
+type DetailTab = "artifacts" | "preview" | "git_diff";
 
 export default function DashboardPage() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
@@ -44,6 +47,7 @@ export default function DashboardPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<RunDetail | null>(null);
   const [activeTab, setActiveTab] = useState<DetailTab>("artifacts");
+  const [previewStatus, setPreviewStatus] = useState<PreviewStatus | null>(null);
   const [selectedArtifact, setSelectedArtifact] = useState<ArtifactContent | null>(null);
   const [mdViewMode, setMdViewMode] = useState<"preview" | "raw">("preview");
 
@@ -133,6 +137,12 @@ export default function DashboardPage() {
         setDetail(data);
         if (data.mode === "ingest_existing") {
           void refreshDiff(runId);
+        }
+        try {
+          const pStatus = await getPreviewStatus(runId);
+          setPreviewStatus(pStatus);
+        } catch {
+          setPreviewStatus(null);
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load run details");
@@ -1163,6 +1173,15 @@ export default function DashboardPage() {
                   >
                     Artifacts ({detail.artifacts.length})
                   </button>
+                  {previewStatus?.available && (
+                    <button
+                      type="button"
+                      className={`tab-btn ${activeTab === "preview" ? "active" : ""}`}
+                      onClick={() => setActiveTab("preview")}
+                    >
+                      Live Preview 👁️
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={`tab-btn ${activeTab === "git_diff" ? "active" : ""}`}
@@ -1173,7 +1192,9 @@ export default function DashboardPage() {
                   </button>
                 </div>
 
-                {activeTab === "artifacts" ? (
+                {activeTab === "preview" && previewStatus?.available ? (
+                  <LivePreview runId={detail.id} entryPath={previewStatus.entry_path} />
+                ) : activeTab === "artifacts" ? (
                   detail.artifacts.length === 0 ? (
                     <div className="muted">No artifacts generated yet.</div>
                   ) : (

@@ -240,3 +240,9 @@ class GitHubPushResponse(FactoryModel):
     commit_hash: str
     message: str
 
+
+class PreviewStatusResponse(FactoryModel):
+    available: bool
+    entry_path: str | None = None
+
+
