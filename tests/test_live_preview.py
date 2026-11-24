@@ -83,3 +83,32 @@ async def test_preview_security_and_missing_assets(client, workspaces_dir: Path)
 
     missing_resp = await client.get(f"/runs/{run_id}/preview/non_existent.css")
     assert missing_resp.status_code == 404
+
+
+async def test_preview_prioritizes_work_over_source_for_refactored_sites(
+    client, workspaces_dir: Path
+):
+    resp = await client.post(
+        "/runs", json={"project_name": "refactored-site", "prompt": "Upgrade site"}
+    )
+    run_id = resp.json()["id"]
+
+    ws_dir = workspaces_dir / run_id
+    (ws_dir / "source").mkdir(parents=True, exist_ok=True)
+    (ws_dir / "work").mkdir(parents=True, exist_ok=True)
+    (ws_dir / "source" / "index.html").write_text("<h1>Old Source</h1>")
+    (ws_dir / "work" / "index.html").write_text("<h1>New Refactored Work</h1>")
+    (ws_dir / "source" / "app.js").write_text("console.log('old');")
+    (ws_dir / "work" / "app.js").write_text("console.log('new');")
+
+    status_resp = await client.get(f"/runs/{run_id}/preview-status")
+    assert status_resp.status_code == 200
+    assert status_resp.json()["entry_path"] == "work/index.html"
+
+    html_resp = await client.get(f"/runs/{run_id}/preview")
+    assert html_resp.status_code == 200
+    assert "New Refactored Work" in html_resp.text
+
+    js_resp = await client.get(f"/runs/{run_id}/preview/app.js")
+    assert js_resp.status_code == 200
+    assert "console.log('new');" in js_resp.text

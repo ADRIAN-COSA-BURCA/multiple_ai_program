@@ -151,6 +151,8 @@ class TechLeadAgent(BaseAgent[TaskPlanOutput]):
             + "\n"
             + prior(ctx, "architecture", "Architecture")
             + "\n"
+            + prior(ctx, "auth_spec", "Authentication Specification")
+            + "\n"
             + prior(ctx, "repo_map", "Scanned Repository Map")
             + "\n"
             + prior(ctx, "gap_analysis", "Gap Analysis")

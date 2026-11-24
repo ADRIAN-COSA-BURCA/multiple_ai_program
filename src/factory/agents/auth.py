@@ -2,6 +2,7 @@
 
 import re
 from pathlib import Path
+from string import Template
 from typing import Annotated
 
 from pydantic import BaseModel, Field, field_validator
@@ -81,9 +82,12 @@ def _is_fastapi_backend(text: str) -> bool:
     return any(re.search(h, low) for h in _FASTAPI_HINTS) or "python" in low
 
 
-def _load_template(name: str) -> str:
+def _load_template(name: str, substitutions: dict[str, str] | None = None) -> str:
     tmpl_path = Path(__file__).resolve().parent.parent / "vault" / "auth_fastapi" / f"{name}.tmpl"
-    return tmpl_path.read_text(encoding="utf-8")
+    raw = tmpl_path.read_text(encoding="utf-8")
+    if substitutions:
+        return Template(raw).safe_substitute(substitutions)
+    return raw
 
 
 class AuthAgent(BaseAgent[AuthOutput]):
@@ -269,14 +273,20 @@ class AuthAgent(BaseAgent[AuthOutput]):
                 "tests/test_auth_flow.py": "builtin_test_flow.py",
                 "tests/test_auth_security.py": "builtin_test_security.py",
             }
+            builtin_subs = {
+                "ROLES": '("user", "admin")',
+                "REGISTRATION": "open",
+                "PASSWORD_RESET": "True",
+            }
             for path, tmpl in template_map.items():
                 art_type = ArtifactType.CODE if path.endswith(".py") else ArtifactType.MARKDOWN
+                subs = builtin_subs if tmpl == "builtin_config.py" else None
                 artifacts.append(
                     ArtifactSpec(
-                        name=Path(path).stem,
+                        name=path[:200],
                         path=path,
                         artifact_type=art_type,
-                        content=_load_template(tmpl),
+                        content=_load_template(tmpl, subs),
                     )
                 )
 
@@ -289,8 +299,9 @@ class AuthAgent(BaseAgent[AuthOutput]):
                 "## Integration Contract for Backend:\n"
                 "1. In `app/main.py`: `from app.auth import router as auth_router` and "
                 "`app.include_router(auth_router)`.\n"
-                "2. Add to `.env.example`: `ADMIN_PASSWORD=...`, `SESSION_SECRET_KEY=...`.\n"
-                "3. Protect admin routes with `Depends(require_admin)`.\n"
+                "2. Add to `.env.example`: `ADMIN_PASSWORD_HASH=...`, `COOKIE_SECURE=false`.\n"
+                "3. Add to `requirements.txt`: `argon2-cffi>=23.1.0`.\n"
+                "4. Protect admin routes with `Depends(get_current_admin)`.\n"
             )
             artifacts.append(
                 ArtifactSpec(
@@ -304,6 +315,7 @@ class AuthAgent(BaseAgent[AuthOutput]):
             template_map = {
                 "app/auth/__init__.py": "admin_init.py",
                 "app/auth/config.py": "admin_config.py",
+                "app/auth/passwords.py": "builtin_passwords.py",
                 "app/auth/dependencies.py": "admin_dependencies.py",
                 "app/auth/router.py": "admin_router.py",
                 "app/auth/cli.py": "admin_cli.py",
@@ -313,7 +325,7 @@ class AuthAgent(BaseAgent[AuthOutput]):
                 art_type = ArtifactType.CODE if path.endswith(".py") else ArtifactType.MARKDOWN
                 artifacts.append(
                     ArtifactSpec(
-                        name=Path(path).stem,
+                        name=path[:200],
                         path=path,
                         artifact_type=art_type,
                         content=_load_template(tmpl),
@@ -351,7 +363,7 @@ class AuthAgent(BaseAgent[AuthOutput]):
                 art_type = ArtifactType.CODE if path.endswith(".py") else ArtifactType.MARKDOWN
                 artifacts.append(
                     ArtifactSpec(
-                        name=Path(path).stem,
+                        name=path[:200],
                         path=path,
                         artifact_type=art_type,
                         content=_load_template(tmpl),

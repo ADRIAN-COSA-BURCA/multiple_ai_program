@@ -236,6 +236,8 @@ class BackendAgent(BaseAgent[BackendOutput]):
             + "\n"
             + prior(ctx, "architecture", "Architecture")
             + "\n"
+            + prior(ctx, "auth_spec", "Authentication Specification")
+            + "\n"
             + prior(ctx, "tasks", "Engineering Task Plan")
             + f"\n## Project Type Directive\n{directive}\n"
             + f"\n## Stack-Specific Blueprint\n{selected}\n"

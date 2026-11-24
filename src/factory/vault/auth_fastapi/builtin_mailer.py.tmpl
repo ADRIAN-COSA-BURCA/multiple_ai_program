@@ -1,4 +1,4 @@
-\"\"\"Email delivery interface for password reset links.\"\"\"
+"""Email delivery interface for password reset links."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ logger = logging.getLogger("auth.mailer")
 
 
 def send_password_reset_email(to_email: str, token: str) -> None:
-    \"\"\"Deliver password reset email. In development, logs reset link safely.\"\"\"
+    """Deliver password reset email. In development, logs reset link safely."""
     app_env = os.environ.get("APP_ENV", "development").lower()
     backend = os.environ.get("MAIL_BACKEND", "dev").lower()
 

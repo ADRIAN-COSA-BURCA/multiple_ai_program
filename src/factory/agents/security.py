@@ -85,6 +85,8 @@ class SecurityReviewerAgent(BaseAgent[SecurityReviewOutput]):
             + "\n"
             + prior(ctx, "architecture", "Architecture")
             + "\n"
+            + prior(ctx, "auth_spec", "Authentication Specification")
+            + "\n"
             + prior(ctx, "repo_map", "Scanned Repository Map")
             + f"\n## Workspace Source Files\n{files_section}\n"
             + "\nProduce the security review."

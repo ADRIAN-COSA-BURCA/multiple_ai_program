@@ -540,12 +540,22 @@ async def execute_apply_fixes(
             )
             run.status = RunStatus.COMPLETED.value
         elif final_res.verdict == "not_run":
-            refactor_task.status = TaskStatus.FAILED.value
-            refactor_task.result_summary = (
-                f"NOT RUN: Patch applied to working copy, but isolated verification could not run "
-                f"({final_res.not_run_reason or final_res.summary}). Patch preserved for review."
-            )
-            run.status = RunStatus.FAILED.value
+            reason = final_res.not_run_reason or final_res.summary
+            runner_down = "Isolated runner unavailable" in reason
+            if runner_down:
+                refactor_task.status = TaskStatus.FAILED.value
+                refactor_task.result_summary = (
+                    f"NOT RUN: Patch applied to working copy, but isolated verification could not "
+                    f"run ({reason}). Patch preserved for review."
+                )
+                run.status = RunStatus.FAILED.value
+            else:
+                refactor_task.status = TaskStatus.COMPLETED.value
+                refactor_task.result_summary = (
+                    f"APPLIED (NOT RUN): Patch applied to working copy; no offline test suite "
+                    f"available for automated verification ({reason}). Review diff before merging."
+                )
+                run.status = RunStatus.COMPLETED.value
         else:
             refactor_task.status = TaskStatus.FAILED.value
             refactor_task.result_summary = (

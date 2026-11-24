@@ -169,3 +169,102 @@ def test_auth_output_validates_path_prefixes():
                 ),
             ],
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["builtin", "admin_only", "api_key"])
+async def test_auth_templates_pass_pytest_in_isolated_runner(mode: str):
+    """Render every FastAPI auth mode and execute its generated test suite in the runner."""
+    from factory.runner_service import execute_snapshot_tests
+
+    agent = AuthAgent(FakeLLMClient())
+    ctx = AgentContext(
+        run_id="r-int",
+        task_id="t-int",
+        project_name=f"auth-{mode}-app",
+        prompt=f"Build a FastAPI app with {mode} auth",
+        task_title="Design authentication",
+        prior_artifacts={
+            "architecture": (
+                "# Architecture\n\n## Tech Stack\n- Python 3.12\n- FastAPI\n\n"
+                f"## Authentication\n**Auth mode:** `{mode}`\n"
+            )
+        },
+    )
+    result = await agent.run(ctx)
+    files: dict[str, str] = {a.path: a.content for a in result.artifacts if a.path.endswith(".py")}
+    files["app/__init__.py"] = ""
+    files["tests/__init__.py"] = ""
+
+    if mode == "builtin":
+        files["app/database.py"] = (
+            "from sqlalchemy import create_engine\n"
+            "from sqlalchemy.orm import DeclarativeBase, sessionmaker\n"
+            "class Base(DeclarativeBase):\n"
+            "    pass\n"
+            "engine = create_engine('sqlite:///:memory:')\n"
+            "SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)\n"
+            "def get_db():\n"
+            "    db = SessionLocal()\n"
+            "    try:\n"
+            "        yield db\n"
+            "    finally:\n"
+            "        db.close()\n"
+        )
+        files["app/main.py"] = (
+            "from fastapi import FastAPI\n"
+            "import app.auth.models  # noqa: F401\n"
+            "from app.auth import router as auth_router\n"
+            "app = FastAPI()\n"
+            "app.include_router(auth_router)\n"
+        )
+    elif mode == "admin_only":
+        files["app/main.py"] = (
+            "from fastapi import Depends, FastAPI\n"
+            "from app.auth import get_current_admin, router as auth_router\n"
+            "app = FastAPI()\n"
+            "app.include_router(auth_router)\n"
+            "@app.get('/admin/secret')\n"
+            "def secret(_admin: str = Depends(get_current_admin)):\n"
+            "    return {'ok': True}\n"
+        )
+    else:
+        files["app/main.py"] = (
+            "from fastapi import Depends, FastAPI\n"
+            "from app.auth import require_api_key\n"
+            "app = FastAPI()\n"
+            "@app.get('/api/protected')\n"
+            "def protected(client: str = Depends(require_api_key)):\n"
+            "    return {'client': client}\n"
+        )
+
+    res = execute_snapshot_tests(files, timeout_seconds=30, isolated_flag=True)
+    assert res.passed, f"{mode} auth tests failed:\n{res.stdout}\n{res.stderr}"
+    assert res.passed_count >= 2
+
+
+def test_downstream_agents_include_auth_spec_in_prompts():
+    from factory.agents.backend import BackendAgent
+    from factory.agents.frontend import FrontendAgent
+    from factory.agents.security import SecurityReviewerAgent
+    from factory.agents.tech_lead import TechLeadAgent
+
+    llm = FakeLLMClient()
+    marker = "UNIQUE_AUTH_INTEGRATION_CONTRACT_MARKER"
+    ctx = AgentContext(
+        run_id="r1",
+        task_id="t1",
+        project_name="demo",
+        prompt="Build an authenticated FastAPI app",
+        task_title="Task",
+        prior_artifacts={
+            "prd": "# PRD",
+            "architecture": "# Architecture\n\n## Authentication\n**Auth mode:** `builtin`\n",
+            "auth_spec": f"# Auth Spec\n{marker}\n",
+            "tasks": "# Tasks",
+            "backend_notes": "# Backend",
+        },
+    )
+    for agent_cls in (TechLeadAgent, BackendAgent, FrontendAgent, SecurityReviewerAgent):
+        prompt_text = agent_cls(llm).build_user_prompt(ctx)
+        assert marker in prompt_text, f"{agent_cls.__name__} omitted auth_spec from user prompt"

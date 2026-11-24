@@ -628,6 +628,10 @@ _PREVIEW_HEADERS = {
 def _find_preview_entry(workspace_root: Path) -> Path | None:
     """Find the primary HTML entry point in a workspace."""
     candidates = (
+        workspace_root / "work" / "frontend" / "index.html",
+        workspace_root / "work" / "index.html",
+        workspace_root / "work" / "frontend" / "public" / "index.html",
+        workspace_root / "work" / "public" / "index.html",
         workspace_root / "frontend" / "index.html",
         workspace_root / "index.html",
         workspace_root / "frontend" / "public" / "index.html",
@@ -644,32 +648,29 @@ def _find_preview_entry(workspace_root: Path) -> Path | None:
 
 
 def _resolve_preview_file(workspace_root: Path, subpath: str) -> Path | None:
-    """Resolve subpath safely within workspace root (or frontend subfolder)."""
+    """Resolve subpath safely within workspace root (prioritizing work/ when present)."""
     subpath_clean = subpath.strip().lstrip("/")
     if not subpath_clean:
         return _find_preview_entry(workspace_root)
 
-    # 1. Direct path check
-    direct = (workspace_root / subpath_clean).resolve()
-    try:
-        direct.relative_to(workspace_root)
-    except ValueError:
-        return None
-    rel_direct = direct.relative_to(workspace_root)
-    if direct.is_file() and not any(p.startswith(".") for p in rel_direct.parts):
-        return direct
-    if direct.is_dir() and (direct / "index.html").is_file():
-        return direct / "index.html"
+    search_roots: list[Path] = []
+    if (workspace_root / "work").is_dir():
+        search_roots.extend([workspace_root / "work" / "frontend", workspace_root / "work"])
+    search_roots.extend([workspace_root, workspace_root / "frontend"])
 
-    # 2. Check under frontend/
-    fe_target = (workspace_root / "frontend" / subpath_clean).resolve()
-    try:
-        fe_target.relative_to(workspace_root)
-    except ValueError:
-        return None
-    rel_fe = fe_target.relative_to(workspace_root)
-    if fe_target.is_file() and not any(p.startswith(".") for p in rel_fe.parts):
-        return fe_target
+    for base in search_roots:
+        target = (base / subpath_clean).resolve()
+        try:
+            target.relative_to(workspace_root)
+        except ValueError:
+            continue
+        rel = target.relative_to(workspace_root)
+        if any(p.startswith(".") for p in rel.parts):
+            continue
+        if target.is_file():
+            return target
+        if target.is_dir() and (target / "index.html").is_file():
+            return target / "index.html"
 
     return None
 

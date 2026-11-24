@@ -1,4 +1,4 @@
-\"\"\"Core authentication business logic and database operations.\"\"\"
+"""Core authentication business logic and database operations."""
 
 from __future__ import annotations
 
@@ -29,6 +29,10 @@ logger = logging.getLogger("auth.service")
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _as_utc(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
 
 
 def _token_hash(token: str) -> str:
@@ -105,14 +109,14 @@ def get_session_and_user(db: Session, token: str) -> tuple[AuthSession | None, U
         return None, None
 
     # Check absolute expiration
-    if session.expires_at <= now:
+    if _as_utc(session.expires_at) <= now:
         db.delete(session)
         db.commit()
         return None, None
 
     # Check idle expiration
     idle_cutoff = now - timedelta(seconds=IDLE_TIMEOUT_SECONDS)
-    if session.last_seen_at <= idle_cutoff:
+    if _as_utc(session.last_seen_at) <= idle_cutoff:
         db.delete(session)
         db.commit()
         return None, None
@@ -170,10 +174,9 @@ def confirm_password_reset(db: Session, token: str, new_password: str) -> bool:
     stmt = select(PasswordResetToken).where(
         PasswordResetToken.token_hash == thash,
         PasswordResetToken.used.is_(False),
-        PasswordResetToken.expires_at > now,
     )
     rec = db.execute(stmt).scalar_one_or_none()
-    if rec is None:
+    if rec is None or _as_utc(rec.expires_at) <= now:
         return False
 
     user = db.get(User, rec.user_id)

@@ -1,4 +1,4 @@
-\"\"\"End-to-end integration tests for authentication lifecycle.\"\"\"
+"""End-to-end integration tests for authentication lifecycle."""
 
 from __future__ import annotations
 
@@ -34,14 +34,13 @@ def override_get_db():
         db.close()
 
 
-app.dependency_overrides[get_db] = override_get_db
-
-
 @pytest.fixture(autouse=True)
 def setup_database():
+    app.dependency_overrides[get_db] = override_get_db
     Base.metadata.create_all(bind=engine)
     yield
     Base.metadata.drop_all(bind=engine)
+    app.dependency_overrides.pop(get_db, None)
 
 
 @pytest.fixture
@@ -89,15 +88,17 @@ def test_auth_registration_login_lifecycle(client):
 
 
 def test_rbac_admin_endpoint(client):
-    # Register regular user
-    client.post(
+    # Register regular user (password must not contain email local part)
+    reg = client.post(
         "/auth/register",
-        json={"email": "member@example.com", "password": "MemberPassword123!"},
+        json={"email": "member@example.com", "password": "CorrectHorseBattery99!"},
     )
-    client.post(
+    assert reg.status_code == 201, reg.text
+    login = client.post(
         "/auth/login",
-        json={"email": "member@example.com", "password": "MemberPassword123!"},
+        json={"email": "member@example.com", "password": "CorrectHorseBattery99!"},
     )
+    assert login.status_code == 200, login.text
 
     # Regular user is forbidden on /auth/admin/users
     resp = client.get("/auth/admin/users")

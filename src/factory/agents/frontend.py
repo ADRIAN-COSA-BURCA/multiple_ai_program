@@ -165,6 +165,8 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
             + "\n"
             + prior(ctx, "architecture", "Architecture")
             + "\n"
+            + prior(ctx, "auth_spec", "Authentication Specification")
+            + "\n"
             + prior(ctx, "tasks", "Engineering Task Plan")
             + "\n"
             + prior(ctx, "backend_notes", "Backend Implementation Notes")

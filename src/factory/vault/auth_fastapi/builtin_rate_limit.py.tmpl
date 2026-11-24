@@ -1,4 +1,4 @@
-\"\"\"In-memory sliding window rate limiter.\"\"\"
+"""In-memory sliding window rate limiter."""
 
 from __future__ import annotations
 
@@ -12,10 +12,10 @@ _TIMESTAMPS: dict[str, collections.deque[float]] = collections.defaultdict(colle
 
 
 def check_rate_limit(key: str, max_attempts: int, window_seconds: int) -> tuple[bool, int]:
-    \"\"\"Check if an operation is permitted under rate limit.
+    """Check if an operation is permitted under rate limit.
 
     Returns (is_allowed, retry_after_seconds).
-    \"\"\"
+    """
     now = time.monotonic()
     cutoff = now - window_seconds
     with _LOCK:
@@ -31,6 +31,6 @@ def check_rate_limit(key: str, max_attempts: int, window_seconds: int) -> tuple[
 
 
 def clear_rate_limits() -> None:
-    \"\"\"Clear in-memory state (used by test suites).\"\"\"
+    """Clear in-memory state (used by test suites)."""
     with _LOCK:
         _TIMESTAMPS.clear()
