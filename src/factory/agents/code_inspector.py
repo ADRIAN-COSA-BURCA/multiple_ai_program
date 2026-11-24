@@ -15,6 +15,11 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from factory.agents.base import AgentContext, AgentResult, BaseAgent
+from factory.agents.specialists import (
+    SpecialistProfile,
+    format_specialist_prompt,
+    get_specialist_for_language,
+)
 from factory.llm.base import LLMUsage
 from factory.runner_service import _ESM_RE, _check_css_braces
 from factory.schemas.common import AgentRole
@@ -414,6 +419,12 @@ class CodeInspectorAgent(BaseAgent[CodeInspectionOutput]):
     output_schema = CodeInspectionOutput
     system_prompt = _SYSTEM_PROMPT
 
+    def get_system_prompt(self, ctx: AgentContext) -> str:
+        specialist_block = ctx.prior_artifacts.get("_specialist_prompt", "")
+        if specialist_block:
+            return f"{self.system_prompt}\n\n{specialist_block}"
+        return self.system_prompt
+
     def build_user_prompt(self, ctx: AgentContext) -> str:
         return ctx.prompt
 
@@ -424,6 +435,16 @@ class CodeInspectorAgent(BaseAgent[CodeInspectionOutput]):
             raw_output=parsed.model_dump(),
             usage=usage,
         )
+
+    def resolve_specialist(
+        self,
+        *,
+        language: str,
+        code: str,
+        filename: str | None = None,
+    ) -> SpecialistProfile:
+        """Select the domain specialist matching the inspected language/file."""
+        return get_specialist_for_language(language, code_hint=code, filename=filename)
 
     async def inspect(
         self,
@@ -437,6 +458,8 @@ class CodeInspectorAgent(BaseAgent[CodeInspectionOutput]):
         instruction: str | None = None,
         include_rewrite: bool = True,
     ) -> tuple[CodeInspectionOutput, LLMUsage]:
+        specialist = self.resolve_specialist(language=language, code=code, filename=filename)
+        specialist_prompt = format_specialist_prompt([specialist], mode="inspect")
         numbered = "\n".join(
             f"{i:4d} | {line}" for i, line in enumerate(code.splitlines(), start=1)
         )
@@ -458,6 +481,7 @@ class CodeInspectorAgent(BaseAgent[CodeInspectionOutput]):
         )
         user_prompt = (
             f"## Inspection Target\n"
+            f"- **Active Specialist:** {specialist.name} (`{specialist.id}`)\n"
             f"- **Filename:** `{filename or '(pasted snippet)'}`\n"
             f"- **Language:** `{language}`\n"
             f"- **Scope:** `{scope}`\n"
@@ -473,6 +497,7 @@ class CodeInspectorAgent(BaseAgent[CodeInspectionOutput]):
             project_name=filename or "snippet",
             prompt=user_prompt,
             task_title="Inspect code",
+            prior_artifacts={"_specialist_prompt": specialist_prompt},
         )
         res = await self.run(ctx)
         parsed = CodeInspectionOutput.model_validate(res.raw_output)

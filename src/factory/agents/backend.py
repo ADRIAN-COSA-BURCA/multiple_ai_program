@@ -17,6 +17,10 @@ from pydantic import BaseModel, Field
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
 from factory.agents.blueprint import select_blueprint
 from factory.agents.prompts import bullets, prior, request_header
+from factory.agents.specialists import (
+    format_specialist_prompt,
+    select_specialists_for_context,
+)
 from factory.llm.base import LLMError, LLMMessage, LLMUsage
 from factory.schemas.common import AgentRole, ArtifactType
 
@@ -309,6 +313,14 @@ class BackendAgent(BaseAgent[BackendOutput]):
     output_schema = BackendOutput
     system_prompt = _SYSTEM_PROMPT
 
+    def get_system_prompt(self, ctx: AgentContext) -> str:
+        if _is_static_project(ctx):
+            return self.system_prompt
+        text = f"{ctx.prompt} {_artifact_text(ctx, 'architecture')} {_artifact_text(ctx, 'tasks')}"
+        specialists = select_specialists_for_context(text, role_scope="backend", max_specialists=2)
+        spec_block = format_specialist_prompt(specialists, mode="build")
+        return f"{self.system_prompt}\n\n{spec_block}" if spec_block else self.system_prompt
+
     def build_user_prompt(self, ctx: AgentContext) -> str:
         text = f"{ctx.prompt} {_artifact_text(ctx, 'architecture')}"
         selected = _capped_blueprint(text)
@@ -456,8 +468,18 @@ class BackendAgent(BaseAgent[BackendOutput]):
             "framework. Prefer surgical `patches` for existing files and use `files` for new "
             "files within the approved scope. Do NOT delete, skip, or weaken existing tests."
         )
+        spec_block = format_specialist_prompt(
+            select_specialists_for_context(
+                f"{ctx.prompt} {_artifact_text(ctx, 'architecture')}",
+                role_scope="any",
+                file_paths=existing_files.keys(),
+                max_specialists=2,
+            ),
+            mode="build",
+        )
+        system_extra = f"{_REFACTOR_RULES}\n\n{spec_block}" if spec_block else _REFACTOR_RULES
         return await self._generate_result(
-            _REFACTOR_RULES, user_prompt, "refactor", existing_files=existing_files
+            system_extra, user_prompt, "refactor", existing_files=existing_files
         )
 
     async def repair(
@@ -481,8 +503,18 @@ class BackendAgent(BaseAgent[BackendOutput]):
             + "\nFix the root cause of the test failures in application code. Prefer surgical "
             "`patches` for existing files and use `files` for new files. Do not weaken tests."
         )
+        spec_block = format_specialist_prompt(
+            select_specialists_for_context(
+                f"{ctx.prompt} {_artifact_text(ctx, 'architecture')}",
+                role_scope="any",
+                file_paths=existing_files.keys(),
+                max_specialists=2,
+            ),
+            mode="build",
+        )
+        system_extra = f"{_REPAIR_RULES}\n\n{spec_block}" if spec_block else _REPAIR_RULES
         return await self._generate_result(
-            _REPAIR_RULES, user_prompt, "repair", existing_files=existing_files
+            system_extra, user_prompt, "repair", existing_files=existing_files
         )
 
     async def iterate_workspace(
@@ -511,6 +543,16 @@ class BackendAgent(BaseAgent[BackendOutput]):
             + "\nImplement the requested feature or modification cleanly. Prefer surgical "
             "`patches` for existing files and `files` for new files."
         )
+        spec_block = format_specialist_prompt(
+            select_specialists_for_context(
+                f"{ctx.prompt} {instruction} {_artifact_text(ctx, 'architecture')}",
+                role_scope="any",
+                file_paths=target_files or existing_files.keys(),
+                max_specialists=2,
+            ),
+            mode="build",
+        )
+        system_extra = f"{_ITERATE_RULES}\n\n{spec_block}" if spec_block else _ITERATE_RULES
         return await self._generate_result(
-            _ITERATE_RULES, user_prompt, "iterate", existing_files=existing_files
+            system_extra, user_prompt, "iterate", existing_files=existing_files
         )

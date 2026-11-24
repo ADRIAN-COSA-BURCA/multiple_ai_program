@@ -26,6 +26,7 @@ A local-first, autonomous multi-agent software engineering platform built as a m
 - [x] **Phase B: Polyglot Scanner, Surgical Patching & Workspace Iteration** — Completed (Web/Mobile symbol & route extraction, search-and-replace editing up to 48 KB/file, `POST /runs/{id}/iterate` + UI)
 - [x] **Phase C: HTML/CSS/Asset & Config Runner QA + Cross-Platform Mobile** — Completed (HTML5/CSS/local-asset & JSON/YAML runner checks, React Native/Expo, Flutter/Dart, Cloud Edge blueprints)
 - [x] **Code Inspector & Improver Tab** — Completed (Standalone `POST /inspect` tab for full files & partial snippets: zero-token static checks, security/alignment/bug audit, upgrade suggestions, rewrite & unified diff; **140 tests**)
+- [x] **Dynamic Specialist Expert System (Option A)** — Completed (10 cohesive domain expert packs: Python, PHP, Node/TS, Java, Web UI, React/Next.js, Mobile, SQL, DevOps, General; dynamic prompt routing & UI badge integration; **161 tests**)
 - [ ] **Upgrade 3: Universal Code & Asset Vault** — Planned (0-token reusable component & style injection)
 - [ ] **Phase 6D: Redis Job Queue & Qdrant Semantic Search** — Optional scale-up
 
@@ -604,6 +605,21 @@ Autonomous generation of OWASP Top 10-compliant Authentication & Authorization t
 - **Dedicated Dashboard View**: Top-level **`Factory Pipelines` | `Code Inspector`** switch for instant single-file or partial-snippet checks without creating a full pipeline run.
 - **Hybrid Verification**: Combines zero-token deterministic checks (Python AST, `node --check`, `php -l`, HTML/a11y, CSS braces, JSON/YAML, SQL `WHERE` guard, mixed tabs/spaces alignment, hardcoded secrets, merge markers) with a focused `CodeInspectorAgent` audit returning a 0–100 health score, categorized findings, upgrade suggestions, rewritten code, unified diff, and one-click **Copy / Download Fixed File**.
 
+### Dynamic Specialist Expert System (Option A)
+- **10 Cohesive Domain Specialist Packs** (`src/factory/agents/specialists/`):
+  1. **Python Backend Specialist (`python_backend`)**: Python 3.12+, FastAPI, Pydantic v2, SQLAlchemy 2.0, timezone-aware UTC, Decimal currency math, mutable default argument guards.
+  2. **PHP Backend Specialist (`php_backend`)**: PHP 8.2+, `declare(strict_types=1);`, Constructor Property Promotion, PDO prepared statements, `hash_equals()`, `password_hash()`, `FOR UPDATE` locking, ACID transactions.
+  3. **Node.js / TypeScript Backend Specialist (`node_ts_backend`)**: Node 22 LTS, strict TypeScript, Zod boundary validation, prototype pollution guards, `crypto.timingSafeEqual` with buffer length guards.
+  4. **Java / JVM Enterprise Specialist (`java_backend`)**: Java 21+ records, `BigDecimal` currency, `Objects.equals()`, `ConcurrentHashMap`, lexicographical lock ordering for deadlock-free concurrency.
+  5. **Web UI Specialist (`web_ui`)**: Semantic HTML5, CSS custom properties, mobile-first responsive Grid/Flexbox, WCAG AA contrast, synchronized IDs/classes across HTML/CSS/JS without split-brain bugs.
+  6. **React / Next.js / TypeScript Specialist (`react_nextjs`)**: Next.js App Router, strict TS, Server vs Client Component boundaries, Zod validation, `dangerouslySetInnerHTML` prevention.
+  7. **Mobile App Specialist (`mobile`)**: Android Jetpack Compose, Flutter/Dart, React Native/Expo, Swift/SwiftUI, safe-area insets, platform secure storage, lifecycle handling.
+  8. **Database & SQL Specialist (`database_sql`)**: Normalized schemas, composite indexes, foreign key integrity, `DECIMAL` currency, transaction atomicity, `DELETE`/`UPDATE` `WHERE` guards.
+  9. **DevOps, Container & Cloud Specialist (`devops_cloud`)**: Multi-stage Docker builds, pinned image tags, non-root users, strict shell hygiene (`set -euo pipefail`), `.env.example` externalization.
+  10. **Principal Software Engineer (`general`)**: General SOLID clean architecture, OWASP Top 10 defenses, cross-cutting maintainability fallback.
+- **Context-Aware Dynamic Routing**: `BaseAgent.get_system_prompt()` dynamically activates the top domain specialists for any build, refactor, repair, or inspect request based on detected stack, imports, and file extensions.
+- **API & UI Integration**: `GET /inspect/specialists` exposes the active expert catalog; the Code Inspector report header displays an active **`Expert: <Specialist Name>`** badge for full transparency.
+
 ---
 
 ## Later Roadmap
@@ -618,7 +634,7 @@ Autonomous generation of OWASP Top 10-compliant Authentication & Authorization t
 ```powershell
 cd C:\multiple_ai_program
 .\scripts\up.ps1      # builds, starts all 4 containers, runs alembic upgrade head, checks /health
-.\scripts\test.ps1    # ruff check + pytest (140 tests) inside the api container
+.\scripts\test.ps1    # ruff check + pytest (161 tests) inside the api container
 .\scripts\down.ps1    # stop (add -Volumes to wipe the database)
 ```
 
@@ -634,7 +650,7 @@ docker compose exec api alembic upgrade head
 docker compose exec mysql mysql -ufactory -pchange_me factory -e "SHOW TABLES;"
 Invoke-RestMethod http://localhost:8000/health      # status=ok, db=ok
 docker compose exec api ruff check .
-docker compose exec api pytest -v                   # 140 passed
+docker compose exec api pytest -v                   # 161 passed
 docker compose exec web npm run typecheck           # tsc --noEmit
 ```
 

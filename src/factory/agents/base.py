@@ -67,9 +67,14 @@ class BaseAgent[T: BaseModel](ABC):
     def to_result(self, parsed: T, usage: LLMUsage) -> AgentResult:
         """Map the validated structured LLM output into an AgentResult."""
 
+    def get_system_prompt(self, ctx: AgentContext) -> str:
+        """Return the system prompt for ``ctx``; override to inject dynamic specialists."""
+        _ = ctx
+        return self.system_prompt
+
     async def run(self, ctx: AgentContext) -> AgentResult:
         messages = [
-            LLMMessage(role="system", content=self.system_prompt),
+            LLMMessage(role="system", content=self.get_system_prompt(ctx)),
             LLMMessage(role="user", content=self.build_user_prompt(ctx)),
         ]
         last_error: LLMError | None = None

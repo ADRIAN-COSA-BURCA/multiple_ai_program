@@ -361,6 +361,23 @@ export default function CodeInspectorPanel({
                     ({result.detected_language} · {result.scope.replace("_", " ")})
                   </span>
                 </h2>
+                {result.specialist_name && (
+                  <div style={{ marginBottom: 6 }}>
+                    <span
+                      style={{
+                        display: "inline-block",
+                        fontSize: 12,
+                        padding: "2px 8px",
+                        borderRadius: 999,
+                        background: "rgba(56, 189, 248, 0.14)",
+                        border: "1px solid rgba(56, 189, 248, 0.35)",
+                        color: "#7dd3fc",
+                      }}
+                    >
+                      Expert: {result.specialist_name}
+                    </span>
+                  </div>
+                )}
                 <div className="muted">{result.summary}</div>
               </div>
               <div

@@ -18,6 +18,7 @@ from factory.agents.code_inspector import (
     detect_code_language,
     run_static_checks,
 )
+from factory.agents.specialists import get_specialist_for_language, list_specialists
 from factory.api.deps import get_llm_client
 from factory.llm import LLMClient
 from factory.schemas.common import FactoryModel
@@ -43,8 +44,18 @@ class CodeInspectRequest(FactoryModel):
     include_rewrite: bool = True
 
 
+class SpecialistSummary(FactoryModel):
+    id: str
+    name: str
+    domain: str
+    languages: list[str]
+    extensions: list[str]
+
+
 class CodeInspectResponse(FactoryModel):
     detected_language: str
+    specialist_id: str = "general"
+    specialist_name: str = "Principal Software Engineer"
     filename: str | None = None
     scope: Literal["full_file", "partial_snippet"]
     health_score: int
@@ -60,6 +71,21 @@ class CodeInspectResponse(FactoryModel):
     estimated_cost_usd: Decimal = Decimal("0.000000")
 
 
+@router.get("/specialists", response_model=list[SpecialistSummary])
+async def get_specialists() -> list[SpecialistSummary]:
+    """List all registered domain specialists available for building and inspection."""
+    return [
+        SpecialistSummary(
+            id=p.id,
+            name=p.name,
+            domain=p.domain,
+            languages=list(p.languages),
+            extensions=list(p.extensions),
+        )
+        for p in list_specialists()
+    ]
+
+
 @router.post("", response_model=CodeInspectResponse)
 async def inspect_code(
     payload: CodeInspectRequest,
@@ -67,6 +93,9 @@ async def inspect_code(
 ) -> CodeInspectResponse:
     """Run deterministic static checks + AI inspection and rewrite suggestions on a file/snippet."""
     language = detect_code_language(payload.filename, payload.code, payload.language)
+    specialist = get_specialist_for_language(
+        language, code_hint=payload.code, filename=payload.filename
+    )
     static_diags = await asyncio.to_thread(
         run_static_checks,
         payload.code,
@@ -102,6 +131,8 @@ async def inspect_code(
 
     return CodeInspectResponse(
         detected_language=output.detected_language or language,
+        specialist_id=specialist.id,
+        specialist_name=specialist.name,
         filename=payload.filename,
         scope=payload.scope,
         health_score=output.health_score,

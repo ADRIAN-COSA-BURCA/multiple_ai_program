@@ -21,6 +21,10 @@ from factory.agents.backend import (
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
 from factory.agents.blueprint import select_blueprint
 from factory.agents.prompts import bullets, prior, request_header
+from factory.agents.specialists import (
+    format_specialist_prompt,
+    select_specialists_for_context,
+)
 from factory.llm.base import LLMUsage
 from factory.schemas.common import AgentRole, ArtifactType
 
@@ -147,6 +151,12 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
     role = AgentRole.FRONTEND
     output_schema = FrontendOutput
     system_prompt = _SYSTEM_PROMPT
+
+    def get_system_prompt(self, ctx: AgentContext) -> str:
+        text = f"{ctx.prompt} {_artifact_text(ctx, 'architecture')} {_artifact_text(ctx, 'tasks')}"
+        specialists = select_specialists_for_context(text, role_scope="frontend", max_specialists=2)
+        spec_block = format_specialist_prompt(specialists, mode="build")
+        return f"{self.system_prompt}\n\n{spec_block}" if spec_block else self.system_prompt
 
     def build_user_prompt(self, ctx: AgentContext) -> str:
         text = f"{ctx.prompt} {_artifact_text(ctx, 'architecture')}"

@@ -496,6 +496,8 @@ export interface CodeInspectPayload {
 
 export interface CodeInspectResult {
   detected_language: string;
+  specialist_id?: string;
+  specialist_name?: string;
   filename: string | null;
   scope: InspectionScope;
   health_score: number;
