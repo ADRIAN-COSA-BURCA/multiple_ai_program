@@ -32,6 +32,7 @@ import {
   listRuns,
   pushToGitHub,
   resumeRun,
+  rollbackRun,
   startRun,
   submitGateDecision,
   uploadSourceFolder,
@@ -428,6 +429,28 @@ export default function DashboardPage() {
       setGitHubBusy(false);
     }
   }
+
+  async function handleRollbackToTask(taskId: string, taskTitle: string, stepNumber: number) {
+    if (!detail) return;
+    const ok = window.confirm(
+      `Roll back project to Step ${stepNumber} (${taskTitle})?\n\n` +
+      `This will revert all workspace files to this checkpoint and reset subsequent tasks to pending.`
+    );
+    if (!ok) return;
+
+    setError(null);
+    setBusy(true);
+    try {
+      await rollbackRun(detail.id, { task_id: taskId });
+      await refreshDetail(detail.id);
+      await refreshRuns();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Rollback failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
 
 
   async function handleCreateAndStart(e: React.FormEvent) {
@@ -1130,7 +1153,21 @@ export default function DashboardPage() {
                         <strong>
                           {t.sequence + 1}. {t.title}
                         </strong>
-                        <span className={`badge ${t.status}`}>{t.status}</span>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                          {t.status === "completed" && detail.status !== "running" && (
+                            <button
+                              type="button"
+                              className="secondary"
+                              style={{ padding: "2px 8px", fontSize: "11px" }}
+                              onClick={() => void handleRollbackToTask(t.id, t.title, t.sequence + 1)}
+                              disabled={busy}
+                              title={`Roll back workspace files and reset subsequent tasks back to Step ${t.sequence + 1}`}
+                            >
+                              ↺ Revert to this step
+                            </button>
+                          )}
+                          <span className={`badge ${t.status}`}>{t.status}</span>
+                        </div>
                       </div>
                       <div className="muted" style={{ marginTop: 4 }}>
                         Role: {t.agent_role} · Tokens: {t.prompt_tokens + t.completion_tokens} · $

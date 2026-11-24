@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 import shutil
 import subprocess
@@ -52,6 +53,15 @@ class GitPushResult:
     branch: str
     commit_hash: str
     message: str
+
+
+@dataclass(frozen=True, slots=True)
+class GitCommitEntry:
+    hash: str
+    short_hash: str
+    subject: str
+    timestamp: str | None = None
+
 
 
 def sanitize_git_output(text: str) -> str:
@@ -321,6 +331,59 @@ class GitTool:
         out = self._run("log", "--reverse", "--format=%s")
         return out.splitlines() if out else []
 
+    def log_entries(self) -> list[GitCommitEntry]:
+        """Return structured commit entries from oldest to newest."""
+        if not (self._root / ".git").exists():
+            return []
+        out = self._run("log", "--reverse", "--format=%H|%h|%s|%cI")
+        entries: list[GitCommitEntry] = []
+        for line in out.splitlines():
+            parts = line.split("|", 3)
+            if len(parts) >= 3:
+                entries.append(
+                    GitCommitEntry(
+                        hash=parts[0],
+                        short_hash=parts[1],
+                        subject=parts[2],
+                        timestamp=parts[3] if len(parts) > 3 else None,
+                    )
+                )
+        return entries
+
+    def find_commit_for_task(self, sequence: int, role: str | None = None) -> str | None:
+        """Find the commit hash created for a specific task sequence (0-indexed)."""
+        prefix = f"{sequence + 1:02d} "
+        entries = self.log_entries()
+        for e in entries:
+            if e.subject.startswith(prefix):
+                return e.hash
+        # Fallback if commit subject did not use 0-padded prefix:
+        if 0 <= sequence < len(entries):
+            return entries[sequence].hash
+        return None
+
+    def rollback_to(self, commit_hash: str) -> str:
+        """Reset working tree and index to `commit_hash` and clean untracked files."""
+        if not (self._root / ".git").exists():
+            raise GitError("Workspace has no git repository.")
+        target = commit_hash.strip()
+        if not target:
+            raise GitError("Commit hash is required for rollback.")
+
+        try:
+            self._run("cat-file", "-e", target)
+        except GitError as exc:
+            raise GitError(f"Commit '{target}' does not exist in workspace repository.") from exc
+
+        # Optional backup branch before reset so history is preserved
+        with contextlib.suppress(GitError):
+            self._run("branch", "-f", "backup-before-rollback", "HEAD")
+
+        self._run("reset", "--hard", target)
+        self._run("clean", "-fd")
+        return self.head_sha(short=True) or target
+
+
     def push_to_remote(
         self,
         repo_url: str,
@@ -364,14 +427,12 @@ class GitTool:
             sanitized = sanitize_git_output(str(exc))
             raise GitError(sanitized) from None
 
-        try:
+        with contextlib.suppress(GitError):
             remotes = self._run("remote").splitlines()
             if remote_name in remotes:
                 self._run("remote", "set-url", remote_name, clean_url)
             else:
                 self._run("remote", "add", remote_name, clean_url)
-        except GitError:
-            pass
 
         return GitPushResult(
             success=True,

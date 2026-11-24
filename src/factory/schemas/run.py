@@ -246,3 +246,33 @@ class PreviewStatusResponse(FactoryModel):
     entry_path: str | None = None
 
 
+class RollbackRequest(FactoryModel):
+    task_id: UUID | None = Field(default=None, description="Task ID to roll back to")
+    commit_hash: str | None = Field(
+        default=None, description="Direct Git commit hash to roll back to"
+    )
+
+
+class RollbackResponse(FactoryModel):
+    success: bool
+    run_id: UUID
+    target_task_id: UUID | None = None
+    commit_hash: str
+    rolled_back_tasks_count: int
+    message: str
+
+
+class CheckpointItem(FactoryModel):
+    hash: str
+    short_hash: str
+    message: str
+    timestamp: str | None = None
+    is_current: bool = False
+
+
+class CheckpointsResponse(FactoryModel):
+    run_id: UUID
+    checkpoints: list[CheckpointItem] = Field(default_factory=list)
+
+
+

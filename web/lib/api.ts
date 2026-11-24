@@ -401,4 +401,46 @@ export function getPreviewUrl(runId: string): string {
   return `${API_BASE}/runs/${runId}/preview`;
 }
 
+export interface CheckpointItem {
+  hash: string;
+  short_hash: string;
+  message: string;
+  timestamp: string | null;
+  is_current: boolean;
+}
+
+export interface CheckpointsResponse {
+  run_id: string;
+  checkpoints: CheckpointItem[];
+}
+
+export function getRunCheckpoints(runId: string): Promise<CheckpointsResponse> {
+  return request<CheckpointsResponse>(`/runs/${runId}/checkpoints`);
+}
+
+export interface RollbackPayload {
+  task_id?: string;
+  commit_hash?: string;
+}
+
+export interface RollbackResult {
+  success: boolean;
+  run_id: string;
+  target_task_id: string | null;
+  commit_hash: string;
+  rolled_back_tasks_count: number;
+  message: string;
+}
+
+export function rollbackRun(
+  runId: string,
+  payload: RollbackPayload
+): Promise<RollbackResult> {
+  return request<RollbackResult>(`/runs/${runId}/rollback`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+
 

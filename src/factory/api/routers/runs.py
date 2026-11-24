@@ -12,7 +12,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
 from fastapi.responses import FileResponse, HTMLResponse
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
@@ -37,6 +37,8 @@ from factory.schemas import (
     ApplyFixesRequest,
     ArtifactContentRead,
     BrowseSourceEntry,
+    CheckpointItem,
+    CheckpointsResponse,
     GateDecisionRead,
     GateDecisionSubmit,
     GitHubPushRequest,
@@ -44,6 +46,8 @@ from factory.schemas import (
     PreviewStatusResponse,
     PromptAnalyzeRequest,
     PromptAnalyzeResponse,
+    RollbackRequest,
+    RollbackResponse,
     RunCreate,
     RunDetailRead,
     RunDiffRead,
@@ -761,5 +765,155 @@ async def get_preview_asset(
 
     media_type = _get_preview_media_type(target)
     return FileResponse(target, media_type=media_type, headers=_PREVIEW_HEADERS)
+
+
+@router.get("/{run_id}/checkpoints", response_model=CheckpointsResponse)
+async def get_run_checkpoints(
+    run_id: UUID,
+    session: SessionDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> CheckpointsResponse:
+    """List recorded Git checkpoints/commits for this run."""
+    run = await session.get(Run, str(run_id))
+    if run is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+
+    workspace_root = (settings.workspaces_dir / run.id).resolve()
+    if not workspace_root.is_dir() or not (workspace_root / ".git").exists():
+        return CheckpointsResponse(run_id=run_id, checkpoints=[])
+
+    git_tool = GitTool(workspace_root)
+    entries = git_tool.log_entries()
+    head = git_tool.head_sha()
+
+    items = [
+        CheckpointItem(
+            hash=e.hash,
+            short_hash=e.short_hash,
+            message=e.subject,
+            timestamp=e.timestamp,
+            is_current=(e.hash == head),
+        )
+        for e in entries
+    ]
+    return CheckpointsResponse(run_id=run_id, checkpoints=items)
+
+
+@router.post("/{run_id}/rollback", response_model=RollbackResponse)
+async def rollback_run(
+    run_id: UUID,
+    payload: RollbackRequest,
+    session: SessionDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> RollbackResponse:
+    """Roll back the project workspace and tasks to a previous step or commit."""
+    run = await session.get(Run, str(run_id))
+    if run is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
+
+    if run.status == RunStatus.RUNNING.value:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot roll back a run while it is actively running.",
+        )
+
+    workspace_root = (settings.workspaces_dir / run.id).resolve()
+    try:
+        workspace_root.relative_to(settings.workspaces_dir.resolve())
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid run workspace path",
+        ) from exc
+
+    if not workspace_root.is_dir() or not (workspace_root / ".git").exists():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Workspace git repository does not exist.",
+        )
+
+    git_tool = GitTool(workspace_root)
+    target_commit: str | None = None
+    target_task: Task | None = None
+    rolled_back_count = 0
+
+    stmt = select(Task).where(Task.run_id == str(run_id)).order_by(Task.sequence.asc())
+    all_tasks = list((await session.execute(stmt)).scalars().all())
+
+    if payload.task_id:
+        target_task = await session.get(Task, str(payload.task_id))
+        if target_task is None or target_task.run_id != str(run_id):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Target task not found in this run.",
+            )
+        if target_task.status != "completed":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Can only roll back to a completed task step.",
+            )
+        target_commit = git_tool.find_commit_for_task(
+            target_task.sequence, target_task.agent_role
+        )
+        if not target_commit:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"No Git checkpoint found for task step {target_task.sequence + 1}.",
+            )
+    elif payload.commit_hash:
+        target_commit = payload.commit_hash.strip()
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Either task_id or commit_hash must be provided for rollback.",
+        )
+
+    try:
+        current_sha = git_tool.rollback_to(target_commit)
+    except GitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Git rollback failed: {exc}",
+        ) from exc
+
+    # Invalidate and reset DB state for subsequent tasks
+    if target_task is not None:
+        subsequent_tasks = [t for t in all_tasks if t.sequence > target_task.sequence]
+        subsequent_ids = [t.id for t in subsequent_tasks]
+        if subsequent_ids:
+            await session.execute(
+                delete(Artifact).where(Artifact.task_id.in_(subsequent_ids))
+            )
+            for t in subsequent_tasks:
+                t.status = "pending"
+                t.result_summary = None
+                t.started_at = None
+                t.finished_at = None
+                rolled_back_count += 1
+
+        run.status = RunStatus.PENDING.value
+        await session.commit()
+    else:
+        run.status = RunStatus.PENDING.value
+        await session.commit()
+
+    step_label = (
+        f"step {target_task.sequence + 1} ({target_task.title})"
+        if target_task
+        else f"commit {current_sha}"
+    )
+    msg = (
+        f"Successfully rolled back to {step_label}. "
+        f"{rolled_back_count} subsequent task(s) reset to pending."
+    )
+    return RollbackResponse(
+        success=True,
+        run_id=run_id,
+        target_task_id=target_task.id if target_task else None,
+        commit_hash=current_sha,
+        rolled_back_tasks_count=rolled_back_count,
+        message=msg,
+    )
+
 
 
