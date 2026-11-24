@@ -645,5 +645,86 @@ export function getDockerLogs(runId: string, tail = 200): Promise<{ run_id: stri
   return request<{ run_id: string; logs: string }>(`/docker/${runId}/logs?tail=${tail}`);
 }
 
+// ============================================================================
+// Universal Code & Asset Vault (Zero-Token Library)
+// ============================================================================
+
+export interface VaultEntrySummary {
+  id: string;
+  name: string;
+  slug: string;
+  category: string;
+  language: string;
+  tags?: string[] | null;
+  description: string;
+  is_builtin: boolean;
+  is_active: boolean;
+  file_count: number;
+  total_bytes: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface VaultEntryRead extends VaultEntrySummary {
+  interface_contract: string;
+  files: Record<string, string>;
+}
+
+export interface VaultIngestRequest {
+  run_id: string;
+  name: string;
+  slug: string;
+  category: string;
+  language: string;
+  tags?: string[];
+  description: string;
+  interface_contract: string;
+  include_paths?: string[];
+}
+
+export function listVaultEntries(params?: {
+  category?: string;
+  language?: string;
+  active_only?: boolean;
+}): Promise<VaultEntrySummary[]> {
+  const q = new URLSearchParams();
+  if (params?.category) q.set("category", params.category);
+  if (params?.language) q.set("language", params.language);
+  if (params?.active_only) q.set("active_only", "true");
+  const qs = q.toString();
+  return request<VaultEntrySummary[]>(`/vault${qs ? `?${qs}` : ""}`);
+}
+
+export function getVaultEntry(id: string): Promise<VaultEntryRead> {
+  return request<VaultEntryRead>(`/vault/${id}`);
+}
+
+export function updateVaultEntry(
+  id: string,
+  payload: {
+    name?: string;
+    description?: string;
+    interface_contract?: string;
+    is_active?: boolean;
+  }
+): Promise<VaultEntryRead> {
+  return request<VaultEntryRead>(`/vault/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteVaultEntry(id: string): Promise<void> {
+  return request<void>(`/vault/${id}`, { method: "DELETE" });
+}
+
+export function ingestFromRun(payload: VaultIngestRequest): Promise<VaultEntryRead> {
+  return request<VaultEntryRead>("/vault/ingest-from-run", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+
 
 

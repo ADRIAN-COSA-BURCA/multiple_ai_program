@@ -15,6 +15,8 @@ from factory.pipelines.build_new import BUILD_NEW_STEPS, build_registry
 from factory.pipelines.ingest_existing import INGEST_EXISTING_STEPS
 from factory.schemas.common import ArtifactType, RunMode, RunStatus
 from factory.tools import ArtifactStore, GitError, GitTool, WorkspaceTool
+from factory.tools.vault import VaultTool, seed_builtin_vault_packs
+from factory.tools.workspace import resolve_run_workspace_path
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +85,28 @@ async def execute_run(
         raise LookupError(f"Run not found: {run_id}")
 
     steps = steps_for(run.mode)
+    ws_root = resolve_run_workspace_path(
+        workspaces_dir, run_id, target_dir=run.target_dir
+    )
+    ws_root.mkdir(parents=True, exist_ok=True)
+
+    # 1. Ensure builtin vault assets are seeded
+    await seed_builtin_vault_packs(session)
+
+    # 2. Inject relevant pre-built Vault modules into workspace (Zero-Token boost)
+    vault_tool = VaultTool(session)
+    matched_vault = await vault_tool.select_relevant_entries(run.prompt, mode=run.mode)
+    if matched_vault:
+        inj_summary = vault_tool.inject_entries_into_workspace(ws_root, matched_vault)
+        if inj_summary.injected_count > 0:
+            logger.info(
+                "Run %s: Zero-token injected %d vault file(s) (%s). Estimated tokens saved: ~%d",
+                run_id,
+                inj_summary.injected_count,
+                ", ".join(inj_summary.injected_entries),
+                inj_summary.tokens_saved_estimate,
+            )
+
     if run.mode == RunMode.INGEST_EXISTING.value:
         await _prepare_ingestion_workspace(session, run, workspaces_dir)
 

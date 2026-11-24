@@ -5,6 +5,7 @@ import { MarkdownView } from "@/components/MarkdownView";
 import { LivePreview } from "@/components/LivePreview";
 import CodeInspectorPanel from "@/components/CodeInspectorPanel";
 import DockerDesktopPanel from "@/components/DockerDesktopPanel";
+import { VaultPanel } from "@/components/VaultPanel";
 import {
   API_BASE,
   ArtifactContent,
@@ -43,7 +44,7 @@ import {
 
 type RunFilter = "all" | "build_new" | "ingest_existing" | "awaiting_approval" | "failed";
 type DetailTab = "artifacts" | "preview" | "git_diff";
-type AppView = "factory" | "inspector" | "docker";
+type AppView = "factory" | "inspector" | "docker" | "vault";
 
 export default function DashboardPage() {
   const [appView, setAppView] = useState<AppView>("factory");
@@ -746,6 +747,13 @@ export default function DashboardPage() {
             >
               Docker Desktop
             </button>
+            <button
+              type="button"
+              className={appView === "vault" ? "approve" : "secondary"}
+              onClick={() => setAppView("vault")}
+            >
+              Asset Vault
+            </button>
           </div>
           <div className="health-pill" title="FastAPI & MySQL live status">
             <span
@@ -782,6 +790,8 @@ export default function DashboardPage() {
           onProviderChange={setProvider}
           llmOverrides={llmOverrides}
         />
+      ) : appView === "vault" ? (
+        <VaultPanel currentRunId={selectedId} />
       ) : (
       <main className="layout">
         <aside className="stack">

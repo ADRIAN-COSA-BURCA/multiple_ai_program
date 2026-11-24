@@ -110,3 +110,21 @@ class GateDecision(IdMixin, CreatedAtMixin, Base):
     decided_by: Mapped[str] = mapped_column(String(100), default="human")
 
     run: Mapped[Run] = relationship(back_populates="gate_decisions")
+
+
+class VaultEntry(IdMixin, TimestampMixin, Base):
+    """Reusable, zero-token code module, UI component, or asset bundle."""
+
+    __tablename__ = "vault_entries"
+    __table_args__ = (MYSQL_TABLE_ARGS,)
+
+    name: Mapped[str] = mapped_column(String(200))
+    slug: Mapped[str] = mapped_column(String(120), unique=True, index=True)
+    category: Mapped[str] = mapped_column(String(50), index=True)
+    language: Mapped[str] = mapped_column(String(50), index=True)
+    tags: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    description: Mapped[str] = mapped_column(Text)
+    interface_contract: Mapped[str] = mapped_column(Text)
+    files: Mapped[dict[str, str]] = mapped_column(JSON)
+    is_builtin: Mapped[bool] = mapped_column(default=False)
+    is_active: Mapped[bool] = mapped_column(default=True, index=True)
