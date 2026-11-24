@@ -1,6 +1,6 @@
 # Personal AI Software Factory
 
-A multi-agent engineering platform built as a modular monolith (FastAPI, SQLAlchemy 2 async, MySQL 8.4, and LangGraph) designed to build new web applications from scratch as well as analyze, refactor, and improve existing codebases.
+A local-first, autonomous multi-agent software engineering platform built as a modular monolith (FastAPI, SQLAlchemy 2 async, MySQL 8.4, and LangGraph) with an isolated disposable test runner and a Next.js 15 dashboard. Designed to build production-grade web applications from scratch as well as forensically analyze, refactor, and repair existing codebases with automated verification and human approval gates.
 
 ## Roadmap & Current Progress
 
@@ -17,7 +17,137 @@ A multi-agent engineering platform built as a modular monolith (FastAPI, SQLAlch
 - [x] **Phase 7B: Ingest-to-Refactor (Apply Fixes on Existing Apps) & Diff Viewer** — Completed (86 backend tests + Next.js build + live Todo API acceptance verified)
 - [x] **Multi-Provider LLM Support & In-UI Key Overrides** — Completed (Gemini, OpenAI, Anthropic, Ollama, Offline Demo + ephemeral `X-LLM-*` headers)
 - [x] **Pre-Flight Analysis Gate, Blueprints & Folder Pickers** — Completed (94 backend tests + gated `POST /runs/analyze` + `blueprint.py` + folder upload/export)
+- [x] **Multi-Language Isolated Test Runner Profiles** — Completed (Python pytest, TS/JS `tsc --noEmit`, PHP lint, Java JUnit 5 Maven offline cache)
+- [x] **Upgrade 1: GitHub Remote Push & Sync with Token Sanitization** — Completed (One-click push to remote Git repositories)
+- [x] **Upgrade 4: In-Dashboard Live Web Preview** — Completed (Multi-device viewports: Desktop, Tablet, Mobile)
+- [x] **Upgrade 5: One-Click Step Rollback & Git Undo** — Completed (Instant rewind to any task checkpoint)
+- [x] **Requirements File Upload & Drag-and-Drop (.md, .txt)** — Completed (500k-char capacity + MySQL MEDIUMTEXT)
+- [ ] **Upgrade 2: Dedicated Auth & Identity Agent** — Planned & architected (OWASP-compliant AuthN/AuthZ)
+- [ ] **Upgrade 3: Universal Code & Asset Vault** — Planned (0-token reusable component & style injection)
 - [ ] **Phase 6D: Redis Job Queue & Qdrant Semantic Search** — Optional scale-up
+
+---
+
+## System Overview & Architecture
+
+The Personal AI Software Factory functions as a complete software engineering department running locally inside your workstation. Instead of generating unvalidated code snippets in a vacuum, it organizes autonomous LLM agents into an orchestrated pipeline where every decision, architecture document, code file, and test report is versioned, verified in an isolated container, and governed by human approval gates.
+
+```
+                           +----------------------------------------------------+
+                           |             Next.js 15 Web Dashboard               |
+                           |   (Runs, Gates, Diff Viewer, Live Preview, Push)   |
+                           +-------------------------+--------------------------+
+                                                     | HTTP / REST
+                                                     v
++----------------------------------------------------+--------------------------------------------------+
+|                                        FastAPI Core Gateway                                            |
+|                                                                                                        |
+|  +--------------------+   +-----------------------+   +--------------------+   +--------------------+  |
+|  |   LangGraph Hub    |   |  Pre-Flight Analysis  |   |   Git Versioning   |   |  Artifact Storage  |  |
+|  |   & Spoke Engine   |   |     Gate & Scanners   |   |   & Step Rollback  |   |   & Path Sandbox   |  |
+|  +---------+----------+   +-----------------------+   +--------------------+   +--------------------+  |
+|            |                                                                                           |
+|            v                                                                                           |
+|   +--------+---------------------------------------------------------------------------------------+   |
+|   | 9 Domain Agents: PM, Architect, Tech Lead, Backend, Frontend, QA, Security, Code Analyst, PA   |   |
+|   +------------------------------------------------------------------------------------------------+   |
++-------------------+-------------------------------------------------------------------+---------------+
+                    |                                                                   |
+                    | Snapshot Payload (HTTP)                                           | SQL (aiomysql)
+                    v                                                                   v
++-------------------+--------------------+                             +----------------+---------------+
+|     Hardened Isolated Test Runner      |                             |           MySQL 8.4            |
+| (Network: None, Read-Only, POSIX Caps) |                             | (Runs, Tasks, Artifacts, Gates)|
+|  Python | TypeScript | PHP | Java JUnit|                             +--------------------------------+
++----------------------------------------+
+```
+
+### The 9 Specialized Agents
+
+| Agent | Role | Input Sources | Primary Output Artifacts |
+|---|---|---|---|
+| **Prompt Analyst** | Pre-Flight Gatekeeper | User prompt, answers, optional repo scan | Requirement sufficiency score (`0-100`), clarifying Q&A, and stack recommendations. |
+| **Product Manager** | Requirements Architect | Approved prompt & clarified answers | `docs/prd.md` (goals, user stories, functional/non-functional scope). |
+| **Architect** | Systems & Data Architect | `docs/prd.md` + Engineering Blueprints | `docs/architecture.md` (components, data models, endpoints, stack decisions). |
+| **Tech Lead** | Task Planner & Coordinator | `docs/prd.md`, `docs/architecture.md`, `docs/repo_map.md` | `docs/tasks.md` (ordered, dependency-tracked implementation steps). |
+| **Backend Engineer** | Backend & API Implementer | Architecture, tasks, earlier code, repair feedback | Server source files (`app/`, `src/`, etc.), configs, database migrations, tests. |
+| **Frontend Engineer** | UI & Client Implementer | PRD, architecture, backend notes, UI blueprints | Client source files (`frontend/`), HTML/CSS/JS/React components, `docs/frontend.md`. |
+| **QA Verifier** | Automated Test & Repair Loop | Workspace files, test suites, isolated runner | `docs/test_report.md`, multi-cycle self-healing code repair patches (`v2`, `v3`). |
+| **Security Reviewer** | Application Security Auditor | Complete workspace source files | `docs/security_review.md` (OWASP Top 10, auth, injection, CORS, secret leakage). |
+| **Code Analyst** | Legacy Codebase Forensic Auditor | `docs/repo_map.md` (AST & symbol trees), user goal | `docs/gap_analysis.md` (code defects, missing tests, refactoring roadmap). |
+
+---
+
+## Two Core Engineering Pipelines
+
+### 1. Build From Scratch (`build_new`)
+Creates a full-stack, tested, and audited web application from raw requirements:
+```
+[Requirements File / Prompt]
+         │
+         ▼
+[1. Prompt Analyst] ──(Score < 85)──> [Clarifying Q&A Interactive Gate]
+         │ (Score >= 85)
+         ▼
+[2. Product Manager] ──> docs/prd.md
+         │
+         ▼
+[3. System Architect] ──> docs/architecture.md
+         │
+         ▼
+[HUMAN GATE: Design Review] ──(Changes Requested)──> [Rework Loop (v2/v3)]
+         │ (Approved)
+         ▼
+[4. Tech Lead] ──> docs/tasks.md
+         │
+         ▼
+[5. Backend Engineer] ──> Backend source files, configs, tests
+         │
+         ▼
+[6. Frontend Engineer] ──> Frontend UI (HTML5/CSS3/JS/Next.js/React)
+         │
+         ▼
+[7. QA Verifier] <──> [Isolated Test Runner] (Auto-repairs up to 2 cycles) ──> docs/test_report.md
+         │
+         ▼
+[8. Security Reviewer] ──> docs/security_review.md
+         │
+         ▼
+[Completed Run: Live Web Preview 👁️ | Step Rollback ↺ | Push to GitHub 🚀 | Download .zip 📦]
+```
+
+### 2. Ingest Existing Repository & Refactor (`ingest_existing`)
+Audits and repairs legacy codebases without touching original source files until explicitly commanded:
+```
+[Local Folder / Git URL]
+         │
+         ▼
+[Repository Intake & AST Walk] ──> docs/repo_map.md (Classes, methods, imports, routes)
+         │
+         ▼
+[Code Analyst Forensic Audit] ──> docs/gap_analysis.md (Defect identification, test gaps)
+         │
+         ▼
+[HUMAN GATE: Gap Review] ──(Approved)──> [Tech Lead] ──> docs/tasks.md
+         │
+         ▼
+[Audit Completed — "AUDIT ONLY" State]
+         │
+         ▼ (User clicks "Apply Approved Fix Plan")
+[Disposable Working Copy (work/)] ──> Record Git Baseline Commit
+         │
+         ▼
+[Baseline Test Run (Isolated Runner)] ──> e.g. 11 passed, 3 failed
+         │
+         ▼
+[Backend Scoped Repair] (Strictly rejects out-of-scope paths, test tampering, symlinks)
+         │
+         ▼
+[Final Test Run (Isolated Runner)] ──> e.g. 14 passed, 0 failed
+         │
+         ▼
+[Dashboard Git Diff Tab] ──> Line-by-line hunks, test-file indicators, Copy/Download patch
+```
 
 ---
 
@@ -343,66 +473,123 @@ Added **OpenAI**, **Anthropic Claude**, and **Ollama (local)** alongside Google 
 
 ## Multi-Language Isolated Test Runner Profiles (Completed)
 
-The isolated disposable test runner (`src/factory/runner_service.py`) executes snapshots without network access:
-- **Python:** Runs `pytest -q` or `python -m unittest` with memory and CPU bounds.
-- **TypeScript / JavaScript:** Detects `tsconfig.json` and runs `tsc --noEmit`. Uses `classify_tsc_output` to cleanly distinguish missing dependencies (`TS2307`/`TS2688`, reported safely as `not_run`) from real code syntax/type errors (`failed`). Runs `npm test` when `node_modules` is present; flags missing `node_modules` as `not_run`.
-- **PHP:** Runs `php -l` syntax validation across all `.php` files.
-- **Java:** Pre-warmed offline Maven cache (`/opt/m2-cache`) with JUnit 5 and `maven-surefire-plugin:3.2.5`. Executes `mvn -o -B -q -Dmaven.repo.local=/opt/m2-cache test` for JUnit 5 projects. Reports `not_run` cleanly when dependencies fall outside the offline cache or when Gradle is used; falls back to `javac` compilation check for plain Java files.
+The isolated disposable test runner (`src/factory/runner_service.py`) executes project snapshots inside a dedicated, hardened Linux container without network access or host privileges:
 
-## Upgrade 1: GitHub Remote Push & Sync (Completed)
+```
++-----------------------------------------------------------------------------------------+
+|                              Hardened Test Runner Container                              |
+|  - Network: runner_net (internal: true, ZERO external internet access)                  |
+|  - Filesystem: read_only: true with ephemeral /tmp tmpfs (size=128m, nosuid, nodev)     |
+|  - Limits: mem_limit: 1g, cpus: 1.0, pids_limit: 128, no-new-privileges: true          |
+|  - Isolation: No Docker socket, no MySQL access, no host source mount, no API secrets    |
++-----------------------------------------------------------------------------------------+
+```
 
-Allows one-click linking and pushing of generated or refactored workspace commits directly to GitHub:
-- **Git Engine (`src/factory/tools/git.py`):** `push_to_remote(...)` pushes HEAD to any remote Git repository. Uses ephemeral in-memory authenticated URLs (`https://x-access-token:<pat>@...`) that are never written to disk or `.git/config`. Error messages automatically scrub personal access tokens via `sanitize_git_output(...)`.
-- **API (`POST /runs/{run_id}/push-github`):** Accepts `repo_url`, `branch` (default `main`), optional `token` (falls back to `GITHUB_TOKEN` from `.env`), and `force` flag.
-- **Web UI (`web/app/page.tsx`, `web/lib/api.ts`):** Added a **"Push to GitHub..."** action button in the run viewer. Opens a clean modal dialog with repository URL, branch, optional PAT, and force push toggle, with live status and error alerts.
+### Supported Language Test Profiles:
 
-## Upgrade 4: In-Dashboard Live Web Preview (Completed)
+1. **Python (`pytest` & `unittest`)**:
+   - Executes `pytest -q --tb=short -p no:cacheprovider` or `python -m unittest`.
+   - Parses detailed counts: `passed`, `failed`, `errors`, and `skipped`.
+   - Enforces execution timeouts (60 seconds) and memory bounds via POSIX `setrlimit`.
 
-Interactive live rendering of generated web applications directly in the dashboard:
-- **API Endpoints (`src/factory/api/routers/runs.py`):** 
-  - `GET /runs/{run_id}/preview-status`: Probes for entry points (`frontend/index.html`, `index.html`, or any generated HTML file).
-  - `GET /runs/{run_id}/preview` & `GET /runs/{run_id}/preview/{subpath:path}`: Serves entry HTML and linked static assets (CSS, JS, images, fonts) with appropriate MIME types, `Content-Security-Policy` sandbox framing permissions, and path traversal guards.
-- **Interactive UI (`web/components/LivePreview.tsx`, `web/app/page.tsx`):**
-  - Added a dedicated **"Live Preview 👁️"** tab in the project inspector whenever HTML files exist.
-  - Multi-viewport switcher: **Desktop (100%)**, **Tablet (768px)**, and **Mobile (375px)** device preview frames.
-  - Quick actions: **Reload Live Preview**, **Open in Standalone Tab**, and entry point indicator.
+2. **TypeScript & JavaScript (`tsc` & `npm test`)**:
+   - Automatically detects `tsconfig.json` or `package.json`.
+   - Runs `tsc --noEmit` to verify type safety and compile readiness.
+   - **Intelligent Error Classifier (`classify_tsc_output`)**: Distinguishes missing third-party packages (`TS2307`/`TS2688`, reported safely as `not_run` without penalizing the agent) from genuine code syntax and typing bugs (`failed`).
+   - Runs `npm test` when `node_modules` is present in the snapshot; flags missing `node_modules` cleanly as `not_run`.
 
-## Upgrade 5: One-Click Step Rollback & Undo (Completed)
+3. **PHP (`php -l`)**:
+   - Traverses the project and executes `php -l` lint checks on all `.php` files.
+   - Catches syntax errors, unmatched braces, and deprecations before deployment.
 
-Instant rewind of workspace files and task progression to any previous agent checkpoint:
-- **Git Engine (`src/factory/tools/git.py`):**
-  - `rollback_to(commit_hash)`: Executes `git reset --hard` to the target commit and `git clean -fd` to remove all subsequent files, while archiving a safe `backup-before-rollback` branch ref.
-  - `find_commit_for_task(sequence)` & `log_entries()`: Maps each task sequence to its exact Git commit hash.
-- **API Endpoints (`src/factory/api/routers/runs.py`):**
-  - `GET /runs/{run_id}/checkpoints`: Returns the full chronological list of Git commits and task steps with hashes and timestamps.
-  - `POST /runs/{run_id}/rollback`: Reverts the physical workspace files, removes DB artifacts generated by subsequent tasks, resets subsequent tasks back to `pending`, and updates run status so execution can be retried or resumed from that exact checkpoint.
-- **Web UI (`web/app/page.tsx`, `web/lib/api.ts`):**
-  - Added an inline **"↺ Revert to this step"** action button on every completed task in the Tasks timeline.
-  - Prompts for confirmation before rewinding the workspace and automatically refreshes artifacts, tasks, and preview state.
-
-## Later roadmap
-
-- **Upgrade 2:** Dedicated Auth & Identity Agent (OWASP-compliant AuthN/AuthZ).
-- **Upgrade 3:** Universal Code & Asset Vault (0-token CSS/JS/Python snippet injection).
-- **Optional scale-up:** Revisit Redis and Qdrant when workload or repository size warrants them.
-
-
-
-
+4. **Java (`JUnit 5` & `Maven` with Offline Cache)**:
+   - Includes a pre-warmed offline Maven local repository (`/opt/m2-cache`) containing `junit-jupiter:5.10.2` and `maven-surefire-plugin:3.2.5`.
+   - Executes offline Maven test runs: `mvn -o -B -q -Dmaven.repo.local=/opt/m2-cache test`.
+   - Reports `not_run` cleanly when external dependencies fall outside the offline cache or when Gradle is used; falls back to `javac` compile checks for standalone Java classes.
 
 ---
 
+## Upgrade 1: GitHub Remote Push & Sync (Completed)
 
+Allows one-click linking and pushing of generated or refactored workspace commits directly to any remote Git repository (GitHub, GitLab, internal Gitea):
 
+- **Git Engine (`src/factory/tools/git.py`)**:
+  - `push_to_remote(...)`: Pushes the current workspace HEAD commit to the designated remote repository and branch.
+  - **Zero Disk Leakage**: Injects Personal Access Tokens (PAT) into the Git transport URL in-memory only (`https://x-access-token:<pat>@github.com/...`). Credentials are never written to disk or `.git/config`.
+  - **Token Sanitization (`sanitize_git_output`)**: Automatically intercepts and strips PATs from all stdout and stderr streams via regex masking (`https://***@...`), guaranteeing that tokens never appear in logs or API error responses.
+- **REST API (`POST /runs/{run_id}/push-github`)**:
+  - Accepts `repo_url`, `branch` (default `main`), optional `token` (falls back to `GITHUB_TOKEN` from `.env`), and `force` flag.
+  - Returns `200` with the confirmed commit hash and status message upon success.
+- **Dashboard Modal (`web/app/page.tsx`, `web/lib/api.ts`)**:
+  - Click **"Push to GitHub..."** in the run inspector to open a clean modal.
+  - Pre-fills branch and token from session/env. Provides an explicit **Force Push** warning toggle and real-time push status alerts.
 
+---
 
+## Upgrade 4: In-Dashboard Live Web Preview (Completed)
+
+Interactive live rendering of generated web applications directly inside the Next.js dashboard without opening external ports:
+
+- **API Endpoints (`src/factory/api/routers/runs.py`)**:
+  - `GET /runs/{run_id}/preview-status`: Probes the workspace for standard entry points (`frontend/index.html`, `index.html`, or any generated HTML document).
+  - `GET /runs/{run_id}/preview` & `GET /runs/{run_id}/preview/{subpath:path}`: Streams entry HTML and all linked static assets (CSS, JS, images, SVG, fonts) with strict path traversal guards.
+  - **Security Headers**: Injects `Content-Security-Policy: frame-ancestors 'self' http://localhost:3000` to allow dashboard iframe embedding while blocking unauthorized clickjacking.
+- **Interactive UI (`web/components/LivePreview.tsx`, `web/app/page.tsx`)**:
+  - Automatically activates the **"Live Preview 👁️"** tab whenever HTML artifacts exist.
+  - **Responsive Viewport Toggles**:
+    - **Desktop**: Full-width fluid responsive view (100%).
+    - **Tablet**: Fixed 768px frame for iPad/tablet layout testing.
+    - **Mobile**: Fixed 375px frame for modern smartphone layout testing.
+  - Quick actions include **Reload Live Preview**, **Open in Standalone Tab**, and active entry point indicator.
+
+---
+
+## Upgrade 5: One-Click Step Rollback & Undo (Completed)
+
+Instant rewind of physical workspace files and task progression to any previous agent checkpoint:
+
+- **Git Checkpoint Engine (`src/factory/tools/git.py`)**:
+  - `rollback_to(commit_hash)`: Executes `git reset --hard` to the target commit and `git clean -fd` to remove all subsequent files. Automatically archives a safe `backup-before-rollback` branch reference so no work is permanently lost.
+  - `find_commit_for_task(sequence)` & `log_entries()`: Maps each task sequence to its exact Git commit hash.
+- **REST API (`POST /runs/{run_id}/rollback` & `GET /runs/{run_id}/checkpoints`)**:
+  - `GET /runs/{run_id}/checkpoints`: Returns the full chronological list of Git commits and task steps with hashes and timestamps.
+  - `POST /runs/{run_id}/rollback`: Reverts the physical workspace files, removes DB artifacts generated by subsequent tasks, resets subsequent tasks back to `pending`, and updates run status so execution can be retried or resumed from that exact checkpoint.
+- **Dashboard Timeline Action (`web/app/page.tsx`, `web/lib/api.ts`)**:
+  - An inline **"↺ Revert to this step"** button appears next to every completed task in the timeline.
+  - Displays a confirmation prompt explaining the rewind, resets the UI state, and allows you to adjust requirements or retry steps from that point forward.
+
+---
+
+## Requirements File Upload & Drag-and-Drop (.md, .txt) (Completed)
+
+Eliminates manual prompt typing for comprehensive specifications, product briefs, and user stories:
+
+- **Direct UI Ingestion (`web/app/page.tsx`)**:
+  - **File Upload Button**: `📄 Upload File (.md, .txt)` button opens your native file dialog and accepts `.md`, `.markdown`, `.txt`, `.text`, `.rst`, and `.json`.
+  - **Direct Drag & Drop**: Dragging a markdown or text file directly over the prompt textarea activates a visual drop zone with active border highlighting; dropping the file loads it immediately.
+  - **File Metadata Badge**: Displays `📋 Loaded from <filename> (<size> KB · <count> chars) [✕]` with a one-click dismiss button.
+  - **Live Character Counter**: Displays active character counts up to 500,000 characters (e.g. `24,180 / 500,000 characters`).
+  - **In-Place Editing**: You can review, edit, or append to the loaded requirements directly in the textarea before clicking **1. Analyze Requirements**.
+- **Backend & Database Capacity Expansion**:
+  - `RunCreate.prompt` and `PromptAnalyzeRequest.prompt` limits expanded from 20,000 to **500,000 characters** (~75,000–100,000 words), easily accommodating enterprise multi-module specifications and PRDs.
+  - Upgraded MySQL's `runs.prompt` column to `MEDIUMTEXT` (16 MB capacity) via Alembic migration `0004` with cross-engine batch alteration for SQLite and MySQL.
+
+---
+
+## Later Roadmap
+
+- **Upgrade 2: Dedicated Auth & Identity Agent**: Autonomous generation of OWASP-compliant Authentication & Authorization tailored to the selected architecture tier (JWT + HTTP-only cookies, bcrypt/argon2 hashing, RBAC, OAuth2/OIDC, session guards).
+- **Upgrade 3: Universal Code & Asset Vault**: Reusable, token-free design systems, UI components, responsive layouts, and backend modules injected into agent prompts at zero LLM token cost.
+- **Phase 6D: Optional Scale-Up**: Redis job queue and Qdrant semantic codebase search for massive multi-million LOC enterprise repositories.
+
+---
 
 ## Quick Start (Windows PowerShell, Docker Desktop Running)
 
 ```powershell
 cd C:\multiple_ai_program
-.\scripts\up.ps1      # builds, starts mysql + api, runs alembic upgrade head, calls /health
-.\scripts\test.ps1    # ruff check + pytest inside the api container
+.\scripts\up.ps1      # builds, starts all 4 containers, runs alembic upgrade head, checks /health
+.\scripts\test.ps1    # ruff check + pytest (112 tests) inside the api container
 .\scripts\down.ps1    # stop (add -Volumes to wipe the database)
 ```
 
@@ -413,24 +600,27 @@ If PowerShell blocks scripts: `Set-ExecutionPolicy -Scope CurrentUser RemoteSign
 ```powershell
 Copy-Item .env.example .env
 docker compose up -d --build
-docker compose ps                                   # both services (healthy)
+docker compose ps                                   # all 4 services healthy
 docker compose exec api alembic upgrade head
 docker compose exec mysql mysql -ufactory -pchange_me factory -e "SHOW TABLES;"
 Invoke-RestMethod http://localhost:8000/health      # status=ok, db=ok
 docker compose exec api ruff check .
-docker compose exec api pytest -v
+docker compose exec api pytest -v                   # 112 passed
+docker compose exec web npm run typecheck           # tsc --noEmit
 ```
 
-With `uv` installed on the host you can also run `uv run pytest` and `uv run ruff check .` directly.
+## Running Container Services & Ports
 
-## Ports
+| Service | Container Name | Host Port / URL | Internal Port | Description |
+|---|---|---|---|---|
+| **Web UI** | `ai-factory-web-1` | http://localhost:3000 | `3000` | Next.js 15 dashboard, Live Preview, Diff Viewer |
+| **API Gateway** | `ai-factory-api-1` | http://localhost:8000 (docs: `/docs`) | `8000` | FastAPI modular monolith, LangGraph orchestrator |
+| **Isolated Runner**| `ai-factory-runner-1`| *Internal network only* | `8090` | Hardened disposable multi-language test runner |
+| **MySQL DB** | `ai-factory-mysql-1` | `localhost:3307` | `3306` | MySQL 8.4 database (`runs`, `tasks`, `artifacts`, `gates`) |
 
-- **Web UI:** http://localhost:3000
-- **API:** http://localhost:8000 (interactive docs at `/docs`)
-- **MySQL:** `localhost:3307` (user `factory`, password from `.env`)
+## Engineering & Security Notes
 
-## Engineering Notes
-
-- Python 3.12 is pinned in the container; the virtualenv lives at `/opt/venv` inside the image so the bind-mounted source never contains Windows-built packages.
-- Hot reload uses polling (`WATCHFILES_FORCE_POLLING=true`) because native file-watch events do not reliably cross the Windows-to-Docker bind-mount boundary.
-- Line endings are normalized to LF by `.gitattributes` (PowerShell scripts stay CRLF).
+- **Python 3.12 Virtualenv**: Pinned in containers at `/opt/venv`; host bind mounts never contain container binaries.
+- **Hot Reload**: Configured with polling (`WATCHFILES_FORCE_POLLING=true` and `WATCHPACK_POLLING=true`) to cross the Windows-to-Docker bind-mount boundary reliably.
+- **LF Line Endings**: Normalized to LF by `.gitattributes` (PowerShell scripts stay CRLF).
+- **Sandbox Boundary**: The API process cannot escape `workspaces/<run_id>/`; tests run inside the disposable `runner` container on an isolated internal network without Docker socket access or internet access.
