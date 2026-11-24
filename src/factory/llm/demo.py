@@ -280,6 +280,30 @@ DEMO_RESPONSES: dict[str, dict[str, Any]] = {
         ],
         "run_instructions": _RUN,
     },
+    "CodeInspectionOutput": {
+        "detected_language": "python",
+        "health_score": 78,
+        "summary": (
+            "Code is mostly clear, with minor formatting and hardening opportunities "
+            "(offline demo output)."
+        ),
+        "findings": [
+            {
+                "category": "maintainability",
+                "severity": "low",
+                "line": 1,
+                "title": "Add explicit type annotations and error handling",
+                "explanation": "Explicit types improve readability and static verification.",
+                "suggestion": "Annotate function parameters and return types.",
+            }
+        ],
+        "upgrade_suggestions": [
+            "Validate external inputs at the boundary.",
+            "Keep functions small and single-responsibility.",
+        ],
+        "improved_code": "def example(value: str) -> str:\n    return value.strip()\n",
+        "rewrite_notes": "Added type hints and whitespace normalization (offline demo output).",
+    },
 }
 
 

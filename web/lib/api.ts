@@ -461,5 +461,68 @@ export function iterateRun(
   });
 }
 
+export type InspectionScope = "full_file" | "partial_snippet";
+
+export interface StaticDiagnostic {
+  tool: string;
+  severity: "error" | "warning" | "info";
+  line: number | null;
+  message: string;
+}
+
+export interface InspectionFinding {
+  category:
+    | "syntax_bug"
+    | "security"
+    | "alignment_formatting"
+    | "performance"
+    | "maintainability";
+  severity: "critical" | "high" | "medium" | "low" | "info";
+  line: number | null;
+  title: string;
+  explanation: string;
+  suggestion: string;
+}
+
+export interface CodeInspectPayload {
+  code: string;
+  filename?: string | null;
+  language?: string;
+  scope?: InspectionScope;
+  focus?: string[];
+  instruction?: string | null;
+  include_rewrite?: boolean;
+}
+
+export interface CodeInspectResult {
+  detected_language: string;
+  filename: string | null;
+  scope: InspectionScope;
+  health_score: number;
+  summary: string;
+  static_diagnostics: StaticDiagnostic[];
+  findings: InspectionFinding[];
+  upgrade_suggestions: string[];
+  improved_code: string;
+  rewrite_notes: string;
+  unified_diff: string;
+  prompt_tokens: number;
+  completion_tokens: number;
+  estimated_cost_usd: string;
+}
+
+export function inspectCode(
+  payload: CodeInspectPayload,
+  provider?: LlmProviderOption,
+  overrides?: LlmOverrides
+): Promise<CodeInspectResult> {
+  const q = provider ? `?provider=${encodeURIComponent(provider)}` : "";
+  return request<CodeInspectResult>(`/inspect${q}`, {
+    method: "POST",
+    headers: buildLlmHeaders(overrides),
+    body: JSON.stringify(payload),
+  });
+}
+
 
 

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MarkdownView } from "@/components/MarkdownView";
 import { LivePreview } from "@/components/LivePreview";
+import CodeInspectorPanel from "@/components/CodeInspectorPanel";
 import {
   API_BASE,
   ArtifactContent,
@@ -41,8 +42,10 @@ import {
 
 type RunFilter = "all" | "build_new" | "ingest_existing" | "awaiting_approval" | "failed";
 type DetailTab = "artifacts" | "preview" | "git_diff";
+type AppView = "factory" | "inspector";
 
 export default function DashboardPage() {
+  const [appView, setAppView] = useState<AppView>("factory");
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [showIterateBox, setShowIterateBox] = useState(false);
   const [iterateInstruction, setIterateInstruction] = useState("");
@@ -718,6 +721,22 @@ export default function DashboardPage() {
           <div className="subtitle">Multi-agent pipeline dashboard</div>
         </div>
         <div className="row">
+          <div className="row" style={{ gap: 4 }}>
+            <button
+              type="button"
+              className={appView === "factory" ? "approve" : "secondary"}
+              onClick={() => setAppView("factory")}
+            >
+              Factory Pipelines
+            </button>
+            <button
+              type="button"
+              className={appView === "inspector" ? "approve" : "secondary"}
+              onClick={() => setAppView("inspector")}
+            >
+              Code Inspector
+            </button>
+          </div>
           <div className="health-pill" title="FastAPI & MySQL live status">
             <span
               className={`health-dot ${health?.status === "ok" && health?.db === "ok" ? "ok" : "error"}`}
@@ -740,6 +759,13 @@ export default function DashboardPage() {
         </div>
       </header>
 
+      {appView === "inspector" ? (
+        <CodeInspectorPanel
+          provider={provider}
+          onProviderChange={setProvider}
+          llmOverrides={llmOverrides}
+        />
+      ) : (
       <main className="layout">
         <aside className="stack">
           <section className="card">
@@ -1782,6 +1808,7 @@ export default function DashboardPage() {
           )}
         </section>
       </main>
+      )}
 
       {showGitHubModal && (
         <div className="modal-backdrop" onClick={() => !gitHubBusy && setShowGitHubModal(false)}>
