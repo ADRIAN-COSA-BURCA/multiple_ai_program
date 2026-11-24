@@ -34,6 +34,18 @@ def test_run_create_forbids_unknown_fields():
         RunCreate(project_name="todo-api", prompt="x", unexpected=True)
 
 
+def test_run_create_supports_large_prompt_requirements():
+    # Supports up to 500,000 chars for comprehensive markdown/text requirement files
+    large_prompt = "# Enterprise Specification\n\n" + ("Section content.\n" * 5000)  # ~85k chars
+    run = RunCreate(project_name="todo-api", prompt=large_prompt)
+    assert len(run.prompt) > 80_000
+
+    # Over 500k characters should be rejected
+    too_large = "x" * 500_001
+    with pytest.raises(ValidationError):
+        RunCreate(project_name="todo-api", prompt=too_large)
+
+
 def test_task_create_rejects_duplicate_dependencies():
     dep = uuid.uuid4()
     with pytest.raises(ValidationError):

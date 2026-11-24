@@ -15,7 +15,7 @@ PROJECT_NAME_PATTERN = r"^[a-z0-9][a-z0-9_-]{1,98}[a-z0-9]$"
 
 class RunCreate(FactoryModel):
     project_name: str = Field(pattern=PROJECT_NAME_PATTERN, description="Slug, e.g. 'todo-api'")
-    prompt: str = Field(min_length=1, max_length=20_000)
+    prompt: str = Field(min_length=1, max_length=500_000)
     mode: RunMode = RunMode.BUILD_NEW
     source_path: str | None = Field(
         default=None,
@@ -155,7 +155,7 @@ class RunDiffRead(FactoryModel):
 
 class PromptAnalyzeRequest(FactoryModel):
     project_name: str = Field(default="my-project", min_length=1, max_length=100)
-    prompt: str = Field(min_length=1, max_length=20_000)
+    prompt: str = Field(min_length=1, max_length=500_000)
     mode: RunMode = RunMode.BUILD_NEW
     source_path: str | None = Field(default=None, max_length=500)
     answers: dict[str, str] = Field(default_factory=dict)

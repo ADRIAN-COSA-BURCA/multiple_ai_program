@@ -69,6 +69,9 @@ export default function DashboardPage() {
   const [rememberInSession, setRememberInSession] = useState(false);
   const [sourcePath, setSourcePath] = useState("");
   const [prompt, setPrompt] = useState("");
+  const [promptFileMeta, setPromptFileMeta] = useState<{ name: string; size: number } | null>(null);
+  const [isDraggingPromptFile, setIsDraggingPromptFile] = useState(false);
+  const promptFileInputRef = useRef<HTMLInputElement | null>(null);
   const [analysis, setAnalysis] = useState<PromptAnalysis | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -366,6 +369,57 @@ export default function DashboardPage() {
     }
   }
 
+  function handlePromptFileUpload(file: File) {
+    const validExtensions = [".md", ".markdown", ".txt", ".text", ".rst", ".json", ".yaml", ".yml"];
+    const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+    const isTextMime = file.type.startsWith("text/") || file.type === "application/json";
+    if (!validExtensions.includes(ext) && !isTextMime) {
+      setError(`Unsupported requirements file: "${file.name}". Please upload a Markdown (.md) or text (.txt) file.`);
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError(`File "${file.name}" is too large (${(file.size / (1024 * 1024)).toFixed(1)} MB). Limit is 5 MB.`);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const text = e.target?.result;
+      if (typeof text === "string") {
+        setPrompt(text);
+        setPromptFileMeta({ name: file.name, size: file.size });
+        setAnalysis(null);
+        setError(null);
+      }
+    };
+    reader.onerror = () => {
+      setError(`Failed to read "${file.name}".`);
+    };
+    reader.readAsText(file, "UTF-8");
+  }
+
+  function handlePromptDragOver(e: React.DragEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingPromptFile(true);
+  }
+
+  function handlePromptDragLeave(e: React.DragEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingPromptFile(false);
+  }
+
+  function handlePromptDrop(e: React.DragEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingPromptFile(false);
+    const files = e.dataTransfer.files;
+    if (files && files.length > 0) {
+      handlePromptFileUpload(files[0]);
+    }
+  }
+
   async function handleSaveToFolder() {
     if (!detail) return;
     setError(null);
@@ -470,6 +524,7 @@ export default function DashboardPage() {
       });
       await startRun(created.id, provider, llmOverrides);
       setPrompt("");
+      setPromptFileMeta(null);
       setAnalysis(null);
       setAnswers({});
       setUploadStatus(null);
@@ -848,19 +903,140 @@ export default function DashboardPage() {
               )}
 
               <div>
-                <label htmlFor="prompt">
-                  {mode === "ingest_existing" ? "Improvement / audit goal" : "Application prompt"}
-                </label>
-                <textarea
-                  id="prompt"
-                  value={prompt}
-                  onChange={(e) => {
-                    setPrompt(e.target.value);
-                    setAnalysis(null);
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                  <label htmlFor="prompt" style={{ marginBottom: 0 }}>
+                    {mode === "ingest_existing" ? "Improvement / audit goal" : "Application prompt"}
+                  </label>
+                  <div>
+                    <input
+                      type="file"
+                      ref={promptFileInputRef}
+                      style={{ display: "none" }}
+                      accept=".md,.markdown,.txt,.text,.rst,.json"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          handlePromptFileUpload(file);
+                          e.target.value = "";
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="secondary"
+                      style={{
+                        fontSize: "12px",
+                        padding: "3px 8px",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        cursor: "pointer",
+                      }}
+                      onClick={() => promptFileInputRef.current?.click()}
+                      title="Upload requirements from a .md or .txt file"
+                    >
+                      📄 Upload File (.md, .txt)
+                    </button>
+                  </div>
+                </div>
+
+                {promptFileMeta && (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      background: "var(--panel-alt)",
+                      border: "1px solid var(--accent)",
+                      borderRadius: "6px",
+                      padding: "6px 10px",
+                      marginBottom: "8px",
+                      fontSize: "12px",
+                      color: "var(--text)",
+                    }}
+                  >
+                    <span>
+                      📋 Loaded from <strong>{promptFileMeta.name}</strong> ({(promptFileMeta.size / 1024).toFixed(1)} KB · {prompt.length.toLocaleString()} chars)
+                    </span>
+                    <button
+                      type="button"
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: "var(--danger)",
+                        cursor: "pointer",
+                        fontWeight: 700,
+                        padding: "0 4px",
+                      }}
+                      onClick={() => setPromptFileMeta(null)}
+                      title="Dismiss file attachment badge"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+
+                <div
+                  onDragOver={handlePromptDragOver}
+                  onDragLeave={handlePromptDragLeave}
+                  onDrop={handlePromptDrop}
+                  style={{
+                    position: "relative",
+                    borderRadius: "6px",
+                    outline: isDraggingPromptFile ? "2px dashed var(--accent)" : "none",
+                    outlineOffset: "2px",
                   }}
-                  placeholder="Describe what to build or analyze..."
-                  required
-                />
+                >
+                  <textarea
+                    id="prompt"
+                    value={prompt}
+                    onChange={(e) => {
+                      setPrompt(e.target.value);
+                      setAnalysis(null);
+                      if (!e.target.value.trim()) {
+                        setPromptFileMeta(null);
+                      }
+                    }}
+                    placeholder={
+                      isDraggingPromptFile
+                        ? "Drop your requirements .md or .txt file here..."
+                        : "Describe what to build or analyze, or upload / drag & drop a .md or .txt requirements file..."
+                    }
+                    rows={8}
+                    required
+                  />
+                  {isDraggingPromptFile && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        backgroundColor: "rgba(15, 23, 42, 0.88)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        borderRadius: "6px",
+                        color: "var(--accent)",
+                        fontWeight: 600,
+                        fontSize: "14px",
+                        pointerEvents: "none",
+                      }}
+                    >
+                      📥 Drop your .md or .txt file here to load requirements
+                    </div>
+                  )}
+                </div>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    marginTop: "4px",
+                    fontSize: "11px",
+                    color: "var(--muted)",
+                  }}
+                >
+                  <span>Supports Markdown (.md) and plain text (.txt) specifications</span>
+                  {prompt.length > 0 && <span>{prompt.length.toLocaleString()} / 500,000 characters</span>}
+                </div>
               </div>
 
               <div className="row">

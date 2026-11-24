@@ -128,3 +128,43 @@ async def test_upload_source_browse_sources_and_list_run_files(client):
     files_body = files_resp.json()
     assert files_body["workspace_path"] == f"workspaces/{run_id}"
     assert any(f["path"] == "docs/prd.md" for f in files_body["files"])
+
+
+async def test_analyze_and_create_accepts_uploaded_large_markdown_prompt(client):
+    # Simulates uploading a comprehensive 50,000+ character markdown requirements file
+    sections = [
+        f"## Module {i}: Service\nDetailed spec for service {i} with endpoints & validation."
+        for i in range(1, 1000)
+    ]
+    markdown_requirements = "# Comprehensive Project Specification\n\n" + "\n\n".join(sections)
+    assert len(markdown_requirements) > 50_000
+
+    # Analyze large markdown requirements
+    r = await client.post(
+        "/runs/analyze",
+        json={
+            "project_name": "enterprise-spec",
+            "prompt": markdown_requirements,
+            "mode": "build_new",
+        },
+    )
+    assert r.status_code == 200
+    data = r.json()
+    assert data["readiness_score"] >= 0
+
+    # Create run with large markdown requirements
+    created = await client.post(
+        "/runs",
+        json={
+            "project_name": "enterprise-spec",
+            "prompt": markdown_requirements,
+            "mode": "build_new",
+        },
+    )
+    assert created.status_code == 201
+    run_id = created.json()["id"]
+
+    # Verify run persisted prompt accurately
+    run_resp = await client.get(f"/runs/{run_id}")
+    assert run_resp.status_code == 200
+    assert len(run_resp.json()["prompt"]) == len(markdown_requirements)
