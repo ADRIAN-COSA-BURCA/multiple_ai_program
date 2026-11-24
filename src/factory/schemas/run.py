@@ -276,4 +276,16 @@ class CheckpointsResponse(FactoryModel):
     checkpoints: list[CheckpointItem] = Field(default_factory=list)
 
 
+class IterateRunRequest(FactoryModel):
+    instruction: str = Field(
+        min_length=3,
+        max_length=50_000,
+        description="Follow-up feature, upgrade, or bug-fix instruction for this workspace",
+    )
+    target_files: list[str] | None = Field(
+        default=None,
+        description="Optional list of relative file paths to prioritize for editing",
+    )
+
+
 

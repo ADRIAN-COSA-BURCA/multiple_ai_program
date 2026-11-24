@@ -29,6 +29,7 @@ import {
   getRun,
   getRunDiff,
   getRunFiles,
+  iterateRun,
   listRuns,
   pushToGitHub,
   resumeRun,
@@ -43,6 +44,8 @@ type DetailTab = "artifacts" | "preview" | "git_diff";
 
 export default function DashboardPage() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [showIterateBox, setShowIterateBox] = useState(false);
+  const [iterateInstruction, setIterateInstruction] = useState("");
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [filter, setFilter] = useState<RunFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -565,6 +568,28 @@ export default function DashboardPage() {
       await refreshRuns();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not apply approved fixes");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleIterateRun() {
+    if (!detail) return;
+    const text = iterateInstruction.trim();
+    if (text.length < 3) {
+      setError("Please describe the feature or modification you want to apply.");
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      await iterateRun(detail.id, text, provider, undefined, llmOverrides);
+      setIterateInstruction("");
+      setShowIterateBox(false);
+      await refreshDetail(detail.id);
+      await refreshRuns();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not apply follow-up changes");
     } finally {
       setBusy(false);
     }
@@ -1219,6 +1244,17 @@ export default function DashboardPage() {
                         Retry Failed Step
                       </button>
                     )}
+                    {(detail.status === "completed" || detail.status === "failed") &&
+                      detail.artifacts.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowIterateBox((v) => !v)}
+                          disabled={busy}
+                          title="Add a new feature or modify files in this workspace using surgical patches"
+                        >
+                          {showIterateBox ? "Hide Iterate" : "Add Feature / Modify"}
+                        </button>
+                      )}
                     {detail.artifacts.length > 0 && (
                       <>
                         <button
@@ -1276,6 +1312,45 @@ export default function DashboardPage() {
                   <strong>Tokens:</strong> {detail.prompt_tokens} in / {detail.completion_tokens}{" "}
                   out · <strong>Estimated cost:</strong> ${detail.estimated_cost_usd}
                 </div>
+
+                {showIterateBox &&
+                  (detail.status === "completed" || detail.status === "failed") && (
+                    <div className="gate-banner stack">
+                      <div>
+                        <strong>Iterate on Workspace (Add Feature / Modify)</strong>
+                        <div className="muted">
+                          Describe a follow-up feature, UI tweak, or bug fix. The factory will
+                          apply surgical patches, re-verify in the isolated runner, and create a
+                          new Git checkpoint.
+                        </div>
+                      </div>
+                      <textarea
+                        rows={3}
+                        value={iterateInstruction}
+                        onChange={(e) => setIterateInstruction(e.target.value)}
+                        placeholder="e.g. Add a dark mode toggle in the navbar and a responsive pricing section..."
+                        disabled={busy}
+                      />
+                      <div className="row">
+                        <button
+                          type="button"
+                          className="approve"
+                          onClick={() => void handleIterateRun()}
+                          disabled={busy || iterateInstruction.trim().length < 3}
+                        >
+                          Apply Follow-Up Changes
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => setShowIterateBox(false)}
+                          disabled={busy}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                 {detail.status === "awaiting_approval" && (
                   <div className="gate-banner stack">

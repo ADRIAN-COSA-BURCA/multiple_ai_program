@@ -443,5 +443,23 @@ export function rollbackRun(
   });
 }
 
+export function iterateRun(
+  runId: string,
+  instruction: string,
+  provider?: LlmProviderOption,
+  targetFiles?: string[] | null,
+  overrides?: LlmOverrides
+): Promise<RunSummary> {
+  const q = provider ? `?provider=${encodeURIComponent(provider)}` : "";
+  return request<RunSummary>(`/runs/${runId}/iterate${q}`, {
+    method: "POST",
+    headers: buildLlmHeaders(overrides),
+    body: JSON.stringify({
+      instruction,
+      target_files: targetFiles && targetFiles.length > 0 ? targetFiles : null,
+    }),
+  });
+}
+
 
 

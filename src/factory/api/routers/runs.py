@@ -24,11 +24,14 @@ from factory.db.session import get_session
 from factory.ingestion import IGNORED_DIRS, is_git_url, render_repo_map, scan_repository
 from factory.llm import LLMClient
 from factory.pipelines import (
+    IteratePreconditionError,
     PipelineNotAvailableError,
     RefactorPreconditionError,
     build_run_diff_payload,
     check_apply_preconditions,
+    check_iterate_preconditions,
     execute_apply_fixes_in_background,
+    execute_iterate_run_in_background,
     execute_run_in_background,
     gate_names_for,
     steps_for,
@@ -43,6 +46,7 @@ from factory.schemas import (
     GateDecisionSubmit,
     GitHubPushRequest,
     GitHubPushResponse,
+    IterateRunRequest,
     PreviewStatusResponse,
     PromptAnalyzeRequest,
     PromptAnalyzeResponse,
@@ -927,6 +931,39 @@ async def rollback_run(
         rolled_back_tasks_count=rolled_back_count,
         message=msg,
     )
+
+
+@router.post("/{run_id}/iterate", response_model=RunRead, status_code=status.HTTP_202_ACCEPTED)
+async def iterate_run(
+    run_id: UUID,
+    payload: IterateRunRequest,
+    background_tasks: BackgroundTasks,
+    session: SessionDep,
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
+    llm: Annotated[LLMClient, Depends(get_llm_client)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Run:
+    """Apply an iterative follow-up feature or modification request to an existing workspace."""
+    run = await _get_run_or_404(session, run_id)
+    try:
+        check_iterate_preconditions(run, settings.workspaces_dir)
+    except IteratePreconditionError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+    run.status = RunStatus.RUNNING.value
+    await session.commit()
+    await session.refresh(run)
+
+    background_tasks.add_task(
+        execute_iterate_run_in_background,
+        session_factory,
+        run.id,
+        llm,
+        settings.workspaces_dir,
+        instruction=payload.instruction,
+        target_files=payload.target_files,
+    )
+    return run
 
 
 

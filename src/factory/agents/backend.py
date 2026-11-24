@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from pathlib import PurePosixPath
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
 from factory.agents.blueprint import select_blueprint
@@ -24,7 +24,9 @@ MAX_FILES = 25
 RESERVED_PREFIX = "docs/"  # planning documents written by the other agents
 
 _BLUEPRINT_MAX_CHARS = 6000
-_FILE_CHAR_LIMIT = 6000
+_FILE_CHAR_LIMIT = 24_000
+_PRIORITY_FILE_CHAR_LIMIT = 48_000
+_TOTAL_FILES_CHAR_BUDGET = 140_000
 _OUTPUT_CHAR_LIMIT = 8000
 _ENV_EXAMPLE = ".env.example"
 _WINDOWS_DRIVE = re.compile(r"^[A-Za-z]:")
@@ -87,10 +89,67 @@ class GeneratedFile(BaseModel):
     content: str
 
 
+class SearchReplaceEdit(BaseModel):
+    """Exact substring replacement inside an existing file."""
+
+    old_text: str = Field(min_length=1)
+    new_text: str
+
+
+class FilePatch(BaseModel):
+    """One or more surgical search-and-replace edits for an existing file."""
+
+    path: str
+    edits: list[SearchReplaceEdit] = Field(min_length=1)
+
+
 class BackendOutput(BaseModel):
     summary: str
-    files: list[GeneratedFile]
-    run_instructions: str
+    files: list[GeneratedFile] = Field(default_factory=list)
+    patches: list[FilePatch] = Field(default_factory=list)
+    run_instructions: str = ""
+
+
+def apply_file_patches(
+    existing_files: dict[str, str],
+    patches: list[FilePatch],
+) -> list[GeneratedFile]:
+    """Apply surgical search-and-replace edits against ``existing_files``."""
+    by_lower = {k.lower(): (k, v) for k, v in existing_files.items()}
+    patched: list[GeneratedFile] = []
+    seen: set[str] = set()
+    for fp in patches:
+        norm = normalize_output_path(fp.path)
+        key = norm.lower()
+        if key in seen:
+            raise ValueError(f"Duplicate patch entry for path: {norm}")
+        seen.add(key)
+
+        if norm in existing_files:
+            content = existing_files[norm]
+            target_path = norm
+        elif key in by_lower:
+            target_path, content = by_lower[key]
+        else:
+            raise ValueError(f"Cannot apply surgical patch to non-existent file: {norm}")
+
+        for idx, edit in enumerate(fp.edits, start=1):
+            count = content.count(edit.old_text)
+            if count == 0:
+                preview = edit.old_text[:80].replace("\n", "\\n")
+                raise ValueError(
+                    f"Patch edit #{idx} for '{target_path}' did not match existing content "
+                    f"(snippet: {preview!r})"
+                )
+            if count > 1:
+                raise ValueError(
+                    f"Patch edit #{idx} for '{target_path}' matched {count} locations; "
+                    "include more surrounding lines so old_text is unique."
+                )
+            content = content.replace(edit.old_text, edit.new_text, 1)
+
+        patched.append(GeneratedFile(path=target_path, content=content))
+    return patched
 
 
 _ROLE = (
@@ -151,10 +210,12 @@ _SYSTEM_PROMPT = "\n\n".join((_ROLE, _FILE_RULES, _AUTH_RULES, _STATIC_RULES, _L
 _REFACTOR_RULES = (
     "REFACTOR MODE (overrides the generic file rules above):\n"
     "- Preserve the existing framework, stack, structure and conventions.\n"
-    "- Return ONLY complete, updated contents of files inside the approved scope that "
-    "must change (or new files inside it). Do not return unchanged files.\n"
+    "- PREFER surgical `patches` (exact `old_text` -> `new_text` edits) when modifying existing "
+    "files, especially large files, so untouched code is preserved verbatim. Each `old_text` must "
+    "appear verbatim and uniquely in the target file.\n"
+    "- Use `files` for brand-new files inside the approved scope or small full rewrites.\n"
+    "- Do not return unchanged files. Never return a file marked TRUNCATED in `files`.\n"
     "- Never delete, skip, rename or weaken existing tests or assertions.\n"
-    "- Never return a file marked TRUNCATED; you cannot see all of its content.\n"
     "- Do not add a dependency manifest, README or tests unless the plan requires them."
 )
 
@@ -164,8 +225,19 @@ _REPAIR_RULES = (
     "skipping or loosening them, and never special-case test inputs.\n"
     "- Edit a test file only if the test itself is demonstrably broken (bad import or "
     "fixture), and say so in the summary.\n"
-    "- Return ONLY complete, updated contents of files that must change or be added.\n"
-    "- Never return a file marked TRUNCATED; you cannot see all of its content."
+    "- PREFER surgical `patches` (`old_text` -> `new_text`) for existing files; use `files` "
+    "for new files or small full rewrites. Never return a file marked TRUNCATED in `files`."
+)
+
+_ITERATE_RULES = (
+    "ITERATIVE FEATURE / MODIFICATION MODE (overrides the generic file rules above):\n"
+    "- You are upgrading or adding a requested feature to an existing generated project.\n"
+    "- You may modify or add ANY project files (frontend/, backend, HTML/CSS/JS/TS, Python, "
+    "PHP, mobile, tests, configs) needed to fulfill the user's follow-up instruction.\n"
+    "- PREFER surgical `patches` (`old_text` -> `new_text`) for existing files so untouched "
+    "features stay intact; use `files` for newly added files or small full rewrites.\n"
+    "- Never return a file marked TRUNCATED in `files`.\n"
+    "- Keep existing tests passing and add/update tests when adding new backend behavior."
 )
 
 
@@ -193,14 +265,33 @@ def _is_static_project(ctx: AgentContext) -> bool:
     return any(marker in everything for marker in _STATIC_MARKERS)
 
 
-def _format_files(files: dict[str, str]) -> str:
-    """Render files as fenced blocks, flagging any that were cut for length."""
-    blocks = []
-    for path, content in sorted(files.items()):
+def _format_files(
+    files: dict[str, str],
+    *,
+    priority_paths: set[str] | None = None,
+) -> str:
+    """Render files as fenced blocks, prioritizing scoped files and bounding total size."""
+    prio = {p.lower() for p in (priority_paths or set())}
+    ordered = sorted(
+        files.items(),
+        key=lambda item: (0 if item[0].lower() in prio else 1, item[0]),
+    )
+    blocks: list[str] = []
+    used = 0
+    for path, content in ordered:
+        is_prio = path.lower() in prio
+        limit = _PRIORITY_FILE_CHAR_LIMIT if is_prio else _FILE_CHAR_LIMIT
+        if not is_prio and used >= _TOTAL_FILES_CHAR_BUDGET:
+            blocks.append(
+                f"### `{path}`\n[OMITTED: workspace budget reached ({len(content)} chars)]"
+            )
+            continue
+        snippet = content[:limit]
+        used += len(snippet)
         note = ""
-        if len(content) > _FILE_CHAR_LIMIT:
-            note = f"\n[TRUNCATED: showing {_FILE_CHAR_LIMIT} of {len(content)} chars]"
-        blocks.append(f"### `{path}`\n```\n{content[:_FILE_CHAR_LIMIT]}\n```{note}")
+        if len(content) > limit:
+            note = f"\n[TRUNCATED: showing {limit} of {len(content)} chars]"
+        blocks.append(f"### `{path}`\n```\n{snippet}\n```{note}")
     return "\n\n".join(blocks) or "(no files)"
 
 
@@ -295,14 +386,19 @@ class BackendAgent(BaseAgent[BackendOutput]):
         )
 
     async def _generate_result(
-        self, system_extra: str, user_prompt: str, label: str
+        self,
+        system_extra: str,
+        user_prompt: str,
+        label: str,
+        *,
+        existing_files: dict[str, str] | None = None,
     ) -> AgentResult:
-        """Run the LLM with retries and convert the parsed output to a result."""
+        """Run the LLM with retries, applying any surgical patches before building artifacts."""
         messages = [
             LLMMessage(role="system", content=f"{self.system_prompt}\n\n{system_extra}"),
             LLMMessage(role="user", content=user_prompt),
         ]
-        last_error: LLMError | None = None
+        last_error: Exception | None = None
         for _ in range(self.max_attempts):
             try:
                 response = await self._llm.generate(
@@ -317,7 +413,16 @@ class BackendAgent(BaseAgent[BackendOutput]):
             if response.parsed is None:
                 last_error = LLMError(f"Backend {label} received no parsed output")
                 continue
-            return self.to_result(response.parsed, response.usage)
+            parsed = response.parsed
+            if parsed.patches:
+                try:
+                    patched_files = apply_file_patches(existing_files or {}, parsed.patches)
+                except ValueError as exc:
+                    last_error = exc
+                    continue
+                merged_files = list(parsed.files) + patched_files
+                parsed = parsed.model_copy(update={"files": merged_files, "patches": []})
+            return self.to_result(parsed, response.usage)
         raise last_error or LLMError(f"Backend {label} produced no result")
 
     async def refactor_existing(
@@ -342,14 +447,16 @@ class BackendAgent(BaseAgent[BackendOutput]):
             + "\n"
             + prior(ctx, "tasks", "Approved Engineering Task Plan")
             + f"\n## Approved File Scope\n{scope_list}\n"
-            + f"\n## Current Project Files\n{_format_files(existing_files)}\n"
+            + "\n## Current Project Files\n"
+            + f"{_format_files(existing_files, priority_paths=allowed_scope)}\n"
             + f"\n## Baseline Test Output\n```\n{_tail(baseline_test_output)}\n```\n"
             + "\nApply the approved refactoring plan while preserving the existing stack and "
-            "framework. Return ONLY the complete, updated contents of the files within the "
-            "approved scope that need to be modified. Do NOT delete, skip, or weaken "
-            "existing acceptance tests."
+            "framework. Prefer surgical `patches` for existing files and use `files` for new "
+            "files within the approved scope. Do NOT delete, skip, or weaken existing tests."
         )
-        return await self._generate_result(_REFACTOR_RULES, user_prompt, "refactor")
+        return await self._generate_result(
+            _REFACTOR_RULES, user_prompt, "refactor", existing_files=existing_files
+        )
 
     async def repair(
         self,
@@ -369,8 +476,39 @@ class BackendAgent(BaseAgent[BackendOutput]):
             + f"\n## Current Workspace Files\n{_format_files(existing_files)}\n"
             + f"\n## Failing Test Output (Repair Attempt {attempt})\n"
             + f"```\n{_tail(test_output)}\n```\n"
-            + "\nFix the root cause of the test failures in application code. Return ONLY the "
-            "complete, updated contents of the files that need to be modified or added so "
-            "that the test suite passes. Do not weaken or skip tests."
+            + "\nFix the root cause of the test failures in application code. Prefer surgical "
+            "`patches` for existing files and use `files` for new files. Do not weaken tests."
         )
-        return await self._generate_result(_REPAIR_RULES, user_prompt, "repair")
+        return await self._generate_result(
+            _REPAIR_RULES, user_prompt, "repair", existing_files=existing_files
+        )
+
+    async def iterate_workspace(
+        self,
+        ctx: AgentContext,
+        *,
+        existing_files: dict[str, str],
+        instruction: str,
+        target_files: set[str] | None = None,
+    ) -> AgentResult:
+        """Apply a user follow-up feature or modification request to an existing workspace."""
+        target_section = ""
+        if target_files:
+            listed = ", ".join(f"`{p}`" for p in sorted(target_files))
+            target_section = f"\n## Requested Focus Files\n{listed}\n"
+        user_prompt = (
+            request_header(ctx)
+            + "\n"
+            + prior(ctx, "architecture", "Architecture")
+            + "\n"
+            + prior(ctx, "auth_spec", "Authentication Specification")
+            + f"\n## Follow-Up Change Request\n{instruction.strip()}\n"
+            + target_section
+            + "\n## Current Workspace Files\n"
+            + f"{_format_files(existing_files, priority_paths=target_files)}\n"
+            + "\nImplement the requested feature or modification cleanly. Prefer surgical "
+            "`patches` for existing files and `files` for new files."
+        )
+        return await self._generate_result(
+            _ITERATE_RULES, user_prompt, "iterate", existing_files=existing_files
+        )

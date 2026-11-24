@@ -1,0 +1,308 @@
+"""Iterative follow-up workflow: apply new feature or modification requests to a run workspace."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from factory.agents.backend import BackendAgent
+from factory.agents.base import AgentContext
+from factory.db.base import utcnow
+from factory.db.models import Artifact, Run, Task
+from factory.llm.base import LLMClient, LLMUsage
+from factory.schemas.common import AgentRole, ArtifactType, RunMode, RunStatus, TaskStatus
+from factory.tools import (
+    ArtifactStore,
+    GitError,
+    GitTool,
+    TestRunResult,
+    WorkspaceTool,
+    render_test_report,
+    run_workspace_tests,
+)
+
+_SKIP_PREFIXES = ("docs/", "source/", ".pytest_cache/", "__pycache__/", "node_modules/", ".git/")
+_SKIP_SUFFIXES = (".db", ".sqlite3", ".pyc", ".png", ".jpg", ".jpeg", ".gif", ".zip", ".exe")
+
+
+class IteratePreconditionError(ValueError):
+    """Raised when a run cannot accept an iterative follow-up change."""
+
+
+def _resolve_target_root(run: Run, workspace_root: Path) -> tuple[Path, str]:
+    """Return ``(target_dir, artifact_path_prefix)`` for iterating on a run workspace."""
+    if run.mode == RunMode.INGEST_EXISTING.value:
+        work_dir = workspace_root / "work"
+        if not work_dir.is_dir():
+            raise IteratePreconditionError(
+                "For ingested repositories, click 'Apply Approved Fix Plan' first to create "
+                "the disposable working copy before iterating."
+            )
+        return work_dir, "work/"
+    if not workspace_root.is_dir():
+        raise IteratePreconditionError("Run workspace does not exist yet. Start the run first.")
+    return workspace_root, ""
+
+
+def _read_workspace_files(tool: WorkspaceTool) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for rel in tool.list_files():
+        if rel.startswith(_SKIP_PREFIXES) or rel.endswith(_SKIP_SUFFIXES):
+            continue
+        try:
+            out[rel] = tool.read_text(rel)
+        except OSError:
+            continue
+    return out
+
+
+def check_iterate_preconditions(run: Run, workspaces_dir: Path) -> tuple[Path, str]:
+    """Validate that ``run`` is idle and has a materialized workspace ready for iteration."""
+    if run.status in {RunStatus.RUNNING.value, RunStatus.PENDING.value}:
+        raise IteratePreconditionError(
+            f"Cannot iterate on a run while its status is '{run.status}'."
+        )
+    if run.status == RunStatus.AWAITING_APPROVAL.value:
+        raise IteratePreconditionError(
+            "Run is paused at a human gate. Approve or reject the gate before iterating."
+        )
+    workspace_root = (workspaces_dir / run.id).resolve()
+    return _resolve_target_root(run, workspace_root)
+
+
+async def execute_iterate_run(
+    session: AsyncSession,
+    run_id: str,
+    llm: LLMClient,
+    workspaces_dir: Path,
+    *,
+    instruction: str,
+    target_files: list[str] | None = None,
+    max_repair_attempts: int = 2,
+) -> dict[str, Any]:
+    """Apply a user follow-up feature/change request to an existing workspace with verification."""
+    run = await session.get(Run, run_id)
+    if run is None:
+        raise LookupError(f"Run not found: {run_id}")
+
+    target_dir, path_prefix = check_iterate_preconditions(run, workspaces_dir)
+    workspace = WorkspaceTool((workspaces_dir / run.id).resolve())
+    target_tool = WorkspaceTool(target_dir)
+
+    existing_tasks = list(
+        (
+            await session.execute(
+                select(Task).where(Task.run_id == run.id).order_by(Task.sequence.asc())
+            )
+        ).scalars()
+    )
+    next_seq = max((t.sequence for t in existing_tasks), default=-1) + 1
+    short_title = instruction.strip().splitlines()[0][:80]
+    iterate_task = Task(
+        run_id=run.id,
+        agent_role=AgentRole.BACKEND.value,
+        title=f"Iterate: {short_title}",
+        description=instruction.strip()[:2000],
+        sequence=next_seq,
+        status=TaskStatus.RUNNING.value,
+        depends_on=[existing_tasks[-1].id] if existing_tasks else [],
+        started_at=utcnow(),
+    )
+    session.add(iterate_task)
+    run.status = RunStatus.RUNNING.value
+    await session.commit()
+
+    # Load prior planning docs for context
+    art_stmt = (
+        select(Artifact)
+        .where(Artifact.run_id == run.id)
+        .order_by(Artifact.name.asc(), Artifact.version.asc())
+    )
+    arts = list((await session.execute(art_stmt)).scalars().all())
+    prior_artifacts: dict[str, str] = {}
+    for art in arts:
+        if art.name in {"prd", "architecture", "auth_spec", "tasks", "repo_map"} and (
+            workspace.exists(art.path)
+        ):
+            prior_artifacts[art.name] = workspace.read_text(art.path)
+
+    total_usage = LLMUsage()
+    updated_paths: list[str] = []
+    attempts: list[TestRunResult] = []
+
+    try:
+        existing_files = await asyncio.to_thread(_read_workspace_files, target_tool)
+        focus_set = (
+            {p.strip().replace("\\", "/").removeprefix("./") for p in target_files if p.strip()}
+            if target_files
+            else None
+        )
+
+        backend = BackendAgent(llm)
+        ctx = AgentContext(
+            run_id=run.id,
+            task_id=iterate_task.id,
+            project_name=run.project_name,
+            prompt=run.prompt,
+            task_title=iterate_task.title,
+            task_description=iterate_task.description,
+            prior_artifacts=prior_artifacts,
+            workspace_root=str(target_dir),
+        )
+        result = await backend.iterate_workspace(
+            ctx,
+            existing_files=existing_files,
+            instruction=instruction,
+            target_files=focus_set,
+        )
+        total_usage = total_usage + result.usage
+
+        artifact_store = ArtifactStore(session, workspace)
+        for spec in result.artifacts:
+            if spec.path == "docs/backend.md":
+                continue
+            target_tool.write_text(spec.path, spec.content)
+            updated_paths.append(spec.path)
+            rel_art_path = f"{path_prefix}{spec.path}"
+            await artifact_store.save(
+                run_id=run.id,
+                task_id=iterate_task.id,
+                name=rel_art_path[:200],
+                artifact_type=spec.artifact_type,
+                path=rel_art_path,
+                content=spec.content,
+            )
+
+        # Verify in isolated runner with up to 2 bounded self-heal cycles
+        current_res = await asyncio.to_thread(run_workspace_tests, target_dir)
+        attempts.append(current_res)
+
+        for repair_idx in range(1, max_repair_attempts + 1):
+            if current_res.passed or current_res.verdict == "not_run" or current_res.skipped:
+                break
+            current_files = await asyncio.to_thread(_read_workspace_files, target_tool)
+            repair_res = await backend.repair(
+                ctx,
+                existing_files=current_files,
+                test_output=current_res.combined_output or current_res.summary,
+                attempt=repair_idx,
+            )
+            total_usage = total_usage + repair_res.usage
+            for spec in repair_res.artifacts:
+                if spec.path == "docs/backend.md":
+                    continue
+                target_tool.write_text(spec.path, spec.content)
+                if spec.path not in updated_paths:
+                    updated_paths.append(spec.path)
+                rel_art_path = f"{path_prefix}{spec.path}"
+                await artifact_store.save(
+                    run_id=run.id,
+                    task_id=iterate_task.id,
+                    name=rel_art_path[:200],
+                    artifact_type=spec.artifact_type,
+                    path=rel_art_path,
+                    content=spec.content,
+                )
+            current_res = await asyncio.to_thread(run_workspace_tests, target_dir)
+            attempts.append(current_res)
+
+        final_res = attempts[-1]
+        report_md = render_test_report(attempts, updated_paths)
+        await artifact_store.save(
+            run_id=run.id,
+            task_id=iterate_task.id,
+            name="test_report",
+            artifact_type=ArtifactType.MARKDOWN,
+            path="docs/test_report.md",
+            content=report_md,
+        )
+
+        iterate_task.prompt_tokens += total_usage.prompt_tokens
+        iterate_task.completion_tokens += total_usage.completion_tokens
+        iterate_task.estimated_cost_usd += total_usage.estimated_cost_usd
+        iterate_task.finished_at = utcnow()
+
+        run.prompt_tokens += total_usage.prompt_tokens
+        run.completion_tokens += total_usage.completion_tokens
+        run.estimated_cost_usd += total_usage.estimated_cost_usd
+
+        if final_res.verdict == "passed":
+            iterate_task.status = TaskStatus.COMPLETED.value
+            iterate_task.result_summary = (
+                f"Applied changes to {len(updated_paths)} file(s); verification passed "
+                f"({final_res.summary})."
+            )
+            run.status = RunStatus.COMPLETED.value
+        elif final_res.verdict == "not_run":
+            reason = final_res.not_run_reason or final_res.summary
+            if "Isolated runner unavailable" in reason:
+                iterate_task.status = TaskStatus.FAILED.value
+                iterate_task.result_summary = f"Applied changes, but runner unavailable ({reason})."
+                run.status = RunStatus.FAILED.value
+            else:
+                iterate_task.status = TaskStatus.COMPLETED.value
+                iterate_task.result_summary = (
+                    f"Applied changes to {len(updated_paths)} file(s); no offline test suite "
+                    f"for automated verification ({reason})."
+                )
+                run.status = RunStatus.COMPLETED.value
+        else:
+            iterate_task.status = TaskStatus.FAILED.value
+            iterate_task.result_summary = (
+                f"Applied changes to {len(updated_paths)} file(s), but verification failed "
+                f"({final_res.summary})."
+            )
+            run.status = RunStatus.FAILED.value
+
+        await session.commit()
+
+        commit_msg = f"{next_seq + 1:02d} {AgentRole.BACKEND.value}: Iterate: {short_title}"
+        with contextlib.suppress(GitError):
+            await asyncio.to_thread(GitTool(workspace.root).commit_all, commit_msg)
+            if target_dir != workspace.root:
+                await asyncio.to_thread(GitTool(target_dir).commit_all, commit_msg)
+
+        return {
+            "status": final_res.verdict,
+            "updated_files": sorted(set(updated_paths)),
+            "summary": iterate_task.result_summary,
+        }
+    except Exception as exc:
+        await session.rollback()
+        failed_run = await session.get(Run, run_id)
+        failed_task = await session.get(Task, iterate_task.id)
+        if failed_task is not None:
+            failed_task.status = TaskStatus.FAILED.value
+            failed_task.result_summary = f"{type(exc).__name__}: {exc}"
+            failed_task.finished_at = utcnow()
+        if failed_run is not None:
+            failed_run.status = RunStatus.FAILED.value
+        await session.commit()
+        raise
+
+
+async def execute_iterate_run_in_background(
+    session_factory: async_sessionmaker[AsyncSession],
+    run_id: str,
+    llm: LLMClient,
+    workspaces_dir: Path,
+    *,
+    instruction: str,
+    target_files: list[str] | None = None,
+) -> None:
+    """Background task entry point for ``POST /runs/{run_id}/iterate``."""
+    async with session_factory() as session:
+        with contextlib.suppress(Exception):
+            await execute_iterate_run(
+                session,
+                run_id,
+                llm,
+                workspaces_dir,
+                instruction=instruction,
+                target_files=target_files,
+            )

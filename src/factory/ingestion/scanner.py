@@ -1,4 +1,4 @@
-"""Repository scanner, Python AST mapper, and Markdown repo-map renderer."""
+"""Polyglot repository scanner, AST/regex symbol mapper, and Markdown repo-map renderer."""
 
 import ast
 import re
@@ -12,13 +12,28 @@ EXT_LANGUAGE: dict[str, str] = {
     ".py": "Python",
     ".ts": "TypeScript",
     ".tsx": "TypeScript",
+    ".mts": "TypeScript",
     ".js": "JavaScript",
     ".jsx": "JavaScript",
+    ".mjs": "JavaScript",
+    ".cjs": "JavaScript",
+    ".vue": "Vue",
+    ".svelte": "Svelte",
     ".php": "PHP",
     ".java": "Java",
+    ".kt": "Kotlin",
+    ".kts": "Kotlin",
+    ".dart": "Dart",
+    ".swift": "Swift",
     ".sql": "SQL",
     ".html": "HTML",
+    ".htm": "HTML",
     ".css": "CSS",
+    ".scss": "CSS",
+    ".sass": "CSS",
+    ".xml": "XML",
+    ".gradle": "Gradle",
+    ".properties": "Properties",
     ".md": "Markdown",
     ".json": "JSON",
     ".yml": "YAML",
@@ -33,12 +48,32 @@ KEY_FILENAMES: frozenset[str] = frozenset(
         "pyproject.toml",
         "requirements.txt",
         "package.json",
+        "tsconfig.json",
+        "next.config.js",
+        "next.config.mjs",
+        "next.config.ts",
+        "vite.config.js",
+        "vite.config.ts",
         "composer.json",
         "pom.xml",
         "build.gradle",
+        "build.gradle.kts",
+        "settings.gradle",
+        "settings.gradle.kts",
+        "libs.versions.toml",
+        "androidmanifest.xml",
+        "pubspec.yaml",
+        "app.json",
+        "app.config.js",
+        "app.config.ts",
+        "podfile",
         "dockerfile",
         "docker-compose.yml",
         "docker-compose.yaml",
+        "staticwebapp.config.json",
+        "vercel.json",
+        "netlify.toml",
+        "wrangler.toml",
         "readme.md",
     }
 )
@@ -49,6 +84,7 @@ _BINARY_EXTS: frozenset[str] = frozenset(
         ".jpg",
         ".jpeg",
         ".gif",
+        ".webp",
         ".ico",
         ".pdf",
         ".zip",
@@ -57,21 +93,104 @@ _BINARY_EXTS: frozenset[str] = frozenset(
         ".woff",
         ".woff2",
         ".ttf",
+        ".otf",
+        ".eot",
         ".exe",
         ".dll",
         ".so",
+        ".dylib",
+        ".apk",
+        ".aab",
+        ".ipa",
+        ".jar",
         ".pyc",
         ".db",
         ".sqlite3",
     }
 )
 
+# Generic / JS / TS / React / Node patterns
+_JS_IMPORT_RE = re.compile(
+    r"""^\s*import\s+(?:[^'"]+\s+from\s+)?['"]([^'"]+)['"]""", re.MULTILINE
+)
+_JS_REQUIRE_RE = re.compile(r"""require\(\s*['"]([^'"]+)['"]\s*\)""")
 _CLASS_RE = re.compile(
-    r"^\s*(?:export\s+|public\s+|private\s+|protected\s+)?(?:abstract\s+|final\s+)?"
-    r"(?:class|interface|record)\s+([A-Za-z_]\w*)",
+    r"^\s*(?:export\s+(?:default\s+)?)?(?:public\s+|private\s+|protected\s+|internal\s+)?"
+    r"(?:abstract\s+|final\s+|sealed\s+|data\s+|open\s+)?(?:class|interface|record|trait|enum)\s+"
+    r"([A-Za-z_]\w*)",
     re.MULTILINE,
 )
-_FUNC_RE = re.compile(r"^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_]\w*)", re.MULTILINE)
+_FUNC_RE = re.compile(
+    r"^\s*(?:export\s+(?:default\s+)?)?(?:public\s+|private\s+|protected\s+)?(?:static\s+)?"
+    r"(?:async\s+)?function\s+([A-Za-z_]\w*)",
+    re.MULTILINE,
+)
+_JS_ARROW_RE = re.compile(
+    r"^\s*(?:export\s+(?:default\s+)?)?(?:const|let)\s+([A-Za-z_]\w*)\s*=\s*"
+    r"(?:async\s*)?(?:\([^)]*\)|[A-Za-z_]\w*)\s*(?::[^=]+)?=>",
+    re.MULTILINE,
+)
+_JS_ROUTE_RE = re.compile(
+    r"""(?:app|router|fastify)\.(get|post|put|patch|delete|all)\(\s*['"]([^'"]+)['"]""",
+    re.IGNORECASE,
+)
+_NEXT_ROUTE_RE = re.compile(
+    r"^\s*export\s+(?:async\s+)?function\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b",
+    re.MULTILINE,
+)
+
+# PHP patterns
+_PHP_USE_RE = re.compile(r"^\s*use\s+([A-Za-z0-9_\\]+)", re.MULTILINE)
+_PHP_ROUTE_RE = re.compile(
+    r"""Route::(get|post|put|patch|delete|any)\(\s*['"]([^'"]+)['"]""",
+    re.IGNORECASE,
+)
+
+# Kotlin / Android patterns
+_KT_IMPORT_RE = re.compile(r"^\s*import\s+([A-Za-z0-9_.]+)", re.MULTILINE)
+_KT_CLASS_RE = re.compile(
+    r"^\s*(?:public\s+|private\s+|internal\s+)?(?:data\s+|sealed\s+|abstract\s+|open\s+|enum\s+)?"
+    r"(?:class|interface|object)\s+([A-Za-z_]\w*)",
+    re.MULTILINE,
+)
+_KT_FUN_RE = re.compile(
+    r"^\s*(?:@Composable\s+)?(?:override\s+|private\s+|public\s+|internal\s+|suspend\s+)*"
+    r"fun\s+(?:<[^>]+>\s*)?(?:[A-Za-z_]\w*\.)?([A-Za-z_]\w*)\s*\(",
+    re.MULTILINE,
+)
+
+# Dart / Flutter patterns
+_DART_IMPORT_RE = re.compile(r"""^\s*import\s+['"]([^'"]+)['"]""", re.MULTILINE)
+_DART_CLASS_RE = re.compile(
+    r"^\s*(?:abstract\s+|base\s+|sealed\s+|final\s+|interface\s+)?(?:class|mixin|enum)\s+"
+    r"([A-Za-z_]\w*)",
+    re.MULTILINE,
+)
+_DART_FUNC_RE = re.compile(
+    r"^\s*(?:Future<[^>]+>|Widget|void|String|int|double|bool|dynamic)\s+([A-Za-z_]\w*)\s*\(",
+    re.MULTILINE,
+)
+
+# Swift / iOS patterns
+_SWIFT_IMPORT_RE = re.compile(r"^\s*import\s+([A-Za-z_]\w*)", re.MULTILINE)
+_SWIFT_TYPE_RE = re.compile(
+    r"^\s*(?:public\s+|private\s+|internal\s+|open\s+|final\s+)?"
+    r"(?:struct|class|enum|protocol|actor)\s+([A-Za-z_]\w*)",
+    re.MULTILINE,
+)
+_SWIFT_FUNC_RE = re.compile(
+    r"^\s*(?:@MainActor\s+)?(?:public\s+|private\s+|internal\s+|override\s+|static\s+)*"
+    r"func\s+([A-Za-z_]\w*)\s*\(",
+    re.MULTILINE,
+)
+
+# HTML patterns
+_HTML_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+_HTML_ASSET_RE = re.compile(
+    r"""<(?:link|script)\b[^>]*\b(?:href|src)=['"]([^'"]+)['"]""",
+    re.IGNORECASE,
+)
+_HTML_FORM_RE = re.compile(r"""<form\b[^>]*\baction=['"]([^'"]+)['"]""", re.IGNORECASE)
 
 
 @dataclass(slots=True)
@@ -83,6 +202,7 @@ class FileSummary:
     imports: list[str] = field(default_factory=list)
     classes: list[str] = field(default_factory=list)
     functions: list[str] = field(default_factory=list)
+    routes: list[str] = field(default_factory=list)
     parse_error: str | None = None
 
 
@@ -117,6 +237,7 @@ def _analyze_python(text: str, summary: FileSummary) -> None:
         return
 
     imports: list[str] = []
+    routes: list[str] = []
     for node in tree.body:
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -134,8 +255,69 @@ def _analyze_python(text: str, summary: FileSummary) -> None:
             args = [a.arg for a in node.args.args if a.arg != "self"]
             prefix = "async " if isinstance(node, ast.AsyncFunctionDef) else ""
             summary.functions.append(f"{prefix}{node.name}({', '.join(args[:6])})")
+            for dec in node.decorator_list:
+                if (
+                    isinstance(dec, ast.Call)
+                    and isinstance(dec.func, ast.Attribute)
+                    and dec.func.attr.lower() in {"get", "post", "put", "patch", "delete", "route"}
+                    and dec.args
+                    and isinstance(dec.args[0], ast.Constant)
+                    and isinstance(dec.args[0].value, str)
+                ):
+                    routes.append(f"{dec.func.attr.upper()} {dec.args[0].value}")
 
     summary.imports = sorted(set(imports))[:20]
+    summary.routes = sorted(set(routes))[:20]
+
+
+def _analyze_js_ts(text: str, summary: FileSummary) -> None:
+    imports = _JS_IMPORT_RE.findall(text) + _JS_REQUIRE_RE.findall(text)
+    funcs = _FUNC_RE.findall(text) + _JS_ARROW_RE.findall(text)
+    routes = [f"{m.upper()} {p}" for m, p in _JS_ROUTE_RE.findall(text)]
+    for method in _NEXT_ROUTE_RE.findall(text):
+        routes.append(f"{method} ({summary.path})")
+    summary.imports = sorted(set(imports))[:20]
+    summary.classes = sorted(set(_CLASS_RE.findall(text)))[:20]
+    summary.functions = sorted(set(funcs))[:25]
+    summary.routes = sorted(set(routes))[:20]
+
+
+def _analyze_php(text: str, summary: FileSummary) -> None:
+    summary.imports = sorted(set(_PHP_USE_RE.findall(text)))[:20]
+    summary.classes = sorted(set(_CLASS_RE.findall(text)))[:20]
+    summary.functions = sorted(set(_FUNC_RE.findall(text)))[:25]
+    summary.routes = sorted({f"{m.upper()} {p}" for m, p in _PHP_ROUTE_RE.findall(text)})[:20]
+
+
+def _analyze_kotlin(text: str, summary: FileSummary) -> None:
+    summary.imports = sorted(set(_KT_IMPORT_RE.findall(text)))[:20]
+    summary.classes = sorted(set(_KT_CLASS_RE.findall(text)))[:20]
+    summary.functions = sorted(set(_KT_FUN_RE.findall(text)))[:25]
+
+
+def _analyze_dart(text: str, summary: FileSummary) -> None:
+    summary.imports = sorted(set(_DART_IMPORT_RE.findall(text)))[:20]
+    summary.classes = sorted(set(_DART_CLASS_RE.findall(text)))[:20]
+    summary.functions = sorted(set(_DART_FUNC_RE.findall(text)))[:25]
+
+
+def _analyze_swift(text: str, summary: FileSummary) -> None:
+    summary.imports = sorted(set(_SWIFT_IMPORT_RE.findall(text)))[:20]
+    summary.classes = sorted(set(_SWIFT_TYPE_RE.findall(text)))[:20]
+    summary.functions = sorted(set(_SWIFT_FUNC_RE.findall(text)))[:25]
+
+
+def _analyze_html(text: str, summary: FileSummary) -> None:
+    assets = _HTML_ASSET_RE.findall(text)
+    forms = _HTML_FORM_RE.findall(text)
+    summary.imports = sorted(set(assets))[:20]
+    title_match = _HTML_TITLE_RE.search(text)
+    if title_match:
+        title = re.sub(r"\s+", " ", title_match.group(1)).strip()
+        if title:
+            summary.classes = [f"title:{title[:80]}"]
+    if forms:
+        summary.routes = sorted({f"FORM {action}" for action in forms})[:10]
 
 
 def _analyze_regex_symbols(text: str, summary: FileSummary) -> None:
@@ -198,12 +380,24 @@ def scan_repository(
         )
         if lang == "Python":
             _analyze_python(text, summary)
-        elif lang in {"TypeScript", "JavaScript", "PHP", "Java"}:
+        elif lang in {"TypeScript", "JavaScript", "Vue", "Svelte"}:
+            _analyze_js_ts(text, summary)
+        elif lang == "PHP":
+            _analyze_php(text, summary)
+        elif lang == "Kotlin":
+            _analyze_kotlin(text, summary)
+        elif lang == "Dart":
+            _analyze_dart(text, summary)
+        elif lang == "Swift":
+            _analyze_swift(text, summary)
+        elif lang == "HTML":
+            _analyze_html(text, summary)
+        elif lang == "Java":
             _analyze_regex_symbols(text, summary)
 
         summaries.append(summary)
 
-        if path.name.lower() in KEY_FILENAMES and len(key_configs) < 8:
+        if path.name.lower() in KEY_FILENAMES and len(key_configs) < 12:
             snippet = text[:max_config_chars].strip()
             if len(text) > max_config_chars:
                 snippet += "\n... (truncated)"
@@ -238,7 +432,11 @@ def render_repo_map(scan: RepoScan) -> str:
     for f in scan.files:
         lines.append(f"- `{f.path}` ({f.language}, {f.lines} lines)")
 
-    symbol_files = [f for f in scan.files if f.classes or f.functions or f.imports or f.parse_error]
+    symbol_files = [
+        f
+        for f in scan.files
+        if f.classes or f.functions or f.imports or f.routes or f.parse_error
+    ]
     if symbol_files:
         lines.extend(["", "## Code Structure (AST & Symbols)"])
         for f in symbol_files:
@@ -246,11 +444,14 @@ def render_repo_map(scan: RepoScan) -> str:
             if f.parse_error:
                 lines.append(f"- Parse error: {f.parse_error}")
             if f.imports:
-                lines.append(f"- Imports: {', '.join(f'`{i}`' for i in f.imports)}")
+                lines.append(f"- Imports/Assets: {', '.join(f'`{i}`' for i in f.imports)}")
             if f.classes:
-                lines.append(f"- Classes: {', '.join(f'`{c}`' for c in f.classes)}")
+                lines.append(f"- Types/Classes: {', '.join(f'`{c}`' for c in f.classes)}")
             if f.functions:
-                lines.append(f"- Functions: {', '.join(f'`{fn}`' for fn in f.functions)}")
+                fns = ", ".join(f"`{fn}`" for fn in f.functions)
+                lines.append(f"- Functions/Components: {fns}")
+            if f.routes:
+                lines.append(f"- Routes/Endpoints: {', '.join(f'`{r}`' for r in f.routes)}")
 
     if scan.key_configs:
         lines.extend(["", "## Key Project Files"])
