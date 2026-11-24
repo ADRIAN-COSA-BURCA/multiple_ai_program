@@ -46,6 +46,14 @@ async def seed_builtin_vault_packs(session: AsyncSession) -> int:
             )
             session.add(entry)
             seeded += 1
+        else:
+            # Update builtin definitions if content changed
+            existing.name = pack["name"]
+            existing.description = pack["description"]
+            existing.interface_contract = pack["interface_contract"]
+            existing.files = pack["files"]
+            existing.tags = pack.get("tags") or []
+            session.add(existing)
     if seeded > 0:
         await session.commit()
         logger.info("Seeded %d builtin vault packs into factory database.", seeded)
@@ -85,8 +93,8 @@ class VaultTool:
 
         for entry in all_active:
             # Full stack or web applications almost always benefit from responsive CSS + API utilities
-            if entry.slug == "modern-css-design-system":
-                if any(k in p_lower for k in ("web", "app", "ui", "front", "html", "css", "page", "dashboard", "note", "task")):
+            if entry.slug in ("master-universal-design-system", "modern-css-design-system"):
+                if any(k in p_lower for k in ("web", "app", "ui", "front", "html", "css", "page", "dashboard", "note", "task", "site", "portal")):
                     matched.append(entry)
                     continue
             elif entry.slug == "vanilla-api-toast-suite":

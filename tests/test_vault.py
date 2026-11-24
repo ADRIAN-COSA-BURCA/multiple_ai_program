@@ -27,7 +27,7 @@ async def test_vault_tool_select_and_inject(db_session, tmp_path):
     # 1. Select relevant entries for a web frontend prompt
     matched = await tool.select_relevant_entries("Build a personal notes web dashboard with vanilla javascript")
     slugs = [m.slug for m in matched]
-    assert "modern-css-design-system" in slugs
+    assert any(s in slugs for s in ("master-universal-design-system", "modern-css-design-system"))
     assert "vanilla-api-toast-suite" in slugs
 
     # 2. Inject into workspace
