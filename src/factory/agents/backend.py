@@ -232,7 +232,8 @@ _REPAIR_RULES = (
     "- Edit a test file only if the test itself is demonstrably broken (bad import or "
     "fixture), and say so in the summary.\n"
     "- PREFER surgical `patches` (`old_text` -> `new_text`) for existing files; use `files` "
-    "for new files or small full rewrites. Never return a file marked TRUNCATED in `files`."
+    "for new files or small full rewrites. Never return a file marked TRUNCATED in `files`.\n"
+    "- Never output files under `docs/` (the QA agent writes `docs/test_report.md` itself)."
 )
 
 _ITERATE_RULES = (
@@ -436,7 +437,22 @@ class BackendAgent(BaseAgent[BackendOutput]):
                     continue
                 merged_files = list(parsed.files) + patched_files
                 parsed = parsed.model_copy(update={"files": merged_files, "patches": []})
-            return self.to_result(parsed, response.usage)
+            # In repair/refactor/iterate modes, drop any stray docs/ files the LLM emitted
+            # alongside real code fixes (e.g. docs/test_report.md) instead of crashing the run.
+            non_doc_files = [
+                f
+                for f in parsed.files
+                if not f"{f.path.strip().replace(chr(92), '/').lstrip('./').lower()}/".startswith(
+                    RESERVED_PREFIX
+                )
+            ]
+            if non_doc_files and len(non_doc_files) != len(parsed.files):
+                parsed = parsed.model_copy(update={"files": non_doc_files})
+            try:
+                return self.to_result(parsed, response.usage)
+            except ValueError as exc:
+                last_error = exc
+                continue
         raise last_error or LLMError(f"Backend {label} produced no result")
 
     async def refactor_existing(

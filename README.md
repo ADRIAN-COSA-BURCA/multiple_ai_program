@@ -27,6 +27,7 @@ A local-first, autonomous multi-agent software engineering platform built as a m
 - [x] **Phase C: HTML/CSS/Asset & Config Runner QA + Cross-Platform Mobile** — Completed (HTML5/CSS/local-asset & JSON/YAML runner checks, React Native/Expo, Flutter/Dart, Cloud Edge blueprints)
 - [x] **Code Inspector & Improver Tab** — Completed (Standalone `POST /inspect` tab for full files & partial snippets: zero-token static checks, security/alignment/bug audit, upgrade suggestions, rewrite & unified diff; **140 tests**)
 - [x] **Dynamic Specialist Expert System (Option A)** — Completed (10 cohesive domain expert packs: Python, PHP, Node/TS, Java, Web UI, React/Next.js, Mobile, SQL, DevOps, General; dynamic prompt routing & UI badge integration; **161 tests**)
+- [x] **Turnkey Docker Desktop Environment & DevOps Agent** — Completed (Docker-out-of-Docker bridge, automated host port conflict resolution, dedicated DevOps agent for self-contained compose/Dockerfile/env packaging, and interactive Next.js management panel with live container logs; **169 tests**)
 - [ ] **Upgrade 3: Universal Code & Asset Vault** — Planned (0-token reusable component & style injection)
 - [ ] **Phase 6D: Redis Job Queue & Qdrant Semantic Search** — Optional scale-up
 

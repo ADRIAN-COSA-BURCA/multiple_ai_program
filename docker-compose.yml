@@ -60,6 +60,7 @@ services:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
       - ./:/app
+      - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - factory_net
       - runner_net

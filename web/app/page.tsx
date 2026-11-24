@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MarkdownView } from "@/components/MarkdownView";
 import { LivePreview } from "@/components/LivePreview";
 import CodeInspectorPanel from "@/components/CodeInspectorPanel";
+import DockerDesktopPanel from "@/components/DockerDesktopPanel";
 import {
   API_BASE,
   ArtifactContent,
@@ -42,7 +43,7 @@ import {
 
 type RunFilter = "all" | "build_new" | "ingest_existing" | "awaiting_approval" | "failed";
 type DetailTab = "artifacts" | "preview" | "git_diff";
-type AppView = "factory" | "inspector";
+type AppView = "factory" | "inspector" | "docker";
 
 export default function DashboardPage() {
   const [appView, setAppView] = useState<AppView>("factory");
@@ -736,6 +737,13 @@ export default function DashboardPage() {
             >
               Code Inspector
             </button>
+            <button
+              type="button"
+              className={appView === "docker" ? "approve" : "secondary"}
+              onClick={() => setAppView("docker")}
+            >
+              Docker Desktop
+            </button>
           </div>
           <div className="health-pill" title="FastAPI & MySQL live status">
             <span
@@ -761,6 +769,13 @@ export default function DashboardPage() {
 
       {appView === "inspector" ? (
         <CodeInspectorPanel
+          provider={provider}
+          onProviderChange={setProvider}
+          llmOverrides={llmOverrides}
+        />
+      ) : appView === "docker" ? (
+        <DockerDesktopPanel
+          initialRunId={selectedId}
           provider={provider}
           onProviderChange={setProvider}
           llmOverrides={llmOverrides}
@@ -1312,6 +1327,13 @@ export default function DashboardPage() {
                         >
                           Download .zip
                         </a>
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => setAppView("docker")}
+                        >
+                          Docker Desktop
+                        </button>
                       </>
                     )}
                     {detail.status !== "running" && (

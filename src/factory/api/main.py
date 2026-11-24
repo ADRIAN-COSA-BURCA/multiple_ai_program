@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from factory import __version__
-from factory.api.routers import health, inspect, runs
+from factory.api.routers import docker_env, health, inspect, runs
 from factory.config import get_settings
 from factory.db.session import get_engine, get_sessionmaker
 from factory.orchestrator import recover_interrupted_runs
@@ -40,6 +40,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(health.router)
+    app.include_router(docker_env.router)
     app.include_router(inspect.router)
     app.include_router(runs.router)
     return app

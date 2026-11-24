@@ -526,5 +526,122 @@ export function inspectCode(
   });
 }
 
+export interface DockerServiceInfo {
+  name: string;
+  service: string;
+  state: string;
+  status: string;
+  ports: string[];
+  urls: string[];
+}
+
+export interface DockerEnvironmentStatus {
+  run_id: string;
+  project_dir: string;
+  compose_project: string;
+  docker_available: boolean;
+  docker_error: string | null;
+  has_dockerfile: boolean;
+  has_compose: boolean;
+  has_env: boolean;
+  running: boolean;
+  primary_url: string | null;
+  app_port: number | null;
+  db_port: number | null;
+  services: DockerServiceInfo[];
+}
+
+export interface DockerRunSummary {
+  run_id: string;
+  project_name: string;
+  run_status: string;
+  mode: string;
+  has_dockerfile: boolean;
+  has_compose: boolean;
+  has_env: boolean;
+  running: boolean;
+  primary_url: string | null;
+  app_port: number | null;
+  db_port: number | null;
+  service_count: number;
+}
+
+export interface DockerOverview {
+  docker_available: boolean;
+  docker_error: string | null;
+  environments: DockerRunSummary[];
+}
+
+export interface DockerPrepareResult {
+  summary: string;
+  stack_detected: string;
+  primary_service: string;
+  internal_port: number;
+  needs_database: boolean;
+  generated_files: string[];
+  run_instructions: string;
+  prompt_tokens: number;
+  completion_tokens: number;
+  estimated_cost_usd: string;
+  status: DockerEnvironmentStatus;
+}
+
+export interface DockerActionResult {
+  success: boolean;
+  message: string;
+  output: string;
+  status: DockerEnvironmentStatus;
+}
+
+export function getDockerOverview(): Promise<DockerOverview> {
+  return request<DockerOverview>("/docker/status");
+}
+
+export function getRunDockerStatus(runId: string): Promise<DockerEnvironmentStatus> {
+  return request<DockerEnvironmentStatus>(`/docker/${runId}/status`);
+}
+
+export function prepareDockerEnvironment(
+  runId: string,
+  instruction: string | null,
+  provider?: LlmProviderOption,
+  overrides?: LlmOverrides
+): Promise<DockerPrepareResult> {
+  const q = provider ? `?provider=${encodeURIComponent(provider)}` : "";
+  return request<DockerPrepareResult>(`/docker/${runId}/prepare${q}`, {
+    method: "POST",
+    headers: buildLlmHeaders(overrides),
+    body: JSON.stringify({ instruction: instruction?.trim() || null }),
+  });
+}
+
+export function startDockerEnvironment(
+  runId: string,
+  opts: { rebuild?: boolean; app_port?: number | null; db_port?: number | null } = {}
+): Promise<DockerActionResult> {
+  return request<DockerActionResult>(`/docker/${runId}/up`, {
+    method: "POST",
+    body: JSON.stringify({
+      rebuild: opts.rebuild ?? true,
+      app_port: opts.app_port ?? null,
+      db_port: opts.db_port ?? null,
+    }),
+  });
+}
+
+export function stopDockerEnvironment(
+  runId: string,
+  removeVolumes = false
+): Promise<DockerActionResult> {
+  return request<DockerActionResult>(`/docker/${runId}/down`, {
+    method: "POST",
+    body: JSON.stringify({ remove_volumes: removeVolumes }),
+  });
+}
+
+export function getDockerLogs(runId: string, tail = 200): Promise<{ run_id: string; logs: string }> {
+  return request<{ run_id: string; logs: string }>(`/docker/${runId}/logs?tail=${tail}`);
+}
+
 
 
