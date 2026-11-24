@@ -22,7 +22,10 @@ A local-first, autonomous multi-agent software engineering platform built as a m
 - [x] **Upgrade 4: In-Dashboard Live Web Preview** — Completed (Multi-device viewports: Desktop, Tablet, Mobile)
 - [x] **Upgrade 5: One-Click Step Rollback & Git Undo** — Completed (Instant rewind to any task checkpoint)
 - [x] **Requirements File Upload & Drag-and-Drop (.md, .txt)** — Completed (500k-char capacity + MySQL MEDIUMTEXT)
-- [x] **Upgrade 2: Dedicated Auth & Identity Agent** — Completed & verified (OWASP-compliant AuthN/AuthZ, Argon2id, RBAC, CSRF, rate limiting)
+- [x] **Upgrade 2: Dedicated Auth & Identity Agent** — Completed & verified (OWASP-compliant AuthN/AuthZ, Argon2id, RBAC, CSRF, rate limiting; runner-verified templates)
+- [x] **Phase B: Polyglot Scanner, Surgical Patching & Workspace Iteration** — Completed (Web/Mobile symbol & route extraction, search-and-replace editing up to 48 KB/file, `POST /runs/{id}/iterate` + UI)
+- [x] **Phase C: HTML/CSS/Asset & Config Runner QA + Cross-Platform Mobile** — Completed (HTML5/CSS/local-asset & JSON/YAML runner checks, React Native/Expo, Flutter/Dart, Cloud Edge blueprints)
+- [x] **Code Inspector & Improver Tab** — Completed (Standalone `POST /inspect` tab for full files & partial snippets: zero-token static checks, security/alignment/bug audit, upgrade suggestions, rewrite & unified diff; **140 tests**)
 - [ ] **Upgrade 3: Universal Code & Asset Vault** — Planned (0-token reusable component & style injection)
 - [ ] **Phase 6D: Redis Job Queue & Qdrant Semantic Search** — Optional scale-up
 
@@ -588,6 +591,19 @@ Autonomous generation of OWASP Top 10-compliant Authentication & Authorization t
 - **Strict File Ownership Contract**: Enforced at the orchestrator boundary (`_assert_no_foreign_overwrite`). Auth owns `app/auth/**`, `tests/test_auth_*.py`, and `docs/auth_spec.md`. Backend integrates via database session and router inclusion without tampering.
 - **Defense in Depth**: Argon2id password hashing with constant-time dummy verification against timing attacks, Double Submit Cookie CSRF protection, sliding window rate limiting on authentication routes, and secure HTTP-only cookies.
 
+### Phase B: Polyglot Scanner, Surgical Patch Editing & Iterative Follow-Up
+- **Polyglot Repository Intelligence** (`src/factory/ingestion/scanner.py`): Detects and extracts imports, types, functions/components, and routes across Python (FastAPI/Flask), JS/TS/React/Next.js/Express, PHP/Laravel, Kotlin/Android (`@Composable`, `build.gradle.kts`, `AndroidManifest.xml`), Dart/Flutter (`Widget`, `pubspec.yaml`), Swift/iOS, and HTML/CSS.
+- **Surgical Patch Editing** (`src/factory/agents/backend.py`): Supports exact `SearchReplaceEdit` / `FilePatch` edits alongside full-file creation, raising per-file limits to 24 KB (48 KB for scoped files) so large real-world files can be patched safely without truncation.
+- **Iterative Follow-Up (`POST /runs/{id}/iterate`)**: Adds an **"Add Feature / Modify"** panel on completed/failed runs to apply follow-up changes, re-verify in the isolated runner, and create a new Git checkpoint without restarting from scratch.
+
+### Phase C: Frontend/Config Runner Validation & Cross-Platform Mobile Blueprints
+- **Zero-Network Web & Config Checks** (`src/factory/runner_service.py`): Validates HTML5 structure, catches broken local `<link href>` / `<script src>` references, checks CSS brace balance, and reports line-accurate JSON/YAML syntax errors.
+- **Cross-Platform Mobile & Cloud Edge** (`src/factory/agents/blueprint.py`): Adds dedicated blueprints for **React Native / Expo (TypeScript)**, **Flutter / Dart**, and **Cloud Edge / Serverless** (Cloudflare Pages/Workers, Vercel, Netlify, Supabase, Firebase) alongside Android Kotlin/Compose, Azure, and AWS.
+
+### Code Inspector & Improver Tab (`POST /inspect`)
+- **Dedicated Dashboard View**: Top-level **`Factory Pipelines` | `Code Inspector`** switch for instant single-file or partial-snippet checks without creating a full pipeline run.
+- **Hybrid Verification**: Combines zero-token deterministic checks (Python AST, `node --check`, `php -l`, HTML/a11y, CSS braces, JSON/YAML, SQL `WHERE` guard, mixed tabs/spaces alignment, hardcoded secrets, merge markers) with a focused `CodeInspectorAgent` audit returning a 0–100 health score, categorized findings, upgrade suggestions, rewritten code, unified diff, and one-click **Copy / Download Fixed File**.
+
 ---
 
 ## Later Roadmap
@@ -602,7 +618,7 @@ Autonomous generation of OWASP Top 10-compliant Authentication & Authorization t
 ```powershell
 cd C:\multiple_ai_program
 .\scripts\up.ps1      # builds, starts all 4 containers, runs alembic upgrade head, checks /health
-.\scripts\test.ps1    # ruff check + pytest (112 tests) inside the api container
+.\scripts\test.ps1    # ruff check + pytest (140 tests) inside the api container
 .\scripts\down.ps1    # stop (add -Volumes to wipe the database)
 ```
 
@@ -618,7 +634,7 @@ docker compose exec api alembic upgrade head
 docker compose exec mysql mysql -ufactory -pchange_me factory -e "SHOW TABLES;"
 Invoke-RestMethod http://localhost:8000/health      # status=ok, db=ok
 docker compose exec api ruff check .
-docker compose exec api pytest -v                   # 112 passed
+docker compose exec api pytest -v                   # 140 passed
 docker compose exec web npm run typecheck           # tsc --noEmit
 ```
 
