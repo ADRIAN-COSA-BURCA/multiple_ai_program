@@ -32,6 +32,7 @@ from factory.tools.docker_env import (
     stop_environment,
 )
 from factory.tools.git import GitError, GitTool
+from factory.tools.workspace import resolve_run_workspace_path
 
 logger = logging.getLogger(__name__)
 
@@ -150,7 +151,9 @@ async def get_docker_overview(
 
     summaries: list[DockerRunSummary] = []
     for run in runs:
-        ws = workspaces_dir / run.id
+        ws = resolve_run_workspace_path(
+            workspaces_dir, run.id, target_dir=run.target_dir
+        )
         if not ws.is_dir():
             continue
         st = await asyncio.to_thread(get_environment_status, ws, run.id)
@@ -185,8 +188,10 @@ async def get_run_docker_status(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> DockerEnvironmentStatus:
     """Return detailed Docker Desktop container status and live URLs for one run."""
-    await _get_run_or_404(db, run_id)
-    ws = Path(settings.workspaces_dir) / run_id
+    run = await _get_run_or_404(db, run_id)
+    ws = resolve_run_workspace_path(
+        Path(settings.workspaces_dir), run_id, target_dir=run.target_dir
+    )
     if not ws.is_dir():
         raise HTTPException(status_code=404, detail=f"Workspace not found for run: {run_id}")
     return await asyncio.to_thread(get_environment_status, ws, run_id)
@@ -202,7 +207,9 @@ async def prepare_docker_environment(
 ) -> DockerPrepareResponse:
     """Invoke DevOpsAgent to generate turnkey Dockerfile, docker-compose.yml, and .env."""
     run = await _get_run_or_404(db, run_id)
-    ws = Path(settings.workspaces_dir) / run_id
+    ws = resolve_run_workspace_path(
+        Path(settings.workspaces_dir), run_id, target_dir=run.target_dir
+    )
     if not ws.is_dir():
         raise HTTPException(status_code=404, detail=f"Workspace not found for run: {run_id}")
 
@@ -274,8 +281,10 @@ async def docker_up(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> DockerActionResult:
     """Build and start the run's Docker Compose environment on local Docker Desktop."""
-    await _get_run_or_404(db, run_id)
-    ws = Path(settings.workspaces_dir) / run_id
+    run = await _get_run_or_404(db, run_id)
+    ws = resolve_run_workspace_path(
+        Path(settings.workspaces_dir), run_id, target_dir=run.target_dir
+    )
     if not ws.is_dir():
         raise HTTPException(status_code=404, detail=f"Workspace not found for run: {run_id}")
     return await asyncio.to_thread(
@@ -296,8 +305,10 @@ async def docker_down(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> DockerActionResult:
     """Stop and remove the run's Docker Desktop containers."""
-    await _get_run_or_404(db, run_id)
-    ws = Path(settings.workspaces_dir) / run_id
+    run = await _get_run_or_404(db, run_id)
+    ws = resolve_run_workspace_path(
+        Path(settings.workspaces_dir), run_id, target_dir=run.target_dir
+    )
     if not ws.is_dir():
         raise HTTPException(status_code=404, detail=f"Workspace not found for run: {run_id}")
     return await asyncio.to_thread(
@@ -316,8 +327,10 @@ async def docker_logs(
     tail: int = Query(default=200, ge=10, le=1000),
 ) -> DockerLogsResponse:
     """Fetch recent container logs for the run's Docker Desktop stack."""
-    await _get_run_or_404(db, run_id)
-    ws = Path(settings.workspaces_dir) / run_id
+    run = await _get_run_or_404(db, run_id)
+    ws = resolve_run_workspace_path(
+        Path(settings.workspaces_dir), run_id, target_dir=run.target_dir
+    )
     if not ws.is_dir():
         raise HTTPException(status_code=404, detail=f"Workspace not found for run: {run_id}")
     logs = await asyncio.to_thread(get_environment_logs, ws, run_id, tail=tail)

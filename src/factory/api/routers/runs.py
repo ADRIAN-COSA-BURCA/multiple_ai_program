@@ -64,6 +64,7 @@ from factory.schemas import (
     WorkspaceFileEntry,
 )
 from factory.tools import GitError, GitTool, WorkspaceBoundaryError, WorkspaceTool
+from factory.tools.workspace import resolve_run_workspace_path
 
 router = APIRouter(prefix="/runs", tags=["runs"])
 
@@ -84,6 +85,7 @@ async def create_run(payload: RunCreate, session: SessionDep) -> Run:
         prompt=payload.prompt,
         mode=payload.mode.value,
         source_path=payload.source_path,
+        target_dir=payload.target_dir,
         status=RunStatus.PENDING.value,
     )
     session.add(run)
@@ -226,7 +228,9 @@ async def list_run_files(
 ) -> RunFilesResponse:
     """Return workspace text files for a run so the browser can save them to a local folder."""
     run = await _get_run_or_404(session, run_id)
-    ws_root = (settings.workspaces_dir / run.id).resolve()
+    ws_root = resolve_run_workspace_path(
+        settings.workspaces_dir, run.id, target_dir=run.target_dir
+    )
     if not ws_root.is_dir():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Workspace directory not found"
@@ -250,9 +254,10 @@ async def list_run_files(
         files_out.append(WorkspaceFileEntry(path=rel, content=content))
         total_chars += len(content)
 
+    rel_ws = ws_root.relative_to(settings.workspaces_dir.resolve()).as_posix()
     return RunFilesResponse(
         run_id=run.id,
-        workspace_path=f"workspaces/{run.id}",
+        workspace_path=f"workspaces/{rel_ws}",
         files=files_out,
         truncated=truncated,
     )
@@ -405,11 +410,15 @@ async def get_artifact_content(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> ArtifactContentRead:
     """Return an artifact's metadata along with its UTF-8 text content from the workspace."""
+    run = await _get_run_or_404(session, run_id)
     artifact = await session.get(Artifact, str(artifact_id))
     if artifact is None or artifact.run_id != str(run_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Artifact not found")
 
-    workspace = WorkspaceTool(settings.workspaces_dir / artifact.run_id)
+    ws_root = resolve_run_workspace_path(
+        settings.workspaces_dir, run.id, target_dir=run.target_dir
+    )
+    workspace = WorkspaceTool(ws_root)
     try:
         if not workspace.exists(artifact.path):
             raise HTTPException(
@@ -449,7 +458,9 @@ async def delete_run(
             status_code=status.HTTP_409_CONFLICT,
             detail="Cannot delete a run while it is running",
         )
-    workspace_dir = (settings.workspaces_dir / run.id).resolve()
+    workspace_dir = resolve_run_workspace_path(
+        settings.workspaces_dir, run.id, target_dir=run.target_dir
+    )
     await session.delete(run)
     await session.commit()
     if workspace_dir.exists() and workspace_dir.is_dir():
@@ -465,7 +476,9 @@ async def download_workspace(
 ) -> Response:
     """Download the run workspace as a zip archive (excluding .git internals)."""
     run = await _get_run_or_404(session, run_id)
-    workspace_dir = (settings.workspaces_dir / run.id).resolve()
+    workspace_dir = resolve_run_workspace_path(
+        settings.workspaces_dir, run.id, target_dir=run.target_dir
+    )
     if not workspace_dir.exists() or not workspace_dir.is_dir():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Workspace directory not found"
@@ -552,7 +565,9 @@ async def get_run_diff(
     if run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
 
-    workspace_root = (settings.workspaces_dir / run.id).resolve()
+    workspace_root = resolve_run_workspace_path(
+        settings.workspaces_dir, run.id, target_dir=run.target_dir
+    )
     try:
         workspace_root.relative_to(settings.workspaces_dir.resolve())
     except ValueError as exc:
@@ -577,7 +592,9 @@ async def push_run_to_github(
     if run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
 
-    workspace_root = (settings.workspaces_dir / run.id).resolve()
+    workspace_root = resolve_run_workspace_path(
+        settings.workspaces_dir, run.id, target_dir=run.target_dir
+    )
     try:
         workspace_root.relative_to(settings.workspaces_dir.resolve())
     except ValueError as exc:
@@ -706,7 +723,9 @@ async def get_preview_status(
     if run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
 
-    workspace_root = (settings.workspaces_dir / run.id).resolve()
+    workspace_root = resolve_run_workspace_path(
+        settings.workspaces_dir, run.id, target_dir=run.target_dir
+    )
     if not workspace_root.is_dir():
         return PreviewStatusResponse(available=False, entry_path=None)
 
@@ -729,7 +748,9 @@ async def get_preview_entry(
     if run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
 
-    workspace_root = (settings.workspaces_dir / run.id).resolve()
+    workspace_root = resolve_run_workspace_path(
+        settings.workspaces_dir, run.id, target_dir=run.target_dir
+    )
     if not workspace_root.is_dir():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
@@ -761,7 +782,9 @@ async def get_preview_asset(
     if run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
 
-    workspace_root = (settings.workspaces_dir / run.id).resolve()
+    workspace_root = resolve_run_workspace_path(
+        settings.workspaces_dir, run.id, target_dir=run.target_dir
+    )
     if not workspace_root.is_dir():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
 
@@ -784,7 +807,9 @@ async def get_run_checkpoints(
     if run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
 
-    workspace_root = (settings.workspaces_dir / run.id).resolve()
+    workspace_root = resolve_run_workspace_path(
+        settings.workspaces_dir, run.id, target_dir=run.target_dir
+    )
     if not workspace_root.is_dir() or not (workspace_root / ".git").exists():
         return CheckpointsResponse(run_id=run_id, checkpoints=[])
 
@@ -823,7 +848,9 @@ async def rollback_run(
             detail="Cannot roll back a run while it is actively running.",
         )
 
-    workspace_root = (settings.workspaces_dir / run.id).resolve()
+    workspace_root = resolve_run_workspace_path(
+        settings.workspaces_dir, run.id, target_dir=run.target_dir
+    )
     try:
         workspace_root.relative_to(settings.workspaces_dir.resolve())
     except ValueError as exc:

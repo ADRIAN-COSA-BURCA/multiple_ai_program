@@ -79,3 +79,31 @@ async def test_artifact_store_auto_versions(tmp_path, db_session):
     assert a2.version == 2
     assert a1.content_sha256 != a2.content_sha256
     assert a2.size_bytes == len(b"v2 updated")
+
+
+def test_resolve_run_workspace_path_default(tmp_path):
+    from factory.tools.workspace import resolve_run_workspace_path
+
+    base = tmp_path / "workspaces"
+    p = resolve_run_workspace_path(base, "run-123", target_dir=None)
+    assert p == base / "run-123"
+
+
+def test_resolve_run_workspace_path_custom_slug(tmp_path):
+    from factory.tools.workspace import resolve_run_workspace_path
+
+    base = tmp_path / "workspaces"
+    p = resolve_run_workspace_path(base, "run-123", target_dir="my-custom-notes")
+    assert p == base / "my-custom-notes"
+
+    # Strips leading workspaces/ prefix if user types workspaces/my-app
+    p2 = resolve_run_workspace_path(base, "run-123", target_dir="workspaces/my-app")
+    assert p2 == base / "my-app"
+
+
+def test_resolve_run_workspace_path_rejects_escape(tmp_path):
+    from factory.tools.workspace import WorkspaceBoundaryError, resolve_run_workspace_path
+
+    base = tmp_path / "workspaces"
+    with pytest.raises(WorkspaceBoundaryError):
+        resolve_run_workspace_path(base, "run-123", target_dir="../outside")

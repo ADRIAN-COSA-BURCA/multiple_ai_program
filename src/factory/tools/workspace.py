@@ -96,3 +96,37 @@ class WorkspaceTool:
             if p.is_file() and ".git" not in rel.parts:
                 files.append(rel.as_posix())
         return sorted(files)
+
+
+def resolve_run_workspace_path(
+    workspaces_dir: Path,
+    run_id: str,
+    target_dir: str | None = None,
+) -> Path:
+    """Resolve the filesystem directory for a run workspace.
+
+    If ``target_dir`` is specified:
+      - Normalizes path and ensures it stays strictly contained inside ``workspaces_dir``.
+      - Strips leading "workspaces/" if provided by user/UI.
+    Otherwise defaults to ``workspaces_dir / run_id``.
+    """
+    base = workspaces_dir.resolve()
+    if not target_dir or not target_dir.strip():
+        resolved = (base / run_id).resolve()
+    else:
+        cleaned = target_dir.strip().replace("\\", "/").strip("/")
+        if cleaned.startswith("workspaces/"):
+            cleaned = cleaned[len("workspaces/") :].strip("/")
+        if not cleaned:
+            resolved = (base / run_id).resolve()
+        else:
+            resolved = (base / cleaned).resolve()
+
+    try:
+        resolved.relative_to(base)
+    except ValueError as exc:
+        raise WorkspaceBoundaryError(
+            f"Target directory escapes workspaces boundary: {target_dir}"
+        ) from exc
+
+    return resolved

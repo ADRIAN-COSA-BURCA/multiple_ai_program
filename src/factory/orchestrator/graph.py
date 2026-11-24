@@ -17,7 +17,7 @@ from factory.orchestrator.state import OrchestratorState, TaskStep
 from factory.schemas.common import AgentRole, GateDecisionType, RunStatus, TaskStatus
 from factory.tools.artifacts import ArtifactStore
 from factory.tools.git import GitError, GitTool
-from factory.tools.workspace import WorkspaceTool
+from factory.tools.workspace import WorkspaceTool, resolve_run_workspace_path
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +101,13 @@ class FactoryOrchestrator:
 
     async def _execute_graph(self, run_id: str, steps: list[TaskStep]) -> OrchestratorState:
         gate_by_seq = {idx: step.gate_after for idx, step in enumerate(steps) if step.gate_after}
-        workspace = WorkspaceTool(self._workspaces_dir / run_id)
+        run_obj = await self._get_run(run_id)
+        ws_path = resolve_run_workspace_path(
+            self._workspaces_dir,
+            run_id,
+            target_dir=run_obj.target_dir,
+        )
+        workspace = WorkspaceTool(ws_path)
         artifact_store = ArtifactStore(self._session, workspace)
 
         async def hub_node(state: OrchestratorState) -> dict[str, Any]:

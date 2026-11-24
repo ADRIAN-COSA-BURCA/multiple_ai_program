@@ -68,6 +68,7 @@ export default function DashboardPage() {
 
   // Create form state
   const [projectName, setProjectName] = useState("todo-api");
+  const [targetDir, setTargetDir] = useState("");
   const [mode, setMode] = useState<RunMode>("build_new");
   const [provider, setProvider] = useState<LlmProviderOption>("");
   const [apiKey, setApiKey] = useState("");
@@ -528,6 +529,7 @@ export default function DashboardPage() {
         prompt: (analysis.refined_prompt || prompt).trim(),
         mode,
         source_path: mode === "ingest_existing" ? sourcePath.trim() : null,
+        target_dir: targetDir.trim() ? targetDir.trim() : null,
       });
       await startRun(created.id, provider, llmOverrides);
       setPrompt("");
@@ -811,6 +813,50 @@ export default function DashboardPage() {
                   <option value="ingest_existing">Ingest existing repository</option>
                 </select>
               </div>
+
+              {mode === "build_new" && (
+                <div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <label htmlFor="targetDir" style={{ marginBottom: 4 }}>
+                      Working Directory (folder name)
+                    </label>
+                    <span style={{ fontSize: "11px", color: "var(--muted)" }}>
+                      Relative to <code>workspaces/</code>
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <input
+                      id="targetDir"
+                      value={targetDir}
+                      onChange={(e) => setTargetDir(e.target.value)}
+                      placeholder={projectName.trim() ? projectName.trim() : "my-app"}
+                    />
+                    <button
+                      type="button"
+                      className="secondary"
+                      style={{ whiteSpace: "nowrap", padding: "6px 12px", fontSize: "12px" }}
+                      onClick={() => setTargetDir(projectName.trim() || "my-app")}
+                      title="Set working directory to match project slug"
+                    >
+                      Use Slug
+                    </button>
+                    {targetDir && (
+                      <button
+                        type="button"
+                        className="secondary"
+                        style={{ padding: "6px 10px", fontSize: "12px" }}
+                        onClick={() => setTargetDir("")}
+                        title="Reset to default run ID"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                  <div style={{ fontSize: "11px", color: "var(--muted)", marginTop: "4px" }}>
+                    Output path: <code>workspaces/{targetDir.trim() || projectName.trim() || "[run-id]"}</code>
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label htmlFor="provider">LLM provider</label>
@@ -1353,7 +1399,10 @@ export default function DashboardPage() {
                   </div>
                 )}
                 <div className="muted">
-                  <strong>Workspace:</strong> <code>workspaces/{detail.id}/</code>
+                  <strong>Workspace:</strong>{" "}
+                  <code>
+                    workspaces/{detail.target_dir ? detail.target_dir.replace(/^workspaces\//, "") : detail.id}/
+                  </code>
                 </div>
                 {exportStatus && <div className="muted">{exportStatus}</div>}
                 <div className="muted">

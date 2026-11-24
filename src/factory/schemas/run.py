@@ -22,6 +22,11 @@ class RunCreate(FactoryModel):
         max_length=500,
         description="Local directory path or Git URL (required for ingest_existing mode)",
     )
+    target_dir: str | None = Field(
+        default=None,
+        max_length=500,
+        description="Optional custom working directory name or relative path inside workspaces/",
+    )
 
     @model_validator(mode="after")
     def _validate_source_for_mode(self) -> "RunCreate":
@@ -35,6 +40,7 @@ class RunRead(ReadModel):
     prompt: str
     mode: RunMode
     source_path: str | None = None
+    target_dir: str | None = None
     status: RunStatus
     prompt_tokens: int = 0
     completion_tokens: int = 0

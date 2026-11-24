@@ -35,6 +35,7 @@ export interface RunSummary {
   prompt: string;
   mode: RunMode;
   source_path: string | null;
+  target_dir?: string | null;
   status: RunStatus;
   prompt_tokens: number;
   completion_tokens: number;
@@ -247,6 +248,7 @@ export function createRun(payload: {
   prompt: string;
   mode: RunMode;
   source_path?: string | null;
+  target_dir?: string | null;
 }): Promise<RunSummary> {
   return request<RunSummary>("/runs", {
     method: "POST",
