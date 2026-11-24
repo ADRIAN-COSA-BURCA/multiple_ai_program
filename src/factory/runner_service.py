@@ -20,6 +20,7 @@ import sys
 import tempfile
 import time
 from dataclasses import asdict, dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -478,6 +479,153 @@ def _run_java_profile(
     return outcome
 
 
+_EXTERNAL_REF_PREFIXES = (
+    "http://",
+    "https://",
+    "//",
+    "data:",
+    "mailto:",
+    "tel:",
+    "#",
+    "javascript:",
+)
+
+
+class _HtmlAssetParser(HTMLParser):
+    """Lightweight HTML5 parser collecting local stylesheet/script references."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.refs: list[tuple[str, str]] = []
+        self.open_raw_tags: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        low = tag.lower()
+        attr_map = {k.lower(): (v or "").strip() for k, v in attrs}
+        if low == "link" and attr_map.get("href"):
+            rel = attr_map.get("rel", "").lower()
+            if not rel or "stylesheet" in rel or "icon" in rel or "manifest" in rel:
+                self.refs.append(("link", attr_map["href"]))
+        elif low == "script" and attr_map.get("src"):
+            self.refs.append(("script", attr_map["src"]))
+        if low in {"script", "style"}:
+            self.open_raw_tags.append(low)
+
+    def handle_endtag(self, tag: str) -> None:
+        low = tag.lower()
+        if low in {"script", "style"} and self.open_raw_tags and self.open_raw_tags[-1] == low:
+            self.open_raw_tags.pop()
+
+
+def _check_css_braces(source: str) -> str | None:
+    """Return an error string if CSS braces ``{`` / ``}`` are unbalanced."""
+    cleaned = re.sub(r"/\*.*?\*/", "", source, flags=re.DOTALL)
+    cleaned = re.sub(r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*" """, "", cleaned)
+    depth = 0
+    for ch in cleaned:
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth < 0:
+                return "unexpected closing brace '}'"
+    if depth != 0:
+        return f"unclosed '{{' ({depth} unclosed block(s))"
+    return None
+
+
+def _run_web_frontend_profile(sandbox: Path) -> _ProfileOutcome:
+    """Validate HTML structure, local CSS/JS asset references, and CSS brace balance."""
+    outcome = _ProfileOutcome()
+    html_files = _iter_sandbox_files(sandbox, ".html") + _iter_sandbox_files(sandbox, ".htm")
+    css_files = _iter_sandbox_files(sandbox, ".css")
+    if not html_files and not css_files:
+        return outcome
+
+    errors: list[str] = []
+    for html_file in html_files:
+        rel_html = html_file.relative_to(sandbox).as_posix()
+        text = html_file.read_text(encoding="utf-8", errors="replace")
+        parser = _HtmlAssetParser()
+        try:
+            parser.feed(text)
+            parser.close()
+        except Exception as exc:
+            errors.append(f"{rel_html}: HTML parse error: {exc}")
+            continue
+        if parser.open_raw_tags:
+            errors.append(f"{rel_html}: unclosed <{parser.open_raw_tags[-1]}> tag")
+
+        for tag_kind, raw_ref in parser.refs:
+            ref = raw_ref.split("?", 1)[0].split("#", 1)[0].strip()
+            if (
+                not ref
+                or ref.lower().startswith(_EXTERNAL_REF_PREFIXES)
+                or "{{" in ref
+                or "${" in ref
+                or ref.startswith("/api/")
+            ):
+                continue
+            rel_ref = ref.lstrip("/")
+            cand_local = (html_file.parent / rel_ref).resolve()
+            cand_root = (sandbox / rel_ref).resolve()
+            cand_fe = (sandbox / "frontend" / rel_ref).resolve()
+            exists = any(
+                c.is_file() and str(c).startswith(str(sandbox))
+                for c in (cand_local, cand_root, cand_fe)
+            )
+            if not exists:
+                errors.append(f"{rel_html}: broken local <{tag_kind}> reference '{raw_ref}'")
+
+    for css_file in css_files:
+        rel_css = css_file.relative_to(sandbox).as_posix()
+        err = _check_css_braces(css_file.read_text(encoding="utf-8", errors="replace"))
+        if err:
+            errors.append(f"{rel_css}: CSS syntax error ({err})")
+
+    outcome.checks.append("html/css check")
+    if errors:
+        outcome.record("html/css check", 1, "", "\n".join(errors), False)
+    else:
+        outcome.stdout.append(
+            f"[html/css check] {len(html_files)} HTML and {len(css_files)} CSS file(s) OK"
+        )
+    return outcome
+
+
+def _run_config_syntax_check(sandbox: Path) -> _ProfileOutcome:
+    """Validate JSON (and YAML when PyYAML is available) files; report errors if malformed."""
+    outcome = _ProfileOutcome()
+    json_files = _iter_sandbox_files(sandbox, ".json")
+    yaml_files = _iter_sandbox_files(sandbox, ".yml") + _iter_sandbox_files(sandbox, ".yaml")
+    errors: list[str] = []
+
+    for jf in json_files:
+        rel = jf.relative_to(sandbox).as_posix()
+        try:
+            json.loads(jf.read_text(encoding="utf-8", errors="replace"))
+        except json.JSONDecodeError as exc:
+            errors.append(f"{rel}: invalid JSON at line {exc.lineno}, col {exc.colno}: {exc.msg}")
+
+    if yaml_files:
+        try:
+            import yaml
+        except ImportError:
+            yaml = None
+        if yaml is not None:
+            for yf in yaml_files:
+                rel = yf.relative_to(sandbox).as_posix()
+                try:
+                    list(yaml.safe_load_all(yf.read_text(encoding="utf-8", errors="replace")))
+                except yaml.YAMLError as exc:
+                    errors.append(f"{rel}: invalid YAML: {exc}")
+
+    if errors:
+        outcome.checks.append("config syntax")
+        outcome.record("config syntax", 1, "", "\n".join(errors), False)
+    return outcome
+
+
 def execute_snapshot_tests(
     files: dict[str, str],
     *,
@@ -574,10 +722,12 @@ def execute_snapshot_tests(
             else:
                 not_run_notes.append("node runtime not installed for JS check")
 
-        # 3. Node/TypeScript (`tsc --noEmit`, `npm test`) and 3b. Java (mvn / javac)
+        # 3. Node/TypeScript, Java, HTML/CSS/Asset, and Config syntax checks
         for profile in (
             _run_typescript_profile(sandbox, env, timeout_seconds),
             _run_java_profile(sandbox, env, timeout_seconds),
+            _run_web_frontend_profile(sandbox),
+            _run_config_syntax_check(sandbox),
         ):
             checks_run.extend(dict.fromkeys(profile.checks))
             not_run_notes.extend(profile.not_run)

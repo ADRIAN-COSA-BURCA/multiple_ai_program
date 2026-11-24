@@ -32,11 +32,11 @@ _ENV_EXAMPLE = ".env.example"
 _WINDOWS_DRIVE = re.compile(r"^[A-Za-z]:")
 
 _CODE_SUFFIXES = {
-    ".py", ".js", ".ts", ".tsx", ".jsx", ".php", ".java", ".kt", ".kts", ".sql", ".sh",
-    ".ps1", ".css", ".html", ".toml", ".yml", ".yaml", ".ini", ".cfg", ".txt", ".env",
-    ".xml", ".gradle", ".properties",
+    ".py", ".js", ".ts", ".tsx", ".jsx", ".php", ".java", ".kt", ".kts", ".dart", ".swift",
+    ".vue", ".svelte", ".sql", ".sh", ".ps1", ".css", ".scss", ".html", ".toml", ".yml",
+    ".yaml", ".ini", ".cfg", ".txt", ".env", ".xml", ".gradle", ".properties",
 }  # fmt: skip
-_CODE_NAMES = {"dockerfile", "makefile", ".gitignore", ".dockerignore", ".env.example"}
+_CODE_NAMES = {"dockerfile", "makefile", ".gitignore", ".dockerignore", ".env.example", "podfile"}
 
 _STATIC_MARKERS = (
     "static website", "static site", "pure static", "no backend", "without a backend",
@@ -44,7 +44,8 @@ _STATIC_MARKERS = (
 )  # fmt: skip
 _BACKEND_MARKERS = (
     "fastapi", "flask", "django", "express", "fastify", "nestjs", "laravel", "spring",
-    "node.js", "php", "sqlalchemy", "prisma", "android", "kotlin",
+    "node.js", "php", "sqlalchemy", "prisma", "android", "kotlin", "flutter", "dart",
+    "react native", "expo", "swift",
 )  # fmt: skip
 
 
@@ -178,9 +179,10 @@ _STATIC_RULES = (
 )
 
 _LAYERED_RULES = (
-    "LAYERED ARCHITECTURE RULES (backend, full-stack and Android projects):\n"
+    "LAYERED ARCHITECTURE RULES (backend, full-stack and mobile projects):\n"
     "- Support the requested stack: Python/FastAPI, Node.js/TypeScript, PHP 8.3/MySQL, "
-    "Java 21/Spring Boot, or Android Kotlin/Compose. Never switch stacks.\n"
+    "Java 21/Spring Boot, Android Kotlin/Compose, React Native/Expo, or Flutter/Dart. "
+    "Never switch stacks.\n"
     "- Use 3-tier/4-tier separation: config, models, schemas/dtos, repositories, services, "
     "routes/controllers, tests. Controllers stay thin; services hold business rules; "
     "repositories own all persistence.\n"

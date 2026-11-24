@@ -27,8 +27,11 @@ from factory.schemas.common import AgentRole, ArtifactType
 FRONTEND_PREFIX = "frontend/"
 
 _BLUEPRINT_MAX_CHARS = 6000
-_ANDROID_RE = re.compile(r"\b(android|jetpack compose)\b", re.IGNORECASE)
-_WEB_UI_RE = re.compile(r"\b(next\.?js|react|vite|vue|svelte|html)\b", re.IGNORECASE)
+_MOBILE_APP_RE = re.compile(
+    r"\b(android|jetpack compose|react[\s-]?native|expo|flutter|swiftui)\b",
+    re.IGNORECASE,
+)
+_WEB_UI_RE = re.compile(r"\b(next\.?js|vite|vue|svelte|html5?)\b", re.IGNORECASE)
 
 
 class FrontendOutput(BaseModel):
@@ -90,10 +93,10 @@ _API_RULES = (
 )
 
 _ANDROID_RULES = (
-    "ANDROID PROJECTS:\n"
-    "- If the architecture is an Android Kotlin/Compose app, do NOT invent a web UI. "
-    "Output only a short frontend/README.md stating that the UI lives in the Android "
-    "Jetpack Compose module."
+    "MOBILE PROJECTS (Android Compose, React Native/Expo, Flutter):\n"
+    "- If the architecture is a standalone mobile app (Android Kotlin/Compose, React Native/Expo, "
+    "or Flutter/Dart) with no separate web portal, do NOT invent a web UI. Output only a short "
+    "frontend/README.md explaining that the UI lives in the mobile application module."
 )
 
 _AUTH_RULES = (
@@ -133,11 +136,11 @@ def _capped_blueprint(text: str) -> str:
 
 
 def _is_android_project(ctx: AgentContext) -> bool:
-    """Conservative hint: Android markers present and no web UI framework in the design."""
+    """Conservative hint: mobile app markers present and no web UI framework in the design."""
     design = f"{_artifact_text(ctx, 'architecture')} {_artifact_text(ctx, 'tasks')}"
     if _WEB_UI_RE.search(design):
         return False
-    return bool(_ANDROID_RE.search(f"{ctx.prompt} {design}"))
+    return bool(_MOBILE_APP_RE.search(f"{ctx.prompt} {design}"))
 
 
 class FrontendAgent(BaseAgent[FrontendOutput]):
@@ -150,8 +153,8 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
         selected = _capped_blueprint(text)
         if _is_android_project(ctx):
             directive = (
-                "This is an ANDROID project. Output only a short frontend/README.md "
-                "explaining that the UI lives in the Jetpack Compose module."
+                "This is a MOBILE APP project. Output only a short frontend/README.md "
+                "explaining that the UI lives in the mobile application module."
             )
         else:
             directive = (

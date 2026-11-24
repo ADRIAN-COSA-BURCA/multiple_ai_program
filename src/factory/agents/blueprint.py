@@ -234,8 +234,24 @@ HOSTING_AWS_BLUEPRINT = """\
 - IaC via CDK, Terraform or CloudFormation; CloudWatch logs and alarms.
 """
 
+HOSTING_CLOUD_EDGE_BLUEPRINT = """\
+## Hosting: Cloud Edge & Serverless (Cloudflare / Vercel / Netlify / Supabase / Firebase)
+- Static/JAMstack & SSR: Cloudflare Pages (`wrangler.toml`), Vercel (`vercel.json`),
+  or Netlify (`netlify.toml`) with clean redirects, security headers, and preview deploys.
+- Serverless APIs / BaaS: Cloudflare Workers, Vercel Functions, Supabase (Postgres + Auth +
+  Storage + RLS policies), or Firebase (Auth + Firestore + Security Rules).
+- Secrets & config: never embed service-role keys or API secrets in client bundles; ship
+  `.env.example` clearly separating public client vars (`NEXT_PUBLIC_*`/`VITE_*`) from server
+  secrets.
+"""
+
 HOSTING_BLUEPRINT = "\n\n".join(
-    (HOSTING_LOCAL_BLUEPRINT, HOSTING_AZURE_BLUEPRINT, HOSTING_AWS_BLUEPRINT)
+    (
+        HOSTING_LOCAL_BLUEPRINT,
+        HOSTING_AZURE_BLUEPRINT,
+        HOSTING_AWS_BLUEPRINT,
+        HOSTING_CLOUD_EDGE_BLUEPRINT,
+    )
 )
 
 ANDROID_MOBILE_BLUEPRINT = """\
@@ -256,6 +272,33 @@ ANDROID_MOBILE_BLUEPRINT = """\
   (`libs.versions.toml`); R8 minification on release.
 - Tests: JUnit + Turbine + MockK for ViewModels/UseCases; Compose UI tests
   with `createComposeRule`. No secrets in the APK; use `local.properties`.
+"""
+
+REACT_NATIVE_MOBILE_BLUEPRINT = """\
+## Cross-Platform Mobile Blueprint (React Native + Expo + TypeScript)
+- Expo SDK + React Native + strict TypeScript (`tsconfig.json`), Expo Router (file-based
+  navigation under `app/`) or React Navigation.
+- Layered structure: `app/` (screens/layouts), `src/features/<feature>/{components,hooks,api}`,
+  `src/services/` (typed fetch/API client), `src/store/` (Zustand or Context), `src/theme/`.
+- Persistence & security: `expo-secure-store` for tokens/secrets, `AsyncStorage` or SQLite
+  for non-sensitive offline cache; never store secrets in AsyncStorage.
+- Responsive layouts with `SafeAreaView`, FlatList virtualization, accessible labels
+  (`accessibilityLabel`, `accessibilityRole`), and explicit loading/error/empty states.
+- Ship `package.json`, `app.json`, `tsconfig.json`, `.env.example`, Jest + Testing Library
+  tests, and `README.md` with `npx expo start` instructions.
+"""
+
+FLUTTER_MOBILE_BLUEPRINT = """\
+## Cross-Platform Mobile Blueprint (Flutter + Dart)
+- Flutter 3 + Dart 3 (null-safe) with Material 3 theming (`ThemeData.from` / light & dark).
+- Clean Architecture per feature: `lib/features/<feature>/{data,domain,presentation}` plus
+  `lib/core/{network,theme,router,storage}`.
+- State management: Riverpod (`AsyncValue` for loading/error/data) or Bloc; declarative
+  routing with `go_router`.
+- Persistence & security: `flutter_secure_storage` for credentials/tokens, `dio` for typed
+  HTTP requests, `shared_preferences` or `drift`/`hive` for local cache.
+- Ship `pubspec.yaml`, `lib/main.dart`, widget/unit tests under `test/`, and `README.md`
+  with `flutter pub get`, `flutter test`, and `flutter run` instructions.
 """
 
 _STATIC_HINTS = (
@@ -288,6 +331,15 @@ _UI_HINTS = (
     r"\bdashboard\b",
 )
 _ANDROID_HINTS = (r"\bandroid\b", r"\bkotlin\b", r"\bjetpack\b")
+_REACT_NATIVE_HINTS = (r"\breact[\s-]?native\b", r"\bexpo\b")
+_FLUTTER_HINTS = (r"\bflutter\b", r"\bdart\b")
+_CLOUD_EDGE_HINTS = (
+    r"\bcloudflare\b",
+    r"\bvercel\b",
+    r"\bnetlify\b",
+    r"\bsupabase\b",
+    r"\bfirebase\b",
+)
 _PY_HINTS = (r"\bfastapi\b", r"\bpython\b", r"\bpydantic\b", r"\bsqlalchemy\b")
 _NODE_HINTS = (
     r"\bnode(\.?js)?\b",
@@ -316,6 +368,8 @@ def _hosting_sections(host: str) -> list[str]:
         sections.append(HOSTING_AZURE_BLUEPRINT)
     if "aws" in host or "amazon" in host:
         sections.append(HOSTING_AWS_BLUEPRINT)
+    if _has(host, _CLOUD_EDGE_HINTS):
+        sections.append(HOSTING_CLOUD_EDGE_BLUEPRINT)
     if not sections or _has(host, _LOCAL_HOST_HINTS):
         sections.insert(0, HOSTING_LOCAL_BLUEPRINT)
     return sections
@@ -328,6 +382,10 @@ def select_blueprint(app_type: str = "", stack: str = "", hosting: str = "local"
     host = (hosting or "local").lower()
     text = f"{app} {stk}"
 
+    if _has(text, _REACT_NATIVE_HINTS):
+        return "\n\n".join((ENGINEERING_BLUEPRINT, REACT_NATIVE_MOBILE_BLUEPRINT))
+    if _has(text, _FLUTTER_HINTS):
+        return "\n\n".join((ENGINEERING_BLUEPRINT, FLUTTER_MOBILE_BLUEPRINT))
     if _has(text, _ANDROID_HINTS):
         return "\n\n".join((ENGINEERING_BLUEPRINT, ANDROID_MOBILE_BLUEPRINT))
 
