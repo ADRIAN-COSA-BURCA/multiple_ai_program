@@ -175,6 +175,7 @@ class StackRecommendationRead(FactoryModel):
     frontend: str
     backend: str
     database: str
+    auth_mode: str = "none"
 
 
 class PromptAnalyzeResponse(FactoryModel):

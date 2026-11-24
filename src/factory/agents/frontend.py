@@ -96,8 +96,26 @@ _ANDROID_RULES = (
     "Jetpack Compose module."
 )
 
+_AUTH_RULES = (
+    "AUTHENTICATION & SECURITY RULES (when in-app authentication exists):\n"
+    "- If auth routes exist, implement clean login/logout forms and user profile/status in UI.\n"
+    "- Double Submit CSRF: Include X-CSRF-Token header on all state-changing POST/PUT/DELETE "
+    "requests read from cookie/header.\n"
+    "- Credentials: Include 'credentials: \"include\"' on all fetch requests for session cookies.\n"
+    "- Never store session tokens, access tokens or passwords in localStorage or sessionStorage."
+)
+
 _SYSTEM_PROMPT = "\n\n".join(
-    (_ROLE, _FILE_RULES, _STATIC_RULES, _INTERACTIVE_RULES, _SPA_RULES, _API_RULES, _ANDROID_RULES)
+    (
+        _ROLE,
+        _FILE_RULES,
+        _AUTH_RULES,
+        _STATIC_RULES,
+        _INTERACTIVE_RULES,
+        _SPA_RULES,
+        _API_RULES,
+        _ANDROID_RULES,
+    )
 )
 
 

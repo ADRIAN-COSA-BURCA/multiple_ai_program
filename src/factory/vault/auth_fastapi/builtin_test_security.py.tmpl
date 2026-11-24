@@ -1,0 +1,165 @@
+\"\"\"Security and hardening verification tests.\"\"\"
+
+from __future__ import annotations
+
+import os
+
+os.environ["AUTH_KDF_FAST"] = "1"
+os.environ["APP_ENV"] = "test"
+os.environ["COOKIE_SECURE"] = "false"
+
+from fastapi.testclient import TestClient
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.auth.rate_limit import clear_rate_limits
+from app.database import Base, get_db
+from app.main import app
+
+engine = create_engine(
+    "sqlite:///:memory:",
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
+TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
+def override_get_db():
+    db = TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+app.dependency_overrides[get_db] = override_get_db
+
+
+@pytest.fixture(autouse=True)
+def setup_database():
+    clear_rate_limits()
+    Base.metadata.create_all(bind=engine)
+    yield
+    Base.metadata.drop_all(bind=engine)
+    clear_rate_limits()
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+def test_constant_time_login_response_similarity(client):
+    client.post(
+        "/auth/register",
+        json={"email": "victim@example.com", "password": "TargetPassword123!"},
+    )
+
+    # Wrong password for existing user
+    r1 = client.post(
+        "/auth/login",
+        json={"email": "victim@example.com", "password": "WrongPassword999!"},
+    )
+    # Unknown user
+    r2 = client.post(
+        "/auth/login",
+        json={"email": "nobody@example.com", "password": "WrongPassword999!"},
+    )
+
+    assert r1.status_code == 401
+    assert r2.status_code == 401
+    assert r1.json() == r2.json() == {"detail": "Invalid email or password."}
+
+
+def test_password_policy_enforcement(client):
+    # Too short (< 12 chars)
+    short = client.post(
+        "/auth/register",
+        json={"email": "short@example.com", "password": "short"},
+    )
+    assert short.status_code == 400
+    assert "at least 12" in short.json()["detail"]
+
+    # Common password
+    common = client.post(
+        "/auth/register",
+        json={"email": "common@example.com", "password": "password12345"},
+    )
+    assert common.status_code == 400
+    assert "common" in common.json()["detail"].lower()
+
+
+def test_csrf_protection_on_mutating_endpoints(client):
+    client.post(
+        "/auth/register",
+        json={"email": "csrf@example.com", "password": "StrongPassword123!"},
+    )
+    login_resp = client.post(
+        "/auth/login",
+        json={"email": "csrf@example.com", "password": "StrongPassword123!"},
+    )
+    csrf_token = login_resp.json()["csrf_token"]
+
+    # Attempt password change without CSRF token
+    no_csrf = client.post(
+        "/auth/password/change",
+        json={
+            "current_password": "StrongPassword123!",
+            "new_password": "NewStrongPassword456!",
+        },
+    )
+    assert no_csrf.status_code == 403
+    assert "CSRF" in no_csrf.json()["detail"]
+
+    # Attempt with valid CSRF token
+    with_csrf = client.post(
+        "/auth/password/change",
+        headers={"X-CSRF-Token": csrf_token},
+        json={
+            "current_password": "StrongPassword123!",
+            "new_password": "NewStrongPassword456!",
+        },
+    )
+    assert with_csrf.status_code == 200
+
+
+def test_rate_limiting_on_repeated_failed_logins(client):
+    client.post(
+        "/auth/register",
+        json={"email": "brute@example.com", "password": "OriginalPassword123!"},
+    )
+
+    # 5 attempts fail with 401
+    for _ in range(5):
+        resp = client.post(
+            "/auth/login",
+            json={"email": "brute@example.com", "password": "WrongPassword!"},
+        )
+        assert resp.status_code == 401
+
+    # 6th attempt is throttled with 429
+    throttled = client.post(
+        "/auth/login",
+        json={"email": "brute@example.com", "password": "WrongPassword!"},
+    )
+    assert throttled.status_code == 429
+    assert "Retry-After" in throttled.headers
+
+
+def test_password_hash_never_exposed_in_api_responses(client):
+    reg = client.post(
+        "/auth/register",
+        json={"email": "inspect@example.com", "password": "SecretPassword123!"},
+    )
+    login = client.post(
+        "/auth/login",
+        json={"email": "inspect@example.com", "password": "SecretPassword123!"},
+    )
+    me = client.get("/auth/me")
+
+    for resp in (reg, login, me):
+        text = resp.text.lower()
+        assert "password_hash" not in text
+        assert "secretpassword123!" not in text

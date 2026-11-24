@@ -1,0 +1,26 @@
+\"\"\"Authentication configuration and environment settings.\"\"\"
+
+from __future__ import annotations
+
+import os
+
+APP_ENV = os.environ.get("APP_ENV", "development").lower()
+
+COOKIE_NAME = os.environ.get("AUTH_COOKIE_NAME", "session_id")
+COOKIE_PATH = "/"
+COOKIE_SAMESITE = "lax"
+
+# Secure cookie is required in production; configurable in development
+_SECURE_VAL = os.environ.get("COOKIE_SECURE", "true" if APP_ENV == "production" else "false")
+COOKIE_SECURE = _SECURE_VAL.lower() in ("true", "1", "yes")
+
+if APP_ENV == "production" and not COOKIE_SECURE:
+    raise ValueError("COOKIE_SECURE must be true when APP_ENV is production.")
+
+IDLE_TIMEOUT_SECONDS = int(os.environ.get("AUTH_IDLE_TIMEOUT_SECONDS", "1800"))  # 30 min
+ABSOLUTE_TIMEOUT_SECONDS = int(os.environ.get("AUTH_ABSOLUTE_TIMEOUT_SECONDS", "28800"))  # 8 hours
+PASSWORD_RESET_TIMEOUT_SECONDS = int(os.environ.get("AUTH_RESET_TIMEOUT_SECONDS", "1800"))  # 30 min
+
+ROLES: tuple[str, ...] = $ROLES
+REGISTRATION: str = "$REGISTRATION"
+PASSWORD_RESET_ENABLED: bool = $PASSWORD_RESET

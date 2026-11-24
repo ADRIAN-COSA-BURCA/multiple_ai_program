@@ -213,6 +213,7 @@ def test_pricing_and_factory():
 
 async def test_offline_demo_client_answers_every_pipeline_schema():
     from factory.agents.architect import ArchitectureOutput
+    from factory.agents.auth import AuthOutput
     from factory.agents.backend import BackendOutput
     from factory.agents.code_analyst import GapAnalysisOutput
     from factory.agents.frontend import FrontendOutput
@@ -224,6 +225,7 @@ async def test_offline_demo_client_answers_every_pipeline_schema():
     for schema in (
         PRDOutput,
         ArchitectureOutput,
+        AuthOutput,
         TaskPlanOutput,
         GapAnalysisOutput,
         SecurityReviewOutput,

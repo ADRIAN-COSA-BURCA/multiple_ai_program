@@ -6,6 +6,8 @@ composes only the sections relevant to a project to keep prompts token-efficient
 
 from __future__ import annotations
 
+import re
+
 __all__ = [
     "ANDROID_MOBILE_BLUEPRINT",
     "DATABASE_BLUEPRINT",
@@ -256,20 +258,55 @@ ANDROID_MOBILE_BLUEPRINT = """\
   with `createComposeRule`. No secrets in the APK; use `local.properties`.
 """
 
-_STATIC_HINTS = ("static", "landing", "portfolio", "brochure", "marketing", "blog", "html")
-_ANIM_HINTS = ("anim", "interactive", "game", "canvas", "gsap", "3d", "motion", "parallax")
-_UI_HINTS = ("next", "react", "spa", "ssr", "vite", "frontend", "web app", "webapp", "dashboard")
-_ANDROID_HINTS = ("android", "kotlin", "jetpack", "compose")
-_PY_HINTS = ("fastapi", "python", "pydantic", "sqlalchemy")
-_NODE_HINTS = ("node", "express", "fastify", "nest", "typescript", "prisma", "drizzle")
-_PHP_HINTS = ("php", "laravel", "composer")
-_JAVA_HINTS = ("java", "spring")
-_STATELESS_HINTS = ("stateless", "no db", "no-db", "no database", "nodb")
+_STATIC_HINTS = (
+    r"\bstatic\b",
+    r"\blanding\b",
+    r"\bportfolio\b",
+    r"\bbrochure\b",
+    r"\bmarketing\b",
+    r"\bblog\b",
+    r"\bhtml\b",
+)
+_ANIM_HINTS = (
+    r"\banim",
+    r"\binteractive\b",
+    r"\bgames?\b",
+    r"\bcanvas\b",
+    r"\bgsap\b",
+    r"\b3d\b",
+    r"\bmotion\b",
+    r"\bparallax\b",
+)
+_UI_HINTS = (
+    r"\bnext\.?js\b",
+    r"\breact\b",
+    r"\bspa\b",
+    r"\bssr\b",
+    r"\bvite\b",
+    r"\bfrontend\b",
+    r"\bweb ?app\b",
+    r"\bdashboard\b",
+)
+_ANDROID_HINTS = (r"\bandroid\b", r"\bkotlin\b", r"\bjetpack\b")
+_PY_HINTS = (r"\bfastapi\b", r"\bpython\b", r"\bpydantic\b", r"\bsqlalchemy\b")
+_NODE_HINTS = (
+    r"\bnode(\.?js)?\b",
+    r"\bexpress\b",
+    r"\bfastify\b",
+    r"\bnestjs\b",
+    r"\btypescript\b",
+    r"\bprisma\b",
+    r"\bdrizzle\b",
+)
+_PHP_HINTS = (r"\bphp\b", r"\blaravel\b", r"\bcomposer\b")
+_JAVA_HINTS = (r"\bjava\b", r"\bspring boot\b", r"\bspring\b")
+_STATELESS_HINTS = (r"\bstateless\b", r"\bno[ -]?db\b", r"\bno database\b")
+_LOCAL_HOST_HINTS = (r"\blocal\b", r"\bdocker\b", r"\bcompose\b")
 
 
 def _has(text: str, hints: tuple[str, ...]) -> bool:
-    """Return True if any hint occurs in ``text``."""
-    return any(hint in text for hint in hints)
+    """Return True if any word-boundary regex hint matches ``text``."""
+    return any(re.search(hint, text, re.IGNORECASE) for hint in hints)
 
 
 def _hosting_sections(host: str) -> list[str]:
@@ -279,7 +316,7 @@ def _hosting_sections(host: str) -> list[str]:
         sections.append(HOSTING_AZURE_BLUEPRINT)
     if "aws" in host or "amazon" in host:
         sections.append(HOSTING_AWS_BLUEPRINT)
-    if not sections or _has(host, ("local", "docker", "compose")):
+    if not sections or _has(host, _LOCAL_HOST_HINTS):
         sections.insert(0, HOSTING_LOCAL_BLUEPRINT)
     return sections
 

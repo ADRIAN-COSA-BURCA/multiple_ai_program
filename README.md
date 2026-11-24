@@ -22,7 +22,7 @@ A local-first, autonomous multi-agent software engineering platform built as a m
 - [x] **Upgrade 4: In-Dashboard Live Web Preview** — Completed (Multi-device viewports: Desktop, Tablet, Mobile)
 - [x] **Upgrade 5: One-Click Step Rollback & Git Undo** — Completed (Instant rewind to any task checkpoint)
 - [x] **Requirements File Upload & Drag-and-Drop (.md, .txt)** — Completed (500k-char capacity + MySQL MEDIUMTEXT)
-- [ ] **Upgrade 2: Dedicated Auth & Identity Agent** — Planned & architected (OWASP-compliant AuthN/AuthZ)
+- [x] **Upgrade 2: Dedicated Auth & Identity Agent** — Completed & verified (OWASP-compliant AuthN/AuthZ, Argon2id, RBAC, CSRF, rate limiting)
 - [ ] **Upgrade 3: Universal Code & Asset Vault** — Planned (0-token reusable component & style injection)
 - [ ] **Phase 6D: Redis Job Queue & Qdrant Semantic Search** — Optional scale-up
 
@@ -49,7 +49,7 @@ The Personal AI Software Factory functions as a complete software engineering de
 |            |                                                                                           |
 |            v                                                                                           |
 |   +--------+---------------------------------------------------------------------------------------+   |
-|   | 9 Domain Agents: PM, Architect, Tech Lead, Backend, Frontend, QA, Security, Code Analyst, PA   |   |
+|   | 10 Domain Agents: PM, Architect, Auth, Tech Lead, Backend, Frontend, QA, Security, Code Analyst, PA |   |
 |   +------------------------------------------------------------------------------------------------+   |
 +-------------------+-------------------------------------------------------------------+---------------+
                     |                                                                   |
@@ -98,19 +98,22 @@ Creates a full-stack, tested, and audited web application from raw requirements:
 [HUMAN GATE: Design Review] ──(Changes Requested)──> [Rework Loop (v2/v3)]
          │ (Approved)
          ▼
-[4. Tech Lead] ──> docs/tasks.md
+[4. Auth & Identity Agent] ──> docs/auth_spec.md, app/auth/**, tests/test_auth_*.py
          │
          ▼
-[5. Backend Engineer] ──> Backend source files, configs, tests
+[5. Tech Lead] ──> docs/tasks.md
          │
          ▼
-[6. Frontend Engineer] ──> Frontend UI (HTML5/CSS3/JS/Next.js/React)
+[6. Backend Engineer] ──> Backend source files, configs, tests (integrates auth)
          │
          ▼
-[7. QA Verifier] <──> [Isolated Test Runner] (Auto-repairs up to 2 cycles) ──> docs/test_report.md
+[7. Frontend Engineer] ──> Frontend UI (HTML5/CSS3/JS/Next.js/React with CSRF & cookies)
          │
          ▼
-[8. Security Reviewer] ──> docs/security_review.md
+[8. QA Verifier] <──> [Isolated Test Runner] (Auto-repairs up to 2 cycles) ──> docs/test_report.md
+         │
+         ▼
+[9. Security Reviewer] ──> docs/security_review.md
          │
          ▼
 [Completed Run: Live Web Preview 👁️ | Step Rollback ↺ | Push to GitHub 🚀 | Download .zip 📦]
@@ -576,9 +579,19 @@ Eliminates manual prompt typing for comprehensive specifications, product briefs
 
 ---
 
+## Completed Upgrades
+
+### Upgrade 2: Dedicated Auth & Identity Agent (OWASP-Compliant AuthN/AuthZ)
+Autonomous generation of OWASP Top 10-compliant Authentication & Authorization tailored to the selected architecture tier and stack:
+- **Five Standardized Modes**: `none` (static/interactive sites with edge-level guidance), `admin_only` (stateless web apps with in-memory sessions & env hash), `builtin` (database-backed session cookies, Argon2id, RBAC, CSRF Double Submit), `api_key` (constant-time hashed API keys via `X-API-Key`), and `managed` (OAuth 2.0 / OIDC / PKCE guidance).
+- **Code Generation & Vault**: Pre-audited, battle-tested templates (`app/auth/**`, `tests/test_auth_*.py`, `docs/auth_spec.md`) rendered directly for Python/FastAPI; deterministic OWASP specifications for other stacks.
+- **Strict File Ownership Contract**: Enforced at the orchestrator boundary (`_assert_no_foreign_overwrite`). Auth owns `app/auth/**`, `tests/test_auth_*.py`, and `docs/auth_spec.md`. Backend integrates via database session and router inclusion without tampering.
+- **Defense in Depth**: Argon2id password hashing with constant-time dummy verification against timing attacks, Double Submit Cookie CSRF protection, sliding window rate limiting on authentication routes, and secure HTTP-only cookies.
+
+---
+
 ## Later Roadmap
 
-- **Upgrade 2: Dedicated Auth & Identity Agent**: Autonomous generation of OWASP-compliant Authentication & Authorization tailored to the selected architecture tier (JWT + HTTP-only cookies, bcrypt/argon2 hashing, RBAC, OAuth2/OIDC, session guards).
 - **Upgrade 3: Universal Code & Asset Vault**: Reusable, token-free design systems, UI components, responsive layouts, and backend modules injected into agent prompts at zero LLM token cost.
 - **Phase 6D: Optional Scale-Up**: Redis job queue and Qdrant semantic codebase search for massive multi-million LOC enterprise repositories.
 

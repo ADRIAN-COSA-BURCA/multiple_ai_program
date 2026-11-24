@@ -1077,6 +1077,9 @@ export default function DashboardPage() {
                     <strong>Recommended ({analysis.stack.architecture_tier}):</strong>{" "}
                     {analysis.stack.frontend} · {analysis.stack.backend} ·{" "}
                     {analysis.stack.database}
+                    {analysis.stack.auth_mode && analysis.stack.auth_mode !== "none" && (
+                      <> · Auth: {analysis.stack.auth_mode}</>
+                    )}
                   </div>
                   {analysis.missing_details.length > 0 && (
                     <div className="muted">

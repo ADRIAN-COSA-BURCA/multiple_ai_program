@@ -1,0 +1,77 @@
+\"\"\"Admin-only in-memory sessions and dependencies.\"\"\"
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
+import os
+import secrets
+import threading
+
+from fastapi import HTTPException, Request, status
+
+from app.auth.config import (
+    ADMIN_PASSWORD_HASH,
+    COOKIE_NAME,
+    SESSION_TIMEOUT_SECONDS,
+)
+from app.auth.passwords import verify_password
+
+_LOCK = threading.Lock()
+# token_hash -> (created_at, expires_at, csrf_token)
+_SESSIONS: dict[str, tuple[datetime, datetime, str]] = {}
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def create_admin_session() -> tuple[str, str]:
+    token = secrets.token_urlsafe(32)
+    csrf_token = secrets.token_hex(32)
+    thash = _token_hash(token)
+    now = datetime.now(timezone.utc)
+    expires = now + timedelta(seconds=SESSION_TIMEOUT_SECONDS)
+    with _LOCK:
+        _SESSIONS[thash] = (now, expires, csrf_token)
+    return token, csrf_token
+
+
+def verify_admin_session(token: str) -> tuple[bool, str]:
+    if not token:
+        return False, ""
+    thash = _token_hash(token)
+    now = datetime.now(timezone.utc)
+    with _LOCK:
+        data = _SESSIONS.get(thash)
+        if not data:
+            return False, ""
+        _, expires, csrf_token = data
+        if expires <= now:
+            _SESSIONS.pop(thash, None)
+            return False, ""
+        return True, csrf_token
+
+
+def revoke_admin_session(token: str) -> None:
+    if not token:
+        return
+    thash = _token_hash(token)
+    with _LOCK:
+        _SESSIONS.pop(thash, None)
+
+
+async def get_current_admin(request: Request) -> str:
+    token = request.cookies.get(COOKIE_NAME)
+    if not token:
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:].strip()
+    valid, _ = verify_admin_session(token or "")
+    if not valid:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Admin authentication required.",
+        )
+    return "admin"

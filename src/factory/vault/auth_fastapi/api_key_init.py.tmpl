@@ -1,0 +1,11 @@
+"""API Key authentication package."""
+
+from app.auth.config import AuthSettings, get_auth_settings
+from app.auth.dependencies import get_api_key_identity, require_api_key
+
+__all__ = [
+    "AuthSettings",
+    "get_auth_settings",
+    "get_api_key_identity",
+    "require_api_key",
+]

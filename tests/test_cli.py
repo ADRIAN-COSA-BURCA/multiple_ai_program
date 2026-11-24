@@ -48,7 +48,8 @@ def test_cli_run_offline_auto_approve(cli_env, capsys):
     assert "LLM provider: fake" in out
     assert "Paused at gate 'design_review'" in out
     assert "status: completed" in out
-    assert "4. [completed] backend: Implement the backend" in out
+    assert "3. [completed] auth: Design authentication and security controls" in out
+    assert "5. [completed] backend: Implement the backend" in out
     assert "app/main.py (v1," in out
     assert len(list((cli_env / "ws").glob("*/app/main.py"))) == 1
 

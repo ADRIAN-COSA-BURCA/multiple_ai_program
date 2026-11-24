@@ -134,7 +134,19 @@ _LAYERED_RULES = (
     "create them."
 )
 
-_SYSTEM_PROMPT = "\n\n".join((_ROLE, _FILE_RULES, _STATIC_RULES, _LAYERED_RULES))
+_AUTH_RULES = (
+    "AUTHENTICATION INTEGRATION CONTRACT (mandatory when docs/auth_spec.md exists):\n"
+    "- Do NOT write or overwrite app/auth/** or tests/test_auth_*.py (owned by Auth Agent).\n"
+    "- Follow the Integration Contract in docs/auth_spec.md:\n"
+    "  1. Provide app/database.py exporting Base (SQLAlchemy 2 DeclarativeBase) and get_db().\n"
+    "  2. Import app.auth.models before Base.metadata.create_all.\n"
+    "  3. In app/main.py: import and include router (from app.auth import router as auth_router).\n"
+    "  4. Merge required auth environment variables into .env.example.\n"
+    "  5. Merge required auth dependencies (e.g. argon2-cffi>=23.1.0) into requirements.txt.\n"
+    "  6. Protect routes with Depends(get_current_user) or Depends(require_role) as specified.\n"
+)
+
+_SYSTEM_PROMPT = "\n\n".join((_ROLE, _FILE_RULES, _AUTH_RULES, _STATIC_RULES, _LAYERED_RULES))
 
 _REFACTOR_RULES = (
     "REFACTOR MODE (overrides the generic file rules above):\n"

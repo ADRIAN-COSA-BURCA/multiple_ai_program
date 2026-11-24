@@ -618,7 +618,8 @@ _PREVIEW_HEADERS = {
     "Expires": "0",
     "Content-Security-Policy": (
         "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:; "
-        "frame-ancestors 'self' http://localhost:3000 http://127.0.0.1:3000;"
+        "frame-ancestors 'self' http://localhost:3000 http://127.0.0.1:3000; "
+        "connect-src 'none'; form-action 'none';"
     ),
     "X-Content-Type-Options": "nosniff",
 }
@@ -890,6 +891,17 @@ async def rollback_run(
                 t.started_at = None
                 t.finished_at = None
                 rolled_back_count += 1
+
+        # Drop approvals for gates that sit after the target step so review is not skipped.
+        steps = steps_for(run.mode)
+        gate_seq = {s.gate_after: i for i, s in enumerate(steps) if s.gate_after}
+        stale = [g for g, seq in gate_seq.items() if seq > target_task.sequence]
+        if stale:
+            await session.execute(
+                delete(GateDecision).where(
+                    GateDecision.run_id == str(run_id), GateDecision.gate_name.in_(stale)
+                )
+            )
 
         run.status = RunStatus.PENDING.value
         await session.commit()

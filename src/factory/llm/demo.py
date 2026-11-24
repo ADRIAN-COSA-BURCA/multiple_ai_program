@@ -157,6 +157,15 @@ DEMO_RESPONSES: dict[str, dict[str, Any]] = {
         ],
         "key_decisions": ["In-memory storage: persistence is out of scope for the MVP"],
     },
+    "AuthOutput": {
+        "auth_spec_md": (
+            "# Authentication Specification: None\n\n"
+            "**Auth Mode:** `none`\n\n"
+            "Demo Todo API does not require in-app authentication.\n"
+        ),
+        "protected_routes": [],
+        "auth_artifacts": [],
+    },
     "TaskPlanOutput": {
         "summary": "Three-step plan: API, tests, README (offline demo output).",
         "tasks": [
@@ -302,6 +311,7 @@ def _demo_prompt_analysis(user_text: str) -> dict[str, Any]:
             "frontend": "Existing repo stack",
             "backend": "Existing repo stack",
             "database": "Existing repo database",
+            "auth_mode": "none",
         }
         if has_answers or detailed:
             return {
@@ -369,6 +379,7 @@ def _demo_prompt_analysis(user_text: str) -> dict[str, Any]:
         "frontend": "HTML5 + CSS3 + Vanilla JS" if is_static else "HTML5 / Next.js",
         "backend": "None (Static Site)" if is_static else "Python / FastAPI",
         "database": "None" if is_static else "SQLite / MySQL",
+        "auth_mode": "none",
     }
     if has_answers or detailed:
         return {

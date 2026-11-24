@@ -22,6 +22,21 @@ from factory.tools.workspace import WorkspaceTool
 logger = logging.getLogger(__name__)
 
 
+class OwnershipError(ValueError):
+    """An agent tried to overwrite a file owned by another agent role."""
+
+
+# QA self-healing may patch any file produced by earlier agents.
+_FOREIGN_OVERWRITE_ALLOWED = {AgentRole.QA.value}
+
+
+def _norm_path(p: str) -> str:
+    p = p.replace("\\", "/").strip()
+    while p.startswith("./"):
+        p = p[2:]
+    return p.lower()
+
+
 class FactoryOrchestrator:
     """Hub-and-Spoke LangGraph orchestrator for sequential agent execution and human gates.
 
@@ -187,6 +202,7 @@ class FactoryOrchestrator:
                 )
                 result = await agent.run(ctx)
 
+                await self._assert_no_foreign_overwrite(run.id, role, result.artifacts)
                 for spec in result.artifacts:
                     await artifact_store.save(
                         run_id=run.id,
@@ -325,6 +341,28 @@ class FactoryOrchestrator:
             await asyncio.to_thread(GitTool(root).commit_all, message)
         except GitError as exc:
             logger.warning("Workspace git commit skipped: %s", exc)
+
+    async def _assert_no_foreign_overwrite(
+        self, run_id: str, role: AgentRole, specs: list[Any]
+    ) -> None:
+        """Reject writes to a path first created by a different agent role."""
+        if not specs or role.value in _FOREIGN_OVERWRITE_ALLOWED:
+            return
+        stmt = (
+            select(Artifact.path, Task.agent_role)
+            .join(Task, Artifact.task_id == Task.id)
+            .where(Artifact.run_id == run_id)
+            .order_by(Task.sequence.asc(), Artifact.version.asc())
+        )
+        owners: dict[str, str] = {}
+        for path, owner in (await self._session.execute(stmt)).all():
+            owners.setdefault(_norm_path(path), owner)  # first writer owns the path
+        for spec in specs:
+            owner = owners.get(_norm_path(spec.path))
+            if owner is not None and owner != role.value:
+                raise OwnershipError(
+                    f"{role.value} may not overwrite '{spec.path}' (owned by {owner})"
+                )
 
     async def _get_run(self, run_id: str) -> Run:
         run = await self._session.get(Run, run_id)

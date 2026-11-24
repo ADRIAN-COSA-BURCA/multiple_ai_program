@@ -49,7 +49,7 @@ async def test_four_agents_build_a_project_with_a_design_gate(tmp_path, db_sessi
     state = await execute_run(db_session, run_id, llm, tmp_path)
     assert state["status"] == RunStatus.COMPLETED.value
     assert len(llm.calls) == 6
-    assert await _statuses(db_session, run_id) == [TaskStatus.COMPLETED.value] * 7
+    assert await _statuses(db_session, run_id) == [TaskStatus.COMPLETED.value] * 8
 
     # Later agents were given the earlier documents.
     assert "# Product Requirements: Demo Todo API" in llm.calls[1][1].content
@@ -60,7 +60,7 @@ async def test_four_agents_build_a_project_with_a_design_gate(tmp_path, db_sessi
         (await db_session.execute(select(Artifact).where(Artifact.run_id == run_id))).scalars()
     )
     assert all(a.version == 1 for a in arts)
-    assert len(arts) == 15  # 7 documents + 5 backend files + 3 frontend files
+    assert len(arts) == 16  # 8 documents + 5 backend files + 3 frontend files
     compile((workspace / "app/main.py").read_text(), "app/main.py", "exec")
 
     run = await db_session.get(Run, run_id)
@@ -93,7 +93,7 @@ async def test_failed_backend_step_can_be_retried_without_redoing_earlier_work(
 
     state = await execute_run(db_session, run_id, llm, tmp_path)
     assert state["status"] == RunStatus.FAILED.value
-    assert (await _statuses(db_session, run_id))[3] == TaskStatus.FAILED.value
+    assert (await _statuses(db_session, run_id))[4] == TaskStatus.FAILED.value
     assert not (tmp_path / run_id / "app").exists()
 
     # Retry: only the backend step runs again, now with a valid answer.

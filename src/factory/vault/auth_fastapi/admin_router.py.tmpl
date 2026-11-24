@@ -1,0 +1,75 @@
+\"\"\"Admin-only login and session router.\"\"\"
+
+from __future__ import annotations
+
+import os
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from pydantic import BaseModel, Field
+
+from app.auth.config import (
+    ADMIN_PASSWORD_HASH,
+    COOKIE_NAME,
+    COOKIE_PATH,
+    COOKIE_SAMESITE,
+    COOKIE_SECURE,
+    SESSION_TIMEOUT_SECONDS,
+)
+from app.auth.dependencies import (
+    create_admin_session,
+    get_current_admin,
+    revoke_admin_session,
+    verify_admin_session,
+)
+from app.auth.passwords import dummy_verify, verify_password
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+class AdminLoginRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+
+
+@router.post("/login")
+def login(payload: AdminLoginRequest, response: Response) -> dict[str, str]:
+    stored_hash = os.environ.get("ADMIN_PASSWORD_HASH") or ADMIN_PASSWORD_HASH
+    if not stored_hash:
+        dummy_verify()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="ADMIN_PASSWORD_HASH is not configured.",
+        )
+
+    if not verify_password(payload.password, stored_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid admin password.",
+        )
+
+    token, csrf_token = create_admin_session()
+    response.set_cookie(
+        key=COOKIE_NAME,
+        value=token,
+        max_age=SESSION_TIMEOUT_SECONDS,
+        path=COOKIE_PATH,
+        secure=COOKIE_SECURE,
+        httponly=True,
+        samesite=COOKIE_SAMESITE,
+    )
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    return {"message": "Admin login successful.", "csrf_token": csrf_token}
+
+
+@router.post("/logout")
+def logout(request: Request, response: Response) -> dict[str, str]:
+    token = request.cookies.get(COOKIE_NAME)
+    if token:
+        revoke_admin_session(token)
+    response.delete_cookie(key=COOKIE_NAME, path=COOKIE_PATH)
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    return {"message": "Admin logged out successfully."}
+
+
+@router.get("/me")
+def get_me(admin: str = Depends(get_current_admin)) -> dict[str, str]:
+    return {"role": admin}

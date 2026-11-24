@@ -13,7 +13,7 @@ services:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_0900_ai_ci
     ports:
-      - "${MYSQL_HOST_PORT:-3307}:3306"
+      - "127.0.0.1:${MYSQL_HOST_PORT:-3307}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     networks:
@@ -57,7 +57,7 @@ services:
       RUNNER_MODE: "remote"
       WATCHFILES_FORCE_POLLING: "true"
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
       - ./:/app
     networks:
@@ -82,7 +82,7 @@ services:
       NEXT_PUBLIC_API_URL: http://localhost:${API_PORT:-8000}
       WATCHPACK_POLLING: "true"
     ports:
-      - "${WEB_PORT:-3000}:3000"
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
     volumes:
       - ./web:/app
       - web_node_modules:/app/node_modules

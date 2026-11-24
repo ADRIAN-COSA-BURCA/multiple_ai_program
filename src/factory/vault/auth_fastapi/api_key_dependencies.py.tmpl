@@ -1,0 +1,50 @@
+"""FastAPI dependencies for API key authentication."""
+
+from typing import Annotated
+from fastapi import Depends, HTTPException, Security, status
+from fastapi.security.api_key import APIKeyHeader
+
+from app.auth.config import AuthSettings, get_auth_settings
+from app.auth.keys import parse_configured_keys, verify_key_hash
+
+_api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+
+def get_api_key_identity(
+    api_key: Annotated[str | None, Security(_api_key_header)],
+    settings: Annotated[AuthSettings, Depends(get_auth_settings)],
+) -> str:
+    """Verifies API key header against configured hashed keys in constant time.
+
+    Returns the identified client name or raises 401.
+    """
+    if not api_key:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing X-API-Key header",
+            headers={"WWW-Authenticate": "ApiKey"},
+        )
+
+    configured_keys = parse_configured_keys(settings.api_key_hashes)
+    matched_client: str | None = None
+
+    # Compare against all configured keys to maintain constant-time behavior across set
+    for client_name, expected_hash in configured_keys.items():
+        if verify_key_hash(api_key, expected_hash):
+            matched_client = client_name
+
+    if not matched_client:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid API key",
+            headers={"WWW-Authenticate": "ApiKey"},
+        )
+
+    return matched_client
+
+
+def require_api_key(
+    client_identity: Annotated[str, Depends(get_api_key_identity)],
+) -> str:
+    """Alias dependency to guard endpoints."""
+    return client_identity

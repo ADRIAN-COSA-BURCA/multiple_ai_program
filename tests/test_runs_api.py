@@ -72,6 +72,7 @@ async def test_pipeline_over_http_pauses_at_gate_then_completes(client, workspac
         "pending",
         "pending",
         "pending",
+        "pending",
     ]
     assert {a["name"] for a in paused["artifacts"]} == {"prd", "architecture"}
 
@@ -95,6 +96,7 @@ async def test_pipeline_over_http_pauses_at_gate_then_completes(client, workspac
     assert {
         "docs/prd.md",
         "docs/architecture.md",
+        "docs/auth_spec.md",
         "docs/tasks.md",
         "docs/backend.md",
         "docs/test_report.md",
@@ -119,6 +121,7 @@ async def test_rejecting_the_gate_cancels_the_run(client):
     detail = (await client.get(f"/runs/{run_id}")).json()
     assert detail["status"] == "cancelled"
     assert [t["status"] for t in detail["tasks"]][2:] == [
+        "pending",
         "pending",
         "pending",
         "pending",

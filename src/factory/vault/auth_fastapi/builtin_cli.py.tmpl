@@ -1,0 +1,54 @@
+\"\"\"Authentication management CLI commands.\"\"\"
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from app.auth.passwords import hash_password, validate_password_policy
+from app.auth.service import create_user, get_user_by_email
+from app.database import Base, get_db
+
+
+def create_admin_command(args: argparse.Namespace) -> None:
+    db = next(get_db())
+    try:
+        existing = get_user_by_email(db, args.email)
+        if existing:
+            print(f"Error: User with email '{args.email}' already exists.")
+            sys.exit(1)
+        validate_password_policy(args.password, args.email)
+        user = create_user(db, args.email, args.password, role="admin")
+        print(f"Admin user created successfully: {user.email} (id: {user.id})")
+    finally:
+        db.close()
+
+
+def hash_password_command(args: argparse.Namespace) -> None:
+    try:
+        validate_password_policy(args.password)
+    except ValueError as exc:
+        print(f"Warning: {exc}")
+    hashed = hash_password(args.password)
+    print(f"Hashed password:\n{hashed}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Auth CLI administration")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    create_adm = sub.add_parser("create-admin", help="Create initial administrator account")
+    create_adm.add_argument("--email", required=True, help="Admin email address")
+    create_adm.add_argument("--password", required=True, help="Admin password")
+    create_adm.set_defaults(func=create_admin_command)
+
+    hash_cmd = sub.add_parser("hash-password", help="Hash a plain password")
+    hash_cmd.add_argument("password", help="Password string to hash")
+    hash_cmd.set_defaults(func=hash_password_command)
+
+    parsed = parser.parse_args()
+    parsed.func(parsed)
+
+
+if __name__ == "__main__":
+    main()

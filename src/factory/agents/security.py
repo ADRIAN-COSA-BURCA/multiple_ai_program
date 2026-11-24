@@ -1,5 +1,6 @@
 """Security Reviewer agent: audits generated or ingested code and writes docs/security_review.md."""
 
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -11,8 +12,9 @@ from factory.llm.base import LLMUsage
 from factory.schemas.common import AgentRole, ArtifactType
 from factory.tools.workspace import WorkspaceTool
 
-_MAX_FILES_IN_PROMPT = 15
-_MAX_CHARS_PER_FILE = 4_000
+_MAX_FILES_IN_PROMPT = 25
+_MAX_CHARS_PER_FILE = 6_000
+_AUTH_PATH_RE = re.compile(r"auth|security|session|login|password|token", re.I)
 _SKIP_PREFIXES = ("docs/", ".pytest_cache/", "__pycache__/")
 _SKIP_SUFFIXES = (".db", ".sqlite3", ".pyc", ".png", ".jpg", ".zip")
 
@@ -42,6 +44,8 @@ class SecurityReviewerAgent(BaseAgent[SecurityReviewOutput]):
         "- Inspect the actual source files provided for common vulnerabilities: injection (SQL, "
         "command, path traversal), hardcoded secrets, missing input validation, unsafe CORS, "
         "information leakage in error handlers, and insecure defaults.\n"
+        "- If authentication exists, verify OWASP compliance: password hashing, session "
+        "management (HttpOnly cookies, secure flags), CSRF defense, rate limiting, and RBAC.\n"
         "- Ground every finding in an actual file path and code pattern from the workspace.\n"
         "- Do not invent vulnerabilities that do not exist; if the codebase is clean, return "
         "low risk and list the security checks that passed.\n"
@@ -52,11 +56,15 @@ class SecurityReviewerAgent(BaseAgent[SecurityReviewOutput]):
         code_blocks: list[str] = []
         if ctx.workspace_root:
             ws = WorkspaceTool(Path(ctx.workspace_root))
-            source_files = [
+            candidates = [
                 rel
                 for rel in ws.list_files()
                 if not rel.startswith(_SKIP_PREFIXES) and not rel.endswith(_SKIP_SUFFIXES)
-            ][:_MAX_FILES_IN_PROMPT]
+            ]
+            source_files = sorted(
+                candidates,
+                key=lambda r: (0 if _AUTH_PATH_RE.search(r) else 1, r),
+            )[:_MAX_FILES_IN_PROMPT]
             for rel in source_files:
                 try:
                     content = ws.read_text(rel)

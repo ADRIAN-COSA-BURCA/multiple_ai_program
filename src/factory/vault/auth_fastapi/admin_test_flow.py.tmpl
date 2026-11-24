@@ -1,0 +1,49 @@
+"""Integration tests for admin_only authentication."""
+
+from collections.abc import Generator
+from fastapi.testclient import TestClient
+import pytest
+
+from app.main import app
+from app.auth.config import get_auth_settings
+
+
+@pytest.fixture
+def client() -> Generator[TestClient, None, None]:
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def test_admin_login_success_and_logout(client: TestClient) -> None:
+    settings = get_auth_settings()
+    # Test valid login
+    resp = client.post(
+        "/api/auth/login",
+        json={"password": settings.admin_password_plaintext},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["authenticated"] is True
+    assert settings.session_cookie_name in client.cookies
+
+    # Test me endpoint
+    resp_me = client.get("/api/auth/me")
+    assert resp_me.status_code == 200
+    assert resp_me.json()["role"] == "admin"
+
+    # Test logout
+    resp_logout = client.post("/api/auth/logout")
+    assert resp_logout.status_code == 200
+    assert resp_logout.json()["authenticated"] is False
+
+    # After logout, me should be unauthorized
+    resp_me2 = client.get("/api/auth/me")
+    assert resp_me2.status_code == 401
+
+
+def test_admin_login_invalid_password(client: TestClient) -> None:
+    resp = client.post(
+        "/api/auth/login",
+        json={"password": "wrong-password-never-works-12345"},
+    )
+    assert resp.status_code == 401
+    assert "Invalid credentials" in resp.text

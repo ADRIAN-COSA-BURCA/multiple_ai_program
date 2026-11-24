@@ -3,6 +3,7 @@
 from factory.agents import (
     AgentRegistry,
     ArchitectAgent,
+    AuthAgent,
     BackendAgent,
     CodeAnalystAgent,
     FrontendAgent,
@@ -28,6 +29,11 @@ BUILD_NEW_STEPS: list[TaskStep] = [
         title="Design the architecture",
         description="Produce docs/architecture.md from the PRD.",
         gate_after=DESIGN_REVIEW_GATE,
+    ),
+    TaskStep(
+        agent_role=AgentRole.AUTH,
+        title="Design authentication and security controls",
+        description="Produce docs/auth_spec.md and OWASP-compliant auth modules.",
     ),
     TaskStep(
         agent_role=AgentRole.TECH_LEAD,
@@ -64,6 +70,7 @@ def build_registry(llm: LLMClient) -> AgentRegistry:
         [
             ProductManagerAgent(llm),
             ArchitectAgent(llm),
+            AuthAgent(llm),
             TechLeadAgent(llm),
             backend,
             FrontendAgent(llm),

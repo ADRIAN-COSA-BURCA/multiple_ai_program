@@ -174,6 +174,7 @@ export interface StackRecommendation {
   frontend: string;
   backend: string;
   database: string;
+  auth_mode?: string;
 }
 
 export interface PromptAnalysis {

@@ -1,6 +1,7 @@
 """Agent framework (BaseAgent, envelopes, registry) and domain agents."""
 
 from factory.agents.architect import ArchitectAgent
+from factory.agents.auth import AuthAgent
 from factory.agents.backend import BackendAgent
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
 from factory.agents.blueprint import ENGINEERING_BLUEPRINT, STATIC_SITE_BLUEPRINT
@@ -21,6 +22,7 @@ __all__ = [
     "AgentResult",
     "ArchitectAgent",
     "ArtifactSpec",
+    "AuthAgent",
     "BackendAgent",
     "BaseAgent",
     "CodeAnalystAgent",

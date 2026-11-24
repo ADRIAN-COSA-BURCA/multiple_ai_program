@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from factory.agents.auth_modes import ALLOWED_AUTH_MODES, AuthMode
 from factory.agents.base import AgentContext, AgentResult, BaseAgent
 from factory.agents.blueprint import select_blueprint
 from factory.agents.prompts import prior, request_header
@@ -42,6 +43,7 @@ class StackRecommendation(BaseModel):
     frontend: str
     backend: str
     database: str
+    auth_mode: AuthMode = "none"
 
 
 class PromptAnalysisOutput(BaseModel):
@@ -57,6 +59,12 @@ class PromptAnalysisOutput(BaseModel):
     @model_validator(mode="after")
     def _enforce_gate_consistency(self) -> PromptAnalysisOutput:
         """Normalize the gate so the UI never sees contradictory output."""
+        allowed = ALLOWED_AUTH_MODES.get(self.stack.app_type, {"none"})
+        if self.stack.auth_mode not in allowed:
+            self.stack.auth_mode = "none"
+        if self.stack.database.lower().startswith("none") and self.stack.auth_mode == "builtin":
+            self.stack.auth_mode = "admin_only"
+
         if self.readiness_score < SUFFICIENCY_THRESHOLD:
             self.is_sufficient = False
         if self.is_sufficient:
@@ -147,8 +155,25 @@ _OUTPUT_RULES = (
     "do not invent features."
 )
 
+_AUTH_PLAYBOOK = (
+    "AUTH PLAYBOOK: if the request mentions login, accounts, users, admin, roles or passwords, "
+    "ask ONE question `auth_mode` (unless already answered) with options matched to the "
+    "project type:\n"
+    "- static/interactive: \"No login (public site)\" | \"Host-level password protection "
+    "(documented, not built)\"\n"
+    "- full-stack, no DB: \"Single admin login\" | \"Sign in with Google/GitHub "
+    "(setup instructions)\"\n"
+    "- full-stack with DB: \"Built-in email + password (sessions, roles, reset)\" | "
+    "\"Managed provider (Auth0/Entra ID/Cognito/Firebase)\"\n"
+    "- API: \"API keys\" | \"Built-in login with bearer sessions\"\n"
+    "- Android: \"Managed login (Firebase Auth/Auth0/Google Sign-In)\"\n"
+    "Recommend the first option for the project type. Put the chosen auth_mode in "
+    "`stack.auth_mode` and in the \"Data & Auth\" section of refined_prompt as "
+    "\"Auth mode: <mode>\". Never recommend building login for static sites or mobile apps."
+)
+
 _SYSTEM_PROMPT = "\n\n".join(
-    (_ROLE, _RUBRIC, _PLAYBOOKS, _QUESTION_RULES, _OUTPUT_RULES)
+    (_ROLE, _RUBRIC, _PLAYBOOKS, _AUTH_PLAYBOOK, _QUESTION_RULES, _OUTPUT_RULES)
 )
 
 

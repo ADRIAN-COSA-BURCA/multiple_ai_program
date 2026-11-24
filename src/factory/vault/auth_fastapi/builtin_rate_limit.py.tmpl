@@ -1,0 +1,36 @@
+\"\"\"In-memory sliding window rate limiter.\"\"\"
+
+from __future__ import annotations
+
+import collections
+import threading
+import time
+
+_LOCK = threading.Lock()
+# Key -> deque of monotonic timestamps
+_TIMESTAMPS: dict[str, collections.deque[float]] = collections.defaultdict(collections.deque)
+
+
+def check_rate_limit(key: str, max_attempts: int, window_seconds: int) -> tuple[bool, int]:
+    \"\"\"Check if an operation is permitted under rate limit.
+
+    Returns (is_allowed, retry_after_seconds).
+    \"\"\"
+    now = time.monotonic()
+    cutoff = now - window_seconds
+    with _LOCK:
+        dq = _TIMESTAMPS[key]
+        while dq and dq[0] < cutoff:
+            dq.popleft()
+        if len(dq) >= max_attempts:
+            oldest = dq[0]
+            retry_after = max(1, int(oldest + window_seconds - now))
+            return False, retry_after
+        dq.append(now)
+        return True, 0
+
+
+def clear_rate_limits() -> None:
+    \"\"\"Clear in-memory state (used by test suites).\"\"\"
+    with _LOCK:
+        _TIMESTAMPS.clear()

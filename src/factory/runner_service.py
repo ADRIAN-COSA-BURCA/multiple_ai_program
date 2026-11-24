@@ -261,11 +261,36 @@ def _exec_sandboxed_cmd(
         return 124, _bound_output(out), _bound_output(err), True
 
 
+_ESM_RE = re.compile(r"^\s*(import\s[^;]*\sfrom\s|import\s*['\"]|export\s)", re.MULTILINE)
+
+
+def _check_js_file(
+    js_file: Path, env: dict[str, str], timeout: int
+) -> tuple[int, str, str, bool]:
+    """Run ``node --check``; ESM sources are checked via a temporary ``.mjs`` copy."""
+    target = js_file
+    tmp: Path | None = None
+    source = js_file.read_text(encoding="utf-8", errors="replace")
+    if _ESM_RE.search(source):
+        tmp = js_file.with_name(js_file.stem + ".__check__.mjs")
+        tmp.write_text(source, encoding="utf-8")
+        target = tmp
+    try:
+        return _exec_sandboxed_cmd(
+            ["node", "--check", str(target)], cwd=js_file.parent, env=env, timeout_seconds=timeout
+        )
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+
 def _iter_sandbox_files(root: Path, suffix: str) -> list[Path]:
     out: list[Path] = []
     for path in sorted(root.rglob(f"*{suffix}")):
         rel = path.relative_to(root)
         if any(part in _SKIP_DIRS for part in rel.parts):
+            continue
+        if path.name.endswith(".__check__.mjs"):
             continue
         if path.is_file() and not path.is_symlink():
             out.append(path)
@@ -534,11 +559,8 @@ def execute_snapshot_tests(
                 checks_run.append("node --check")
                 js_errors: list[str] = []
                 for js_file in js_files:
-                    code, _out, err, to = _exec_sandboxed_cmd(
-                        ["node", "--check", str(js_file)],
-                        cwd=sandbox,
-                        env=env,
-                        timeout_seconds=min(15, timeout_seconds),
+                    code, _out, err, to = _check_js_file(
+                        js_file, env, min(15, timeout_seconds)
                     )
                     if code != 0:
                         js_errors.append(f"{js_file.relative_to(sandbox)}: {err.strip()}")

@@ -2,6 +2,7 @@
 
 from pydantic import BaseModel
 
+from factory.agents.auth_modes import AuthMode
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
 from factory.agents.blueprint import (
     ENGINEERING_BLUEPRINT,
@@ -37,6 +38,8 @@ class ArchitectureOutput(BaseModel):
     data_models: list[DataModel]
     api_endpoints: list[ApiEndpoint]
     key_decisions: list[str]
+    auth_mode: AuthMode = "none"
+    auth_provider: str = ""
 
 
 class ArchitectAgent(BaseAgent[ArchitectureOutput]):
@@ -50,6 +53,10 @@ class ArchitectAgent(BaseAgent[ArchitectureOutput]):
         "- Respect any stack requested by the user (Next.js/React/HTML/CSS/JS/TS, Python/FastAPI, "
         "PHP/MySQL, Node.js, or Java). Default to FastAPI + SQLite + lightweight HTML/CSS/JS "
         "frontend unless the request names another stack.\n"
+        "- Choose auth_mode ONLY from the PRD/refined prompt. Default none. Static sites: "
+        "none. Mobile: managed or none. Never invent auth. When auth_mode != none, list the "
+        "auth endpoints in api_endpoints (they are implemented by the Auth Engineer, not the "
+        "Backend Engineer).\n"
         "- Every functional requirement must be covered by an API endpoint or a component.\n"
         "- Data model attributes are written as 'name: type' with a short note where useful.\n"
         "- key_decisions records each notable choice together with its reason.\n"
@@ -75,6 +82,10 @@ class ArchitectAgent(BaseAgent[ArchitectureOutput]):
         rows = "\n".join(
             f"| `{e.method.upper()}` | `{e.path}` | {e.description} |" for e in parsed.api_endpoints
         )
+        auth_lines = [f"## Authentication\n**Auth mode:** `{parsed.auth_mode}`"]
+        if parsed.auth_mode == "managed" and parsed.auth_provider:
+            auth_lines.append(f"**Auth provider:** `{parsed.auth_provider}`")
+        auth_section = "\n".join(auth_lines)
         markdown = (
             "# Architecture\n\n"
             f"## Overview\n{parsed.overview}\n\n"
@@ -83,7 +94,8 @@ class ArchitectAgent(BaseAgent[ArchitectureOutput]):
             f"## Data Models\n{models or '- (none)'}\n\n"
             "## API Endpoints\n| Method | Path | Description |\n|---|---|---|\n"
             f"{rows}\n\n"
-            f"## Key Decisions\n{bullets(parsed.key_decisions)}\n"
+            f"## Key Decisions\n{bullets(parsed.key_decisions)}\n\n"
+            f"{auth_section}\n"
         )
         return AgentResult(
             summary=parsed.summary,

@@ -1,0 +1,26 @@
+"""CLI utility to generate SHA-256 hash for API keys."""
+
+import argparse
+import secrets
+from app.auth.keys import hash_key
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="API Key Hash Generator")
+    parser.add_argument("--key", type=str, help="Specific key to hash (generates random if omitted)")
+    parser.add_argument("--client", type=str, default="client1", help="Client name label")
+    args = parser.parse_args()
+
+    key = args.key or secrets.token_urlsafe(32)
+    key_h = hash_key(key)
+
+    print("=" * 60)
+    print(f"Client: {args.client}")
+    print(f"Plaintext Key (give to client, do NOT store): {key}")
+    print(f"SHA-256 Hash: {key_h}")
+    print(f"Add to AUTH_API_KEYS: {args.client}:{key_h}")
+    print("=" * 60)
+
+
+if __name__ == "__main__":
+    main()

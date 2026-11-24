@@ -1,0 +1,205 @@
+\"\"\"Core authentication business logic and database operations.\"\"\"
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import hashlib
+import logging
+import secrets
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from app.auth.config import (
+    ABSOLUTE_TIMEOUT_SECONDS,
+    IDLE_TIMEOUT_SECONDS,
+    PASSWORD_RESET_TIMEOUT_SECONDS,
+    ROLES,
+)
+from app.auth.models import PasswordResetToken, Session as AuthSession, User
+from app.auth.passwords import (
+    dummy_verify,
+    hash_password,
+    validate_password_policy,
+    verify_password,
+)
+
+logger = logging.getLogger("auth.service")
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def get_user_by_email(db: Session, email: str) -> User | None:
+    stmt = select(User).where(User.email == email.lower().strip())
+    return db.execute(stmt).scalar_one_or_none()
+
+
+def create_user(db: Session, email: str, password: str, role: str = "user") -> User:
+    validate_password_policy(password, email)
+    if role not in ROLES:
+        role = "user"
+    user = User(
+        email=email.lower().strip(),
+        password_hash=hash_password(password),
+        role=role,
+        is_active=True,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    logger.info("auth.user.created", extra={"user_id": user.id, "role": user.role})
+    return user
+
+
+def authenticate_user(db: Session, email: str, password: str) -> User | None:
+    user = get_user_by_email(db, email)
+    if user is None:
+        dummy_verify()
+        logger.warning("auth.login.failed_unknown_user", extra={"email_hash": _token_hash(email)[:16]})
+        return None
+    if not user.is_active:
+        dummy_verify()
+        logger.warning("auth.login.failed_inactive", extra={"user_id": user.id})
+        return None
+    if not verify_password(password, user.password_hash):
+        logger.warning("auth.login.failed_password", extra={"user_id": user.id})
+        return None
+    logger.info("auth.login.success", extra={"user_id": user.id})
+    return user
+
+
+def create_session(db: Session, user_id: str) -> tuple[str, AuthSession]:
+    token = secrets.token_urlsafe(32)
+    csrf_token = secrets.token_hex(32)
+    now = _utcnow()
+    expires_at = now + timedelta(seconds=ABSOLUTE_TIMEOUT_SECONDS)
+    thash = _token_hash(token)
+    session = AuthSession(
+        token_hash=thash,
+        user_id=user_id,
+        csrf_token=csrf_token,
+        created_at=now,
+        last_seen_at=now,
+        expires_at=expires_at,
+    )
+    db.add(session)
+    db.commit()
+    db.refresh(session)
+    return token, session
+
+
+def get_session_and_user(db: Session, token: str) -> tuple[AuthSession | None, User | None]:
+    if not token:
+        return None, None
+    thash = _token_hash(token)
+    now = _utcnow()
+    stmt = select(AuthSession).where(AuthSession.token_hash == thash)
+    session = db.execute(stmt).scalar_one_or_none()
+    if session is None:
+        return None, None
+
+    # Check absolute expiration
+    if session.expires_at <= now:
+        db.delete(session)
+        db.commit()
+        return None, None
+
+    # Check idle expiration
+    idle_cutoff = now - timedelta(seconds=IDLE_TIMEOUT_SECONDS)
+    if session.last_seen_at <= idle_cutoff:
+        db.delete(session)
+        db.commit()
+        return None, None
+
+    user = db.get(User, session.user_id)
+    if user is None or not user.is_active:
+        db.delete(session)
+        db.commit()
+        return None, None
+
+    # Update last_seen_at to slide the idle window
+    session.last_seen_at = now
+    db.commit()
+    return session, user
+
+
+def revoke_session(db: Session, token: str) -> None:
+    if not token:
+        return
+    thash = _token_hash(token)
+    db.execute(delete(AuthSession).where(AuthSession.token_hash == thash))
+    db.commit()
+
+
+def revoke_all_sessions(db: Session, user_id: str) -> None:
+    db.execute(delete(AuthSession).where(AuthSession.user_id == user_id))
+    db.commit()
+
+
+def request_password_reset(db: Session, email: str) -> str | None:
+    user = get_user_by_email(db, email)
+    if user is None or not user.is_active:
+        return None
+    token = secrets.token_urlsafe(32)
+    thash = _token_hash(token)
+    now = _utcnow()
+    expires_at = now + timedelta(seconds=PASSWORD_RESET_TIMEOUT_SECONDS)
+    # Revoke previous reset tokens for this user
+    db.execute(delete(PasswordResetToken).where(PasswordResetToken.user_id == user.id))
+    rec = PasswordResetToken(
+        token_hash=thash,
+        user_id=user.id,
+        created_at=now,
+        expires_at=expires_at,
+        used=False,
+    )
+    db.add(rec)
+    db.commit()
+    return token
+
+
+def confirm_password_reset(db: Session, token: str, new_password: str) -> bool:
+    thash = _token_hash(token)
+    now = _utcnow()
+    stmt = select(PasswordResetToken).where(
+        PasswordResetToken.token_hash == thash,
+        PasswordResetToken.used.is_(False),
+        PasswordResetToken.expires_at > now,
+    )
+    rec = db.execute(stmt).scalar_one_or_none()
+    if rec is None:
+        return False
+
+    user = db.get(User, rec.user_id)
+    if user is None or not user.is_active:
+        return False
+
+    validate_password_policy(new_password, user.email)
+    user.password_hash = hash_password(new_password)
+    rec.used = True
+    # Revoke all active sessions on password reset
+    db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
+    db.commit()
+    logger.info("auth.password_reset.completed", extra={"user_id": user.id})
+    return True
+
+
+def change_password(db: Session, user_id: str, current_password: str, new_password: str) -> bool:
+    user = db.get(User, user_id)
+    if user is None or not user.is_active:
+        return False
+    if not verify_password(current_password, user.password_hash):
+        return False
+    validate_password_policy(new_password, user.email)
+    user.password_hash = hash_password(new_password)
+    # Revoke all sessions on password change
+    db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
+    db.commit()
+    logger.info("auth.password_change.completed", extra={"user_id": user.id})
+    return True

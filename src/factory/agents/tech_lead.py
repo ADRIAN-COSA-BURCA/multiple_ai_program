@@ -102,7 +102,16 @@ _MODE_PLAYBOOKS = (
     "confirming existing and new tests pass."
 )
 
-_SYSTEM_PROMPT = "\n\n".join((_ROLE, _GENERAL_RULES, _MODE_PLAYBOOKS))
+_AUTH_RULES = (
+    "AUTHENTICATION AND FILE OWNERSHIP RULES:\n"
+    "- If docs/auth_spec.md exists, the Auth Agent has already generated the auth specification "
+    "and any required auth modules (e.g. app/auth/**, tests/test_auth_*.py).\n"
+    "- Do NOT plan tasks that create or modify app/auth/** or tests/test_auth_*.py.\n"
+    "- Include a task for Backend to integrate auth per Integration Contract in docs/auth_spec.md "
+    "(mount auth router, provide Base and get_db, protect sensitive routes).\n"
+)
+
+_SYSTEM_PROMPT = "\n\n".join((_ROLE, _GENERAL_RULES, _AUTH_RULES, _MODE_PLAYBOOKS))
 
 
 def _planning_mode(ctx: AgentContext) -> str:

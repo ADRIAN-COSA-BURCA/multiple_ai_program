@@ -1,0 +1,33 @@
+"""Key validation and hashing utilities for API keys."""
+
+import hashlib
+import hmac
+
+
+def hash_key(plaintext_key: str) -> str:
+    """Computes SHA-256 hash of API key."""
+    return hashlib.sha256(plaintext_key.encode("utf-8")).hexdigest()
+
+
+def verify_key_hash(plaintext_key: str, expected_hash: str) -> bool:
+    """Constant-time comparison of hashed API key."""
+    computed = hash_key(plaintext_key)
+    return hmac.compare_digest(computed, expected_hash)
+
+
+def parse_configured_keys(api_key_hashes_str: str) -> dict[str, str]:
+    """Parses 'client_name:hash,client2:hash' format into dict {client_name: hash}."""
+    result: dict[str, str] = {}
+    if not api_key_hashes_str:
+        return result
+    for part in api_key_hashes_str.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if ":" in part:
+            client_id, key_hash = part.split(":", 1)
+            result[client_id.strip()] = key_hash.strip().lower()
+        else:
+            # Unnamed key, identify as 'default'
+            result[f"client_{len(result) + 1}"] = part.strip().lower()
+    return result

@@ -1,0 +1,28 @@
+\"\"\"Admin-only CLI commands.\"\"\"
+
+from __future__ import annotations
+
+import argparse
+
+from app.auth.passwords import hash_password, validate_password_policy
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Admin Auth CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    hash_cmd = sub.add_parser("hash-password", help="Hash admin password for environment variable")
+    hash_cmd.add_argument("password", help="Plain text admin password")
+
+    args = parser.parse_args()
+    if args.command == "hash-password":
+        try:
+            validate_password_policy(args.password)
+        except ValueError as exc:
+            print(f"Warning: {exc}")
+        hashed = hash_password(args.password)
+        print(f"Set this environment variable:\nADMIN_PASSWORD_HASH='{hashed}'")
+
+
+if __name__ == "__main__":
+    main()
