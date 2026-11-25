@@ -1,15 +1,17 @@
-"""Universal Code & Asset Vault tool for zero-token file injection and asset curation.
+"""Universal Code & Asset Vault v2: structured metadata index, stack-aware scoring, and zero-token injection.
 
 Provides:
-- Querying and filtering vault entries from DB.
-- Direct filesystem injection into target workspaces before agents execute.
-- Extracting concise interface contracts for prompt augmentation.
+- Querying and filtering vault entries from DB using lightweight metadata ONLY (never raw code).
+- Stack-aware scored selection preventing cross-stack pollution (e.g. PHP packs never enter Python apps).
+- Direct filesystem injection into target workspaces before agents execute (0 LLM tokens).
+- Generating a concise ``docs/vault_manifest.md`` with ``tokens_used`` and ``adaptable_slots`` for Builder Agents.
 - Auto-seeding factory builtin packs on initial startup.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Sequence
 from uuid import uuid4
@@ -18,18 +20,190 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from factory.db.models import VaultEntry
-from factory.schemas.vault import VaultInjectionSummary
+from factory.schemas.vault import VaultInjectionSummary, VaultMetadata
 from factory.tools.vault_builtins import BUILTIN_VAULT_PACKS
 
 logger = logging.getLogger(__name__)
 
+_STACK_PATTERNS: dict[str, re.Pattern[str]] = {
+    "php": re.compile(r"\b(php|laravel|symfony|wordpress|composer)\b", re.IGNORECASE),
+    "python": re.compile(r"\b(python|fastapi|django|flask|sqlalchemy|pytest|pydantic|sqlite)\b", re.IGNORECASE),
+    "node": re.compile(r"\b(node\.?js|express|nestjs|fastify|typescript|npm|pnpm)\b", re.IGNORECASE),
+    "react": re.compile(r"\b(react|next\.?js|nextjs|vite|vue|svelte|tailwind)\b", re.IGNORECASE),
+    "java": re.compile(r"\b(java|spring\s*boot|maven|gradle|kotlin)\b", re.IGNORECASE),
+    "mobile": re.compile(r"\b(android|jetpack\s*compose|react\s*native|expo|flutter|swiftui|ios)\b", re.IGNORECASE),
+    "web": re.compile(
+        r"\b(web|website|site|app|ui|frontend|html|html5|css|css3|page|landing|portfolio|"
+        r"dashboard|portal|shop|store|note|notes|task|todo|gallery|blog|menu|navbar)\b",
+        re.IGNORECASE,
+    ),
+}
+
+_BACKEND_ONLY_STACKS = {"php", "python", "node", "java"}
+_WEB_UI_STACKS = {"html5", "css3", "css", "vanilla-js", "javascript", "svg"}
+
+
+def parse_entry_metadata(entry: VaultEntry) -> VaultMetadata:
+    """Safely parse ``entry.metadata_json`` into a typed ``VaultMetadata`` object."""
+    raw = getattr(entry, "metadata_json", None)
+    if isinstance(raw, dict):
+        try:
+            return VaultMetadata.model_validate(raw)
+        except Exception:
+            pass
+    return VaultMetadata()
+
+
+def infer_prompt_stacks(prompt: str) -> set[str]:
+    """Deterministically infer target stacks from the user prompt (0 LLM tokens)."""
+    detected: set[str] = set()
+    for stack_name, pattern in _STACK_PATTERNS.items():
+        if pattern.search(prompt):
+            detected.add(stack_name)
+    return detected
+
+
+def _is_stack_compatible(
+    entry: VaultEntry,
+    meta: VaultMetadata,
+    prompt_stacks: set[str],
+) -> bool:
+    """Hard compatibility filter preventing wrong-stack code from polluting a workspace."""
+    # 1. Explicit exclusions
+    if meta.exclude_stacks:
+        excluded = {s.lower() for s in meta.exclude_stacks}
+        if excluded & prompt_stacks:
+            return False
+
+    entry_lang = (entry.language or "").lower()
+    entry_stacks = {s.lower() for s in meta.stack}
+
+    # 2. PHP packs: ONLY inject when PHP is explicitly requested
+    if entry_lang == "php" or "php" in entry_stacks:
+        return "php" in prompt_stacks
+
+    # 3. Python/FastAPI packs: skip if prompt targets a different backend stack without Python
+    if entry_lang == "python" or ({"python", "fastapi"} & entry_stacks):
+        other_backends = (prompt_stacks & _BACKEND_ONLY_STACKS) - {"python"}
+        if other_backends and "python" not in prompt_stacks:
+            return False
+
+    # 4. Pure mobile app with no web portal: skip web-only CSS/SVG packs
+    if "mobile" in prompt_stacks and "web" not in prompt_stacks:
+        if meta.tier in ("static", "frontend") or (entry_stacks and entry_stacks <= _WEB_UI_STACKS):
+            return False
+
+    return True
+
+
+def _score_entry(
+    entry: VaultEntry,
+    meta: VaultMetadata,
+    p_lower: str,
+    prompt_stacks: set[str],
+) -> int:
+    """Score relevance using ONLY lightweight metadata (slug, tags, stack, tier, slots, description)."""
+    score = 0
+
+    # Builtin universal web assets get baseline relevance on web prompts
+    if "web" in prompt_stacks:
+        if entry.slug in ("master-universal-design-system", "modern-css-design-system"):
+            score += 40
+        elif entry.slug == "universal-svg-media-pack":
+            score += 35
+        elif entry.slug == "vanilla-api-toast-suite" and (
+            any(k in p_lower for k in ("vanilla", "javascript", "frontend", "ui", "api", "html5", "dashboard"))
+            and "react" not in prompt_stacks
+        ):
+            score += 35
+
+    if entry.slug == "fastapi-async-base-repository":
+        if any(k in p_lower for k in ("fastapi", "python", "sqlalchemy", "sqlite", "sqlite3")):
+            score += 45
+
+    if entry.slug == "glowing-hamburger-navbar":
+        if "php" in prompt_stacks and any(
+            k in p_lower for k in ("hamburger", "navbar", "nav", "menu", "drawer", "sidebar", "navigation")
+        ):
+            score += 50
+
+    # Stack matches
+    for s in meta.stack:
+        s_low = s.lower()
+        if s_low in prompt_stacks or (len(s_low) >= 3 and re.search(rf"\b{re.escape(s_low)}\b", p_lower)):
+            score += 12
+
+    # Tag matches (word-boundary for short tags to avoid false substrings)
+    for tag in entry.tags or []:
+        t_low = tag.strip().lower()
+        if not t_low:
+            continue
+        if len(t_low) <= 3:
+            if re.search(rf"\b{re.escape(t_low)}\b", p_lower):
+                score += 10
+        elif t_low in p_lower:
+            score += 10
+
+    # Adaptable slot keyword matches
+    for slot in meta.adaptable_slots:
+        words = [w for w in re.split(r"[_\-\s]+", slot.lower()) if len(w) >= 4]
+        if any(w in p_lower for w in words):
+            score += 6
+
+    return score
+
+
+def render_vault_manifest(
+    entries: Sequence[VaultEntry],
+    injected_files: Sequence[str],
+) -> str:
+    """Render a compact, slot-guided ``docs/vault_manifest.md`` for Builder Agents."""
+    if not entries:
+        return ""
+
+    lines = [
+        "# Pre-Built Vault Assets & Adaptable Slots",
+        "",
+        "The following battle-tested files were **already injected** into your workspace at 0 LLM tokens.",
+        "**Rules for Builder Agents:**",
+        "- **Reuse** these files directly (import/link them); do NOT rewrite or duplicate them from scratch.",
+        "- **Preserve** the listed `tokens_used` CSS variables so the design system stays consistent.",
+        "- **Adapt** ONLY the listed `adaptable_slots` to match this specific project's domain, brand, and routes.",
+        "",
+    ]
+
+    injected_set = set(injected_files)
+    for entry in entries:
+        meta = parse_entry_metadata(entry)
+        entry_files = sorted((entry.files or {}).keys())
+        present_files = [f for f in entry_files if f in injected_set] or entry_files
+
+        lines.append(f"## [{entry.slug}] {entry.name}")
+        lines.append(f"- **Tier / Stack:** `{meta.tier}` | `{', '.join(meta.stack) or entry.language}`")
+        lines.append(f"- **Injected Files:** {', '.join(f'`{f}`' for f in present_files)}")
+        if meta.dependencies:
+            lines.append(f"- **Dependencies:** {', '.join(f'`{d}`' for d in meta.dependencies)}")
+        if meta.tokens_used:
+            lines.append(f"- **Tokens Used:** {', '.join(f'`{t}`' for t in meta.tokens_used)}")
+        if meta.adaptable_slots:
+            lines.append(f"- **Adaptable Slots:** {', '.join(f'`{s}`' for s in meta.adaptable_slots)}")
+        if entry.interface_contract:
+            lines.append("")
+            lines.append("```text")
+            lines.append(entry.interface_contract.strip())
+            lines.append("```")
+        lines.append("")
+
+    return "\n".join(lines).strip() + "\n"
+
 
 async def seed_builtin_vault_packs(session: AsyncSession) -> int:
-    """Ensure standard builtin vault packs exist in the database."""
+    """Ensure standard builtin vault packs exist in the database with v2 metadata."""
     seeded = 0
     for pack in BUILTIN_VAULT_PACKS:
         stmt = select(VaultEntry).where(VaultEntry.slug == pack["slug"])
         existing = (await session.execute(stmt)).scalar_one_or_none()
+        meta_dict = pack.get("metadata") or {}
         if existing is None:
             entry = VaultEntry(
                 id=str(uuid4()),
@@ -41,18 +215,19 @@ async def seed_builtin_vault_packs(session: AsyncSession) -> int:
                 description=pack["description"],
                 interface_contract=pack["interface_contract"],
                 files=pack["files"],
+                metadata_json=meta_dict,
                 is_builtin=True,
                 is_active=True,
             )
             session.add(entry)
             seeded += 1
         else:
-            # Update builtin definitions if content changed
             existing.name = pack["name"]
             existing.description = pack["description"]
             existing.interface_contract = pack["interface_contract"]
             existing.files = pack["files"]
             existing.tags = pack.get("tags") or []
+            existing.metadata_json = meta_dict
             session.add(existing)
     await session.commit()
     if seeded > 0:
@@ -61,7 +236,7 @@ async def seed_builtin_vault_packs(session: AsyncSession) -> int:
 
 
 class VaultTool:
-    """Engine for inspecting and injecting vault code assets into workspaces."""
+    """Engine for inspecting, scoring, and injecting vault code assets into workspaces."""
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -85,68 +260,32 @@ class VaultTool:
         self,
         prompt: str,
         mode: str = "build_new",
+        *,
+        max_packs: int = 6,
     ) -> Sequence[VaultEntry]:
-        """Match active vault packs relevant to the project prompt and tech stack."""
+        """Match active vault packs using stack-aware scored metadata filtering (0 LLM tokens)."""
         all_active = await self.list_active_entries()
         p_lower = prompt.lower()
-        matched: list[VaultEntry] = []
+        prompt_stacks = infer_prompt_stacks(prompt)
 
+        scored: list[tuple[int, int, VaultEntry]] = []
         for entry in all_active:
-            # Full stack or web applications almost always benefit from responsive CSS + API utilities
-            if entry.slug in ("master-universal-design-system", "modern-css-design-system"):
-                if any(k in p_lower for k in ("web", "app", "ui", "front", "html", "css", "page", "dashboard", "note", "task", "site", "portal")):
-                    matched.append(entry)
-                    continue
-            elif entry.slug == "vanilla-api-toast-suite":
-                if any(k in p_lower for k in ("vanilla", "javascript", "frontend", "ui", "api", "html5")):
-                    matched.append(entry)
-                    continue
-            elif entry.slug == "fastapi-async-base-repository":
-                if any(k in p_lower for k in ("fastapi", "python", "sqlalchemy", "sqlite", "sqlite3")):
-                    matched.append(entry)
-                    continue
-            elif entry.slug == "glowing-hamburger-navbar":
-                if any(k in p_lower for k in ("hamburger", "navbar", "nav", "menu", "drawer", "sidebar", "navigation")):
-                    matched.append(entry)
-                    continue
-            elif entry.slug == "universal-svg-media-pack":
-                if any(
-                    k in p_lower
-                    for k in (
-                        "web",
-                        "site",
-                        "app",
-                        "ui",
-                        "front",
-                        "html",
-                        "page",
-                        "landing",
-                        "portfolio",
-                        "shop",
-                        "store",
-                        "dashboard",
-                        "portal",
-                        "media",
-                        "photo",
-                        "gallery",
-                    )
-                ):
-                    matched.append(entry)
-                    continue
+            meta = parse_entry_metadata(entry)
+            if not _is_stack_compatible(entry, meta, prompt_stacks):
+                continue
+            score = _score_entry(entry, meta, p_lower, prompt_stacks)
+            if score > 0:
+                scored.append((score, meta.priority, entry))
 
-            # Tag or keyword matching
-            if entry.tags:
-                if any(t.lower() in p_lower for t in entry.tags):
-                    matched.append(entry)
-
-        return matched
+        scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        return [entry for _, _, entry in scored[:max_packs]]
 
     def inject_entries_into_workspace(
         self,
         workspace_root: Path,
         entries: Sequence[VaultEntry],
     ) -> VaultInjectionSummary:
-        """Copy vault files directly into workspace with zero LLM generation."""
+        """Copy vault files directly into workspace with zero LLM generation and render manifest."""
         injected_files: list[str] = []
         injected_entries: list[str] = []
         prompt_contracts: list[str] = []
@@ -155,20 +294,21 @@ class VaultTool:
         for entry in entries:
             injected_entries.append(entry.name)
             if entry.interface_contract:
-                prompt_contracts.append(f"### [Pre-built Asset: {entry.name}]\n{entry.interface_contract}")
+                prompt_contracts.append(
+                    f"### [Pre-built Asset: {entry.name}]\n{entry.interface_contract}"
+                )
 
             files = entry.files or {}
             for rel_path, content in files.items():
                 dest = workspace_root / rel_path.replace("\\", "/").strip("/")
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                # Only write if destination does not already exist
                 if not dest.is_file():
                     dest.write_text(content, encoding="utf-8")
                     injected_files.append(rel_path)
                     total_injected_chars += len(content)
 
-        # Estimate tokens saved (approx 3.8 chars per code token)
         tokens_saved = int(total_injected_chars / 3.8)
+        manifest_md = render_vault_manifest(entries, injected_files)
 
         return VaultInjectionSummary(
             injected_count=len(injected_files),
@@ -176,4 +316,5 @@ class VaultTool:
             injected_entries=injected_entries,
             tokens_saved_estimate=tokens_saved,
             prompt_contracts=prompt_contracts,
+            manifest_markdown=manifest_md,
         )

@@ -201,6 +201,8 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
             + "\n"
             + prior(ctx, "backend_notes", "Backend Implementation Notes")
             + "\n"
+            + prior(ctx, "vault_manifest", "Pre-Built Vault Assets & Adaptable Slots")
+            + "\n"
             + prior(ctx, "media_manifest", "Generated Media Assets")
             + f"\n## Project Type Directive\n{directive}\n"
             + f"\n## Frontend Blueprint\n{selected}\n"

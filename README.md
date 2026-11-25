@@ -28,7 +28,7 @@ A local-first, autonomous multi-agent software engineering platform built as a m
 - [x] **Code Inspector & Improver Tab** — Completed (Standalone `POST /inspect` tab for full files & partial snippets: zero-token static checks, security/alignment/bug audit, upgrade suggestions, rewrite & unified diff; **140 tests**)
 - [x] **Dynamic Specialist Expert System (Option A)** — Completed (10 cohesive domain expert packs: Python, PHP, Node/TS, Java, Web UI, React/Next.js, Mobile, SQL, DevOps, General; dynamic prompt routing & UI badge integration; **161 tests**)
 - [x] **Turnkey Docker Desktop Environment & DevOps Agent** — Completed (Docker-out-of-Docker bridge, automated host port conflict resolution, dedicated DevOps agent for self-contained compose/Dockerfile/env packaging, and interactive Next.js management panel with live container logs; **169 tests**)
-- [x] **Upgrade 3: Universal Code & Asset Vault** — Completed (Zero-token reusable component & style library, Master Universal CSS, Glowing Hamburger Navigation suite, Universal SVG Media pack, direct workspace injection, and interactive Next.js Asset Vault catalog; **175 tests**)
+- [x] **Upgrade 3: Universal Code & Asset Vault (v2)** — Completed (Zero-token reusable component & style library with structured `VaultMetadata` (`tier`, `stack`, `tokens_used`, `adaptable_slots`), YAML frontmatter blueprint auto-ingestor `POST /vault/ingest-blueprint`, stack-aware scored selector preventing cross-stack pollution, and automatic `docs/vault_manifest.md` handoff to Architect/Backend/Frontend agents; **192 tests**)
 - [x] **3-Tier Visual Media & Asset System** — Completed (Tier 1 zero-token Vault SVG icon/hero/placeholder pack + Tier 2 curated photography rules in `FrontendAgent` + Tier 3 on-demand Google Imagen generator with safe SVG fallback & `docs/media_manifest.md`; **180 tests**)
 - [x] **Adversarial Code & Security Review with Auto-Fix** — Completed (3-lens review: Security/OWASP, Frontend↔Backend API contracts, Logic & Edge Cases; configurable `quick | standard | deep` depth; strict separation-of-duties auto-fix via `BackendAgent.repair` & `FrontendAgent.repair`; **183 tests**)
 - [x] **Policy-as-Code Smart Approval Gates (`.factory/approvals.yml`)** — Completed (Zero-token deterministic Python gate evaluator: auto-approves low-risk runs with full `GateDecision` audit trail while enforcing human approval on auth, migrations, billing, sensitive paths, excess files, or verified CRITICAL/HIGH review blockers; **188 tests**)
@@ -654,7 +654,7 @@ Autonomous generation of OWASP Top 10-compliant Authentication & Authorization t
 ```powershell
 cd C:\multiple_ai_program
 .\scripts\up.ps1      # builds, starts all 4 containers, runs alembic upgrade head, checks /health
-.\scripts\test.ps1    # ruff check + pytest (188 tests) inside the api container
+.\scripts\test.ps1    # ruff check + pytest (192 tests) inside the api container
 .\scripts\down.ps1    # stop (add -Volumes to wipe the database)
 ```
 
@@ -670,7 +670,7 @@ docker compose exec api alembic upgrade head
 docker compose exec mysql mysql -ufactory -pchange_me factory -e "SHOW TABLES;"
 Invoke-RestMethod http://localhost:8000/health      # status=ok, db=ok
 docker compose exec api ruff check .
-docker compose exec api pytest -v                   # 188 passed
+docker compose exec api pytest -v                   # 192 passed
 docker compose exec web npm run typecheck           # tsc --noEmit
 ```
 

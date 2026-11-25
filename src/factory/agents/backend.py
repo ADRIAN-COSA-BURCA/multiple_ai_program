@@ -345,6 +345,8 @@ class BackendAgent(BaseAgent[BackendOutput]):
             + prior(ctx, "auth_spec", "Authentication Specification")
             + "\n"
             + prior(ctx, "tasks", "Engineering Task Plan")
+            + "\n"
+            + prior(ctx, "vault_manifest", "Pre-Built Vault Assets & Adaptable Slots")
             + f"\n## Project Type Directive\n{directive}\n"
             + f"\n## Stack-Specific Blueprint\n{selected}\n"
             + "\nWrite the backend source files."

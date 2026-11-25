@@ -840,6 +840,14 @@ BUILTIN_VAULT_PACKS: list[dict] = [
         "files": {
             "frontend/css/styles.css": MASTER_CSS_CONTENT,
         },
+        "metadata": {
+            "tier": "universal",
+            "stack": ["html5", "css3"],
+            "dependencies": [],
+            "tokens_used": ["--bg", "--card-bg", "--surface", "--primary", "--accent", "--text", "--text-muted", "--border"],
+            "adaptable_slots": ["brand_primary_color", "brand_accent_color", "hero_heading", "nav_links"],
+            "priority": 90,
+        },
     },
     {
         "name": "Zero-Dependency Modular Vanilla ES6 API & Toast Suite",
@@ -986,6 +994,15 @@ class ToastManager {
 export const toast = new ToastManager();
 """,
         },
+        "metadata": {
+            "tier": "frontend",
+            "stack": ["javascript", "html5"],
+            "dependencies": [],
+            "tokens_used": [],
+            "adaptable_slots": ["api_base_url", "toast_duration_ms", "error_message_handler"],
+            "exclude_stacks": ["react"],
+            "priority": 75,
+        },
     },
     {
         "name": "FastAPI Async Clean Architecture Base Repository",
@@ -1043,6 +1060,15 @@ class BaseRepository(Generic[ModelT]):
         await self.session.delete(instance)
         await self.session.commit()
 """
+        },
+        "metadata": {
+            "tier": "backend",
+            "stack": ["python", "fastapi", "sqlalchemy"],
+            "dependencies": ["sqlalchemy>=2.0"],
+            "tokens_used": [],
+            "adaptable_slots": ["entity_model_class", "custom_query_methods"],
+            "exclude_stacks": ["php", "node", "java"],
+            "priority": 80,
         },
     },
     {
@@ -1966,6 +1992,15 @@ $navItems       = get_filtered_nav_items($navUserRole, $navCurrentPath);
 })();
 ''',
         },
+        "metadata": {
+            "tier": "fullstack",
+            "stack": ["php", "html5", "css3", "vanilla-js"],
+            "dependencies": [],
+            "tokens_used": ["--gm-accent", "--gm-accent-rgb", "--gm-accent-secondary", "--gm-surface-glass", "--gm-drawer-width"],
+            "adaptable_slots": ["brand_name", "nav_routes_array", "rbac_roles", "accent_color_preset"],
+            "exclude_stacks": ["python", "node", "react", "java"],
+            "priority": 70,
+        },
     },
     {
         "name": "Universal SVG Media & Icon Pack (Zero-Dependency)",
@@ -2156,6 +2191,14 @@ if (typeof document !== 'undefined') {
   document.addEventListener('DOMContentLoaded', () => attachImageFallbacks());
 }
 ''',
+        },
+        "metadata": {
+            "tier": "static",
+            "stack": ["svg", "html5", "vanilla-js"],
+            "dependencies": [],
+            "tokens_used": [],
+            "adaptable_slots": ["icon_symbol_ids", "fallback_image_path"],
+            "priority": 85,
         },
     },
 ]

@@ -114,6 +114,25 @@ async def execute_run(
                 ", ".join(inj_summary.injected_entries),
                 inj_summary.tokens_saved_estimate,
             )
+        if inj_summary.manifest_markdown:
+            existing_vault_manifest = (
+                await session.execute(
+                    select(Artifact)
+                    .where(Artifact.run_id == run.id, Artifact.name == "vault_manifest")
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if existing_vault_manifest is None:
+                store = ArtifactStore(session, WorkspaceTool(ws_root))
+                await store.save(
+                    run_id=run.id,
+                    task_id=None,
+                    name="vault_manifest",
+                    artifact_type=ArtifactType.MARKDOWN,
+                    path="docs/vault_manifest.md",
+                    content=inj_summary.manifest_markdown,
+                )
+                await session.commit()
 
     # 3. Tier 3 On-Demand AI Media Generation (runs ONLY when prompt explicitly requests it)
     settings = get_settings()

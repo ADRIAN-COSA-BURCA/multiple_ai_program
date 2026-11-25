@@ -1,0 +1,141 @@
+"""Tests for Vault v2: YAML frontmatter parser, stack-aware scored selection, and vault_manifest handoff."""
+
+from __future__ import annotations
+
+import pytest
+from httpx import AsyncClient
+
+from factory.agents.architect import ArchitectAgent
+from factory.agents.backend import BackendAgent
+from factory.agents.base import AgentContext
+from factory.agents.frontend import FrontendAgent
+from factory.llm.fake import FakeLLMClient
+from factory.tools.vault import VaultTool, infer_prompt_stacks, seed_builtin_vault_packs
+from factory.tools.vault_parser import parse_blueprint_markdown
+
+_SAMPLE_BLUEPRINT_MD = """---
+id: ui-pricing-table-01
+name: Responsive Pricing Table
+category: frontend_ui
+tier: static
+stack: [html5, css3, vanilla-js]
+dependencies: none
+tokens_used: [--bg-surface, --accent-glow, --text-primary]
+adaptable_slots: [currency_symbol, billing_toggle_discount, plan_array]
+tags: [pricing, plans, billing, saas, cards]
+---
+
+# Responsive Pricing Table
+
+A zero-dependency responsive pricing table with monthly/annual billing toggle.
+
+## Styles (`frontend/assets/css/pricing.css`)
+```css
+.pricing-grid { display: grid; gap: 1.5rem; }
+```
+
+## Controller (`frontend/assets/js/pricing.js`)
+```js
+export function initPricing(plans) { return plans.length; }
+```
+"""
+
+
+def test_parse_blueprint_markdown_extracts_frontmatter_and_files():
+    """YAML frontmatter + fenced code blocks are parsed into VaultEntryCreate with slot contract."""
+    entry = parse_blueprint_markdown(_SAMPLE_BLUEPRINT_MD)
+    assert entry.slug == "ui-pricing-table-01"
+    assert entry.name == "Responsive Pricing Table"
+    assert entry.category == "frontend_ui"
+    assert entry.metadata.tier == "static"
+    assert entry.metadata.stack == ["html5", "css3", "vanilla-js"]
+    assert entry.metadata.dependencies == []
+    assert entry.metadata.tokens_used == ["--bg-surface", "--accent-glow", "--text-primary"]
+    assert entry.metadata.adaptable_slots == [
+        "currency_symbol",
+        "billing_toggle_discount",
+        "plan_array",
+    ]
+    assert "frontend/assets/css/pricing.css" in entry.files
+    assert "frontend/assets/js/pricing.js" in entry.files
+    assert "currency_symbol" in entry.interface_contract
+    assert "--accent-glow" in entry.interface_contract
+
+
+@pytest.mark.asyncio
+async def test_stack_aware_selection_prevents_cross_stack_pollution(db_session):
+    """PHP navbar must NOT be injected into a Python FastAPI app even if 'menu' is mentioned."""
+    await seed_builtin_vault_packs(db_session)
+    tool = VaultTool(db_session)
+
+    # Python FastAPI restaurant menu app -> should get FastAPI repo + Master CSS, NOT PHP navbar!
+    py_matched = await tool.select_relevant_entries(
+        "Build a Python FastAPI restaurant menu web app with SQLite"
+    )
+    py_slugs = [e.slug for e in py_matched]
+    assert "fastapi-async-base-repository" in py_slugs
+    assert "master-universal-design-system" in py_slugs
+    assert "glowing-hamburger-navbar" not in py_slugs
+
+    # PHP portal with hamburger menu -> should get PHP navbar, NOT FastAPI repository!
+    php_matched = await tool.select_relevant_entries(
+        "Build a PHP web portal with a glowing hamburger menu"
+    )
+    php_slugs = [e.slug for e in php_matched]
+    assert "glowing-hamburger-navbar" in php_slugs
+    assert "fastapi-async-base-repository" not in php_slugs
+
+    # React / Next.js app -> should NOT inject vanilla-api-toast-suite (excluded for react)
+    react_matched = await tool.select_relevant_entries(
+        "Build a Next.js React dashboard UI"
+    )
+    react_slugs = [e.slug for e in react_matched]
+    assert "vanilla-api-toast-suite" not in react_slugs
+
+
+@pytest.mark.asyncio
+async def test_vault_manifest_markdown_and_agent_handoff(db_session, tmp_path):
+    """Injection produces docs/vault_manifest.md with slots/tokens, and Builder Agents include it."""
+    await seed_builtin_vault_packs(db_session)
+    tool = VaultTool(db_session)
+
+    matched = await tool.select_relevant_entries("Build a Python FastAPI web dashboard with vanilla JS")
+    summary = tool.inject_entries_into_workspace(tmp_path, matched)
+
+    assert summary.manifest_markdown
+    assert "# Pre-Built Vault Assets & Adaptable Slots" in summary.manifest_markdown
+    assert "Adaptable Slots" in summary.manifest_markdown
+    assert "Tokens Used" in summary.manifest_markdown
+
+    ctx = AgentContext(
+        run_id="run-v2",
+        task_id="task-v2",
+        task_title="Build app",
+        project_name="Demo",
+        prompt="Build a web dashboard",
+        prior_artifacts={"vault_manifest": summary.manifest_markdown},
+    )
+    llm = FakeLLMClient()
+    for agent_cls in (ArchitectAgent, BackendAgent, FrontendAgent):
+        prompt = agent_cls(llm).build_user_prompt(ctx)
+        assert "Pre-Built Vault Assets & Adaptable Slots" in prompt
+        assert "master-universal-design-system" in prompt
+
+
+@pytest.mark.asyncio
+async def test_vault_api_ingest_blueprint_endpoint(client: AsyncClient):
+    """POST /vault/ingest-blueprint parses YAML frontmatter and persists metadata + files."""
+    res = await client.post(
+        "/vault/ingest-blueprint",
+        json={"markdown": _SAMPLE_BLUEPRINT_MD, "overwrite": True},
+    )
+    assert res.status_code == 201
+    data = res.json()
+    assert data["slug"] == "ui-pricing-table-01"
+    assert data["metadata"]["tier"] == "static"
+    assert "currency_symbol" in data["metadata"]["adaptable_slots"]
+    assert "frontend/assets/css/pricing.css" in data["files"]
+
+    # Clean up custom entry
+    del_res = await client.delete(f"/vault/{data['id']}")
+    assert del_res.status_code == 204

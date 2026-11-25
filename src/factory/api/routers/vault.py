@@ -16,13 +16,15 @@ from factory.config import Settings, get_settings
 from factory.db.models import Run, VaultEntry
 from factory.db.session import get_session
 from factory.schemas.vault import (
+    VaultBlueprintIngestRequest,
     VaultEntryCreate,
     VaultEntryRead,
     VaultEntrySummary,
     VaultEntryUpdate,
     VaultIngestFromRunRequest,
 )
-from factory.tools.vault import seed_builtin_vault_packs
+from factory.tools.vault import parse_entry_metadata, seed_builtin_vault_packs
+from factory.tools.vault_parser import parse_blueprint_markdown
 from factory.tools.workspace import resolve_run_workspace_path
 
 logger = logging.getLogger(__name__)
@@ -54,6 +56,7 @@ def _entry_to_read(entry: VaultEntry) -> VaultEntryRead:
         description=entry.description,
         interface_contract=entry.interface_contract,
         files=files,
+        metadata=parse_entry_metadata(entry),
         is_builtin=entry.is_builtin,
         is_active=entry.is_active,
         file_count=count,
@@ -99,6 +102,7 @@ async def list_vault_entries(
                 language=e.language,
                 tags=e.tags or [],
                 description=e.description,
+                metadata=parse_entry_metadata(e),
                 is_builtin=e.is_builtin,
                 is_active=e.is_active,
                 file_count=count,
@@ -134,6 +138,7 @@ async def create_vault_entry(
         description=payload.description,
         interface_contract=payload.interface_contract,
         files=payload.files,
+        metadata_json=payload.metadata.model_dump(),
         is_builtin=False,
         is_active=payload.is_active,
     )
@@ -179,6 +184,8 @@ async def update_vault_entry(
         entry.files = payload.files
     if payload.tags is not None:
         entry.tags = payload.tags
+    if payload.metadata is not None:
+        entry.metadata_json = payload.metadata.model_dump()
     if payload.is_active is not None:
         entry.is_active = payload.is_active
 
@@ -255,6 +262,42 @@ async def ingest_from_run(
         description=payload.description,
         interface_contract=payload.interface_contract,
         files=collected_files,
+        metadata=payload.metadata,
         is_active=True,
     )
+    return await create_vault_entry(create_payload, session)
+
+
+@router.post("/ingest-blueprint", response_model=VaultEntryRead, status_code=status.HTTP_201_CREATED)
+async def ingest_blueprint_markdown(
+    payload: VaultBlueprintIngestRequest,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> VaultEntryRead:
+    """Parse a Markdown blueprint with YAML frontmatter + fenced code blocks and store it in the Vault."""
+    try:
+        create_payload = parse_blueprint_markdown(payload.markdown)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+
+    stmt = select(VaultEntry).where(VaultEntry.slug == create_payload.slug)
+    existing = (await session.execute(stmt)).scalar_one_or_none()
+    if existing is not None:
+        if not payload.overwrite:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"A vault item with slug '{create_payload.slug}' already exists. Pass overwrite=true to replace it.",
+            )
+        existing.name = create_payload.name
+        existing.category = create_payload.category
+        existing.language = create_payload.language
+        existing.tags = create_payload.tags
+        existing.description = create_payload.description
+        existing.interface_contract = create_payload.interface_contract
+        existing.files = create_payload.files
+        existing.metadata_json = create_payload.metadata.model_dump()
+        existing.is_active = True
+        await session.commit()
+        await session.refresh(existing)
+        return _entry_to_read(existing)
+
     return await create_vault_entry(create_payload, session)

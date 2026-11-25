@@ -72,6 +72,8 @@ class ArchitectAgent(BaseAgent[ArchitectureOutput]):
             request_header(ctx)
             + "\n"
             + prior(ctx, "prd", "Product Requirements Document")
+            + "\n"
+            + prior(ctx, "vault_manifest", "Pre-Built Vault Assets & Adaptable Slots")
             + f"\n## Project-Specific Architecture Blueprint\n{selected}\n"
             + "\nDesign the architecture."
         )

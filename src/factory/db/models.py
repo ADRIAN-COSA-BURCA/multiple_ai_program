@@ -126,5 +126,6 @@ class VaultEntry(IdMixin, TimestampMixin, Base):
     description: Mapped[str] = mapped_column(Text)
     interface_contract: Mapped[str] = mapped_column(Text)
     files: Mapped[dict[str, str]] = mapped_column(JSON)
+    metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     is_builtin: Mapped[bool] = mapped_column(default=False)
     is_active: Mapped[bool] = mapped_column(default=True, index=True)
