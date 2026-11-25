@@ -8,6 +8,10 @@ Includes:
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from factory.tools.vault_parser import parse_blueprint_markdown
+
 MASTER_CSS_CONTENT = r'''/* ==================================================
    ROOT VARIABLES
    ================================================== */
@@ -1022,6 +1026,10 @@ export const toast = new ToastManager();
         ),
         "files": {
             "app/repositories/base.py": """from __future__ import annotations
+
+from pathlib import Path
+
+from factory.tools.vault_parser import parse_blueprint_markdown
 
 from typing import Generic, Sequence, Type, TypeVar
 from sqlalchemy import select
@@ -2202,3 +2210,30 @@ if (typeof document !== 'undefined') {
         },
     },
 ]
+
+
+def _load_markdown_blueprint_packs() -> list[dict]:
+    """Auto-discover and parse all *.md blueprints under src/factory/tools/blueprints/."""
+    bp_dir = Path(__file__).resolve().parent / "blueprints"
+    if not bp_dir.is_dir():
+        return []
+    packs: list[dict] = []
+    for md_path in sorted(bp_dir.glob("*.md")):
+        parsed = parse_blueprint_markdown(md_path.read_text(encoding="utf-8"))
+        packs.append(
+            {
+                "name": parsed.name,
+                "slug": parsed.slug,
+                "category": parsed.category,
+                "language": parsed.language,
+                "tags": parsed.tags,
+                "description": parsed.description,
+                "interface_contract": parsed.interface_contract,
+                "files": parsed.files,
+                "metadata": parsed.metadata.model_dump(),
+            }
+        )
+    return packs
+
+
+BUILTIN_VAULT_PACKS.extend(_load_markdown_blueprint_packs())

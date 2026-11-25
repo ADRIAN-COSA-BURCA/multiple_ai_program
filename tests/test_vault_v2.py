@@ -139,3 +139,38 @@ async def test_vault_api_ingest_blueprint_endpoint(client: AsyncClient):
     # Clean up custom entry
     del_res = await client.delete(f"/vault/{data['id']}")
     assert del_res.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_batch1_static_blueprints_seeded_and_selectable(db_session, tmp_path):
+    """All 5 Batch 1 static blueprints auto-load from blueprints/*.md, seed into DB, and inject cleanly."""
+    await seed_builtin_vault_packs(db_session)
+    tool = VaultTool(db_session)
+
+    active = {e.slug: e for e in await tool.list_active_entries()}
+    expected_batch1 = {
+        "ui-theme-switcher",
+        "ui-modal-drawer",
+        "ui-bento-hero-pack",
+        "ui-pricing-toggle",
+        "ui-filterable-grid",
+    }
+    assert expected_batch1.issubset(active.keys())
+
+    # Verify targeted selection for a SaaS landing page with pricing, bento hero, dark/light theme & modal
+    matched = await tool.select_relevant_entries(
+        "Build a static SaaS landing page with a split hero, bento grid, pricing table toggle, dark/light theme switcher, modal drawer, and filterable catalog",
+        max_packs=10,
+    )
+    slugs = {e.slug for e in matched}
+    assert expected_batch1.issubset(slugs)
+
+    summary = tool.inject_entries_into_workspace(tmp_path, matched)
+    assert (tmp_path / "frontend/assets/css/theme-switcher.css").is_file()
+    assert (tmp_path / "frontend/assets/js/theme-init.js").is_file()
+    assert (tmp_path / "frontend/assets/js/modal-drawer.js").is_file()
+    assert (tmp_path / "frontend/assets/css/bento-hero-pack.css").is_file()
+    assert (tmp_path / "frontend/assets/js/pricing-toggle.js").is_file()
+    assert (tmp_path / "frontend/assets/js/filterable-grid.js").is_file()
+    assert "ui-theme-switcher" in summary.manifest_markdown
+    assert "ui-pricing-toggle" in summary.manifest_markdown
