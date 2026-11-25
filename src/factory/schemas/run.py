@@ -9,6 +9,7 @@ from pydantic import Field, model_validator
 from factory.schemas.artifact import ArtifactRead
 from factory.schemas.common import FactoryModel, GateDecisionType, ReadModel, RunMode, RunStatus
 from factory.schemas.task import TaskRead
+from factory.tools.themes import ThemeConfig
 
 PROJECT_NAME_PATTERN = r"^[a-z0-9][a-z0-9_-]{1,98}[a-z0-9]$"
 
@@ -26,6 +27,10 @@ class RunCreate(FactoryModel):
         default=None,
         max_length=500,
         description="Optional custom working directory name or relative path inside workspaces/",
+    )
+    theme_config: ThemeConfig | None = Field(
+        default=None,
+        description="Optional visual theme preset, surface style, corner style, and custom hex colors.",
     )
 
     @model_validator(mode="after")

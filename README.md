@@ -32,6 +32,7 @@ A local-first, autonomous multi-agent software engineering platform built as a m
 - [x] **3-Tier Visual Media & Asset System** — Completed (Tier 1 zero-token Vault SVG icon/hero/placeholder pack + Tier 2 curated photography rules in `FrontendAgent` + Tier 3 on-demand Google Imagen generator with safe SVG fallback & `docs/media_manifest.md`; **180 tests**)
 - [x] **Adversarial Code & Security Review with Auto-Fix** — Completed (3-lens review: Security/OWASP, Frontend↔Backend API contracts, Logic & Edge Cases; configurable `quick | standard | deep` depth; strict separation-of-duties auto-fix via `BackendAgent.repair` & `FrontendAgent.repair`; **183 tests**)
 - [x] **Policy-as-Code Smart Approval Gates (`.factory/approvals.yml`)** — Completed (Zero-token deterministic Python gate evaluator: auto-approves low-risk runs with full `GateDecision` audit trail while enforcing human approval on auth, migrations, billing, sensitive paths, excess files, or verified CRITICAL/HIGH review blockers; **188 tests**)
+- [x] **Theme & Style Preset Engine + UI Swatch Picker** — Completed (8 WCAG 2.1 AA presets: `nebula-glass`, `arctic-saas`, `warm-editorial`, `emerald-studio`, `sunset-coral`, `ocean-enterprise`, `cyber-neon`, `minimal-mono`; 4 surface styles, 3 corner profiles, optional custom brand hex colors, `GET /vault/themes`, automatic `theme-preset.css` injection + Batch 1 `ui-theme-switcher` sync, and interactive Next.js color-swatch picker; **197 tests**)
 - [ ] **Phase 6D: Redis Job Queue & Qdrant Semantic Search** — Optional scale-up
 
 ---

@@ -5,6 +5,7 @@ import { MarkdownView } from "@/components/MarkdownView";
 import { LivePreview } from "@/components/LivePreview";
 import CodeInspectorPanel from "@/components/CodeInspectorPanel";
 import DockerDesktopPanel from "@/components/DockerDesktopPanel";
+import ThemePicker from "@/components/ThemePicker";
 import { VaultPanel } from "@/components/VaultPanel";
 import {
   API_BASE,
@@ -19,6 +20,7 @@ import {
   RunDiff,
   RunMode,
   RunSummary,
+  ThemeConfig,
   analyzePrompt,
   applyApprovedFixes,
   browseSources,
@@ -70,6 +72,7 @@ export default function DashboardPage() {
   // Create form state
   const [projectName, setProjectName] = useState("todo-api");
   const [targetDir, setTargetDir] = useState("");
+  const [themeConfig, setThemeConfig] = useState<ThemeConfig>({ preset: "auto" });
   const [mode, setMode] = useState<RunMode>("build_new");
   const [provider, setProvider] = useState<LlmProviderOption>("");
   const [apiKey, setApiKey] = useState("");
@@ -531,6 +534,7 @@ export default function DashboardPage() {
         mode,
         source_path: mode === "ingest_existing" ? sourcePath.trim() : null,
         target_dir: targetDir.trim() ? targetDir.trim() : null,
+        theme_config: mode === "build_new" ? themeConfig : null,
       });
       await startRun(created.id, provider, llmOverrides);
       setPrompt("");
@@ -866,6 +870,10 @@ export default function DashboardPage() {
                     Output path: <code>workspaces/{targetDir.trim() || projectName.trim() || "[run-id]"}</code>
                   </div>
                 </div>
+              )}
+
+              {mode === "build_new" && (
+                <ThemePicker value={themeConfig} onChange={setThemeConfig} />
               )}
 
               <div>

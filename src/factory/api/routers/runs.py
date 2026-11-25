@@ -64,6 +64,7 @@ from factory.schemas import (
     WorkspaceFileEntry,
 )
 from factory.tools import GitError, GitTool, WorkspaceBoundaryError, WorkspaceTool
+from factory.tools.themes import save_run_theme_config
 from factory.tools.workspace import resolve_run_workspace_path
 
 router = APIRouter(prefix="/runs", tags=["runs"])
@@ -79,7 +80,11 @@ async def _get_run_or_404(session: AsyncSession, run_id: UUID) -> Run:
 
 
 @router.post("", response_model=RunRead, status_code=status.HTTP_201_CREATED)
-async def create_run(payload: RunCreate, session: SessionDep) -> Run:
+async def create_run(
+    payload: RunCreate,
+    session: SessionDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Run:
     run = Run(
         project_name=payload.project_name,
         prompt=payload.prompt,
@@ -91,6 +96,13 @@ async def create_run(payload: RunCreate, session: SessionDep) -> Run:
     session.add(run)
     await session.commit()
     await session.refresh(run)
+
+    if payload.theme_config is not None:
+        ws_root = resolve_run_workspace_path(
+            Path(settings.workspaces_dir), run.id, target_dir=run.target_dir
+        )
+        save_run_theme_config(ws_root, payload.theme_config)
+
     return run
 
 

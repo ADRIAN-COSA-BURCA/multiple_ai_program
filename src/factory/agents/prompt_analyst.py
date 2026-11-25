@@ -106,7 +106,9 @@ _RUBRIC = (
 _PLAYBOOKS = (
     "QUESTION PLAYBOOKS (when is_sufficient=false, ask 2-5 high-signal questions):\n"
     "- Static / marketing / portfolio website (app_type=static_website, tier=static): "
-    "required pages/sections, visual theme/branding, contact form handling (pure static "
+    "required pages/sections, visual theme & style preset (offer 4 domain-matched choices from "
+    "Warm Editorial, Arctic SaaS, Nebula Glass, Emerald Studio, Sunset Coral, Ocean Enterprise, "
+    "Cyber Neon, Minimal Mono), contact form handling (pure static "
     "mailto:/none vs. needs a backend), SEO/accessibility needs, static hosting target.\n"
     "- Interactive / animated website (app_type=interactive_website): motion level (CSS "
     "transitions, scroll-reveal, Canvas/GSAP), state persistence (localStorage vs. "

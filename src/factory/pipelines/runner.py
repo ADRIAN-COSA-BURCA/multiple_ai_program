@@ -23,6 +23,7 @@ from factory.tools import (
     WorkspaceTool,
     detect_media_requests,
 )
+from factory.tools.themes import ThemeConfig, inject_theme_preset, load_run_theme_config
 from factory.tools.vault import VaultTool, seed_builtin_vault_packs
 from factory.tools.workspace import resolve_run_workspace_path
 
@@ -104,6 +105,7 @@ async def execute_run(
     # 2. Inject relevant pre-built Vault modules into workspace (Zero-Token boost)
     vault_tool = VaultTool(session)
     matched_vault = await vault_tool.select_relevant_entries(run.prompt, mode=run.mode)
+    vault_manifest_md = ""
     if matched_vault:
         inj_summary = vault_tool.inject_entries_into_workspace(ws_root, matched_vault)
         if inj_summary.injected_count > 0:
@@ -114,25 +116,43 @@ async def execute_run(
                 ", ".join(inj_summary.injected_entries),
                 inj_summary.tokens_saved_estimate,
             )
-        if inj_summary.manifest_markdown:
-            existing_vault_manifest = (
-                await session.execute(
-                    select(Artifact)
-                    .where(Artifact.run_id == run.id, Artifact.name == "vault_manifest")
-                    .limit(1)
-                )
-            ).scalar_one_or_none()
-            if existing_vault_manifest is None:
-                store = ArtifactStore(session, WorkspaceTool(ws_root))
-                await store.save(
-                    run_id=run.id,
-                    task_id=None,
-                    name="vault_manifest",
-                    artifact_type=ArtifactType.MARKDOWN,
-                    path="docs/vault_manifest.md",
-                    content=inj_summary.manifest_markdown,
-                )
-                await session.commit()
+        vault_manifest_md = inj_summary.manifest_markdown
+
+    # 2b. Apply Theme & Style Preset override (Zero-Token visual differentiation)
+    if run.mode == RunMode.BUILD_NEW.value:
+        saved_theme = load_run_theme_config(ws_root)
+        if saved_theme is not None or matched_vault:
+            active_theme = saved_theme or ThemeConfig(preset="auto")
+            _theme_path, theme_info, theme_manifest_section = inject_theme_preset(
+                ws_root, active_theme, prompt=run.prompt
+            )
+            vault_manifest_md = (vault_manifest_md or "# Pre-Built Vault Assets & Theme\n") + theme_manifest_section
+            logger.info(
+                "Run %s: Applied theme preset '%s' (%s mode).",
+                run_id,
+                theme_info.id,
+                theme_info.default_mode,
+            )
+
+    if vault_manifest_md:
+        existing_vault_manifest = (
+            await session.execute(
+                select(Artifact)
+                .where(Artifact.run_id == run.id, Artifact.name == "vault_manifest")
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if existing_vault_manifest is None:
+            store = ArtifactStore(session, WorkspaceTool(ws_root))
+            await store.save(
+                run_id=run.id,
+                task_id=None,
+                name="vault_manifest",
+                artifact_type=ArtifactType.MARKDOWN,
+                path="docs/vault_manifest.md",
+                content=vault_manifest_md,
+            )
+            await session.commit()
 
     # 3. Tier 3 On-Demand AI Media Generation (runs ONLY when prompt explicitly requests it)
     settings = get_settings()

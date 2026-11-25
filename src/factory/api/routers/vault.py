@@ -23,6 +23,7 @@ from factory.schemas.vault import (
     VaultEntryUpdate,
     VaultIngestFromRunRequest,
 )
+from factory.tools.themes import ThemePresetInfo, list_theme_presets
 from factory.tools.vault import parse_entry_metadata, seed_builtin_vault_packs
 from factory.tools.vault_parser import parse_blueprint_markdown
 from factory.tools.workspace import resolve_run_workspace_path
@@ -146,6 +147,12 @@ async def create_vault_entry(
     await session.commit()
     await session.refresh(entry)
     return _entry_to_read(entry)
+
+
+@router.get("/themes", response_model=list[ThemePresetInfo])
+async def get_theme_presets() -> list[ThemePresetInfo]:
+    """Return all curated WCAG 2.1 AA theme presets with color swatches for the UI picker."""
+    return list_theme_presets()
 
 
 @router.get("/{entry_id}", response_model=VaultEntryRead)

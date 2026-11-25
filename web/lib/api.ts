@@ -243,12 +243,39 @@ export function getRun(runId: string): Promise<RunDetail> {
   return request<RunDetail>(`/runs/${runId}`);
 }
 
+export type SurfaceStyle = "glass" | "flat" | "elevated" | "bordered";
+export type CornerStyle = "sharp" | "balanced" | "rounded";
+
+export interface ThemeConfig {
+  preset: string;
+  surface_style?: SurfaceStyle | null;
+  corner_style?: CornerStyle | null;
+  primary_color?: string | null;
+  accent_color?: string | null;
+}
+
+export interface ThemePresetInfo {
+  id: string;
+  name: string;
+  tagline: string;
+  default_mode: "dark" | "light";
+  best_for: string;
+  default_surface: SurfaceStyle;
+  default_corners: CornerStyle;
+  swatches: string[];
+}
+
+export function listThemePresets(): Promise<ThemePresetInfo[]> {
+  return request<ThemePresetInfo[]>("/vault/themes");
+}
+
 export function createRun(payload: {
   project_name: string;
   prompt: string;
   mode: RunMode;
   source_path?: string | null;
   target_dir?: string | null;
+  theme_config?: ThemeConfig | null;
 }): Promise<RunSummary> {
   return request<RunSummary>("/runs", {
     method: "POST",

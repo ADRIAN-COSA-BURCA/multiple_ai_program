@@ -29,6 +29,16 @@ from factory.tools.media import (
     detect_media_requests,
 )
 from factory.tools.test_runner import TestRunResult, render_test_report, run_workspace_tests
+from factory.tools.themes import (
+    ThemeConfig,
+    ThemePresetInfo,
+    infer_theme_preset_from_prompt,
+    inject_theme_preset,
+    list_theme_presets,
+    load_run_theme_config,
+    render_theme_preset_css,
+    save_run_theme_config,
+)
 from factory.tools.workspace import WorkspaceBoundaryError, WorkspaceTool, WrittenFile
 
 __all__ = [
