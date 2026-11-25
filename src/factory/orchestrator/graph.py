@@ -11,10 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from factory.agents.base import AgentContext
 from factory.agents.registry import AgentRegistry
+from factory.config import get_settings
 from factory.db.base import utcnow
 from factory.db.models import Artifact, GateDecision, Run, Task
 from factory.orchestrator.state import OrchestratorState, TaskStep
 from factory.schemas.common import AgentRole, GateDecisionType, RunStatus, TaskStatus
+from factory.tools.approvals import evaluate_gate_policy, load_approval_policy
 from factory.tools.artifacts import ArtifactStore
 from factory.tools.git import GitError, GitTool
 from factory.tools.workspace import WorkspaceTool, resolve_run_workspace_path
@@ -260,6 +262,55 @@ class FactoryOrchestrator:
             handled = list(state.get("handled_feedback_ids") or [])
 
             if latest is None:
+                settings = get_settings()
+                if settings.smart_approvals_enabled:
+                    policy, policy_source = load_approval_policy(
+                        workspace.root,
+                        allow_default_fallback=not settings.smart_approvals_require_policy_file,
+                    )
+                    if policy is not None:
+                        prior = await self._load_prior_artifacts(run_id, workspace)
+                        design_text = "\n".join(
+                            str(prior.get(k) or "")
+                            for k in ("architecture", "auth_spec", "gap_analysis")
+                        )
+                        evaluation = evaluate_gate_policy(
+                            policy,
+                            policy_source=policy_source,
+                            gate_name=gate_name,
+                            prompt=run.prompt,
+                            changed_paths=workspace.list_files(),
+                            design_text=design_text,
+                            security_review_text=str(prior.get("security_review") or ""),
+                        )
+                        if evaluation.auto_approved:
+                            self._session.add(
+                                GateDecision(
+                                    run_id=run_id,
+                                    task_id=state.get("current_task_id"),
+                                    gate_name=gate_name,
+                                    decision=GateDecisionType.APPROVED.value,
+                                    decided_by=f"policy:{evaluation.policy_source}",
+                                    comment="; ".join(evaluation.reasons),
+                                )
+                            )
+                            run.status = RunStatus.RUNNING.value
+                            await self._session.commit()
+                            logger.info(
+                                "Run %s: Gate '%s' auto-approved by %s (%s)",
+                                run_id,
+                                gate_name,
+                                evaluation.policy_source,
+                                "; ".join(evaluation.reasons),
+                            )
+                            return {"next_action": "spoke", "status": run.status}
+                        logger.info(
+                            "Run %s: Gate '%s' requires human approval (%s)",
+                            run_id,
+                            gate_name,
+                            "; ".join(evaluation.reasons),
+                        )
+
                 run.status = RunStatus.AWAITING_APPROVAL.value
                 await self._session.commit()
                 return {"next_action": "end", "status": run.status}

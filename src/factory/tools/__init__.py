@@ -1,5 +1,13 @@
 """Sandboxed workspace, artifact storage, Git, and isolated test runner tools."""
 
+from factory.tools.approvals import (
+    ApprovalEvaluation,
+    ApprovalPolicy,
+    DEFAULT_APPROVALS_YAML,
+    evaluate_gate_policy,
+    load_approval_policy,
+    write_default_approvals_policy,
+)
 from factory.tools.artifacts import ArtifactStore
 from factory.tools.git import (
     DiffFileEntry,
@@ -24,7 +32,10 @@ from factory.tools.test_runner import TestRunResult, render_test_report, run_wor
 from factory.tools.workspace import WorkspaceBoundaryError, WorkspaceTool, WrittenFile
 
 __all__ = [
+    "ApprovalEvaluation",
+    "ApprovalPolicy",
     "ArtifactStore",
+    "DEFAULT_APPROVALS_YAML",
     "DiffFileEntry",
     "DiffHunk",
     "DiffLine",
@@ -41,9 +52,12 @@ __all__ = [
     "WorkspaceTool",
     "WrittenFile",
     "detect_media_requests",
+    "evaluate_gate_policy",
     "is_test_file_path",
+    "load_approval_policy",
     "parse_unified_diff",
     "render_test_report",
     "run_workspace_tests",
     "sanitize_git_output",
+    "write_default_approvals_policy",
 ]

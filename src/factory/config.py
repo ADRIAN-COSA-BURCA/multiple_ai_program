@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     review_depth: Literal["quick", "standard", "deep"] = "standard"
     review_autofix_enabled: bool = True
 
+    # Policy-as-Code Smart Approval Gates (.factory/approvals.yml)
+    smart_approvals_enabled: bool = True
+    smart_approvals_require_policy_file: bool = True
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
