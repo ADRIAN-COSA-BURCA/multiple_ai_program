@@ -57,8 +57,11 @@ BUILD_NEW_STEPS: list[TaskStep] = [
     ),
     TaskStep(
         agent_role=AgentRole.SECURITY,
-        title="Run security review",
-        description="Audit generated source files and write docs/security_review.md.",
+        title="Run adversarial code & security review",
+        description=(
+            "Audit security, Frontend<->Backend contract alignment, and logic edge cases "
+            "(quick/standard/deep), auto-fixing verified critical/high findings."
+        ),
     ),
 ]
 
@@ -66,6 +69,7 @@ BUILD_NEW_STEPS: list[TaskStep] = [
 def build_registry(llm: LLMClient) -> AgentRegistry:
     """All agents used by factory pipelines, sharing one LLM client."""
     backend = BackendAgent(llm)
+    frontend = FrontendAgent(llm)
     return AgentRegistry(
         [
             ProductManagerAgent(llm),
@@ -73,9 +77,9 @@ def build_registry(llm: LLMClient) -> AgentRegistry:
             AuthAgent(llm),
             TechLeadAgent(llm),
             backend,
-            FrontendAgent(llm),
+            frontend,
             CodeAnalystAgent(llm),
             QAVerifierAgent(llm, backend),
-            SecurityReviewerAgent(llm),
+            SecurityReviewerAgent(llm, backend_agent=backend, frontend_agent=frontend),
         ]
     )

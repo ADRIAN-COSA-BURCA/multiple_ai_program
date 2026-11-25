@@ -26,8 +26,8 @@ class OwnershipError(ValueError):
     """An agent tried to overwrite a file owned by another agent role."""
 
 
-# QA self-healing may patch any file produced by earlier agents.
-_FOREIGN_OVERWRITE_ALLOWED = {AgentRole.QA.value}
+# QA and Security adversarial auto-fix may patch files produced by earlier agents.
+_FOREIGN_OVERWRITE_ALLOWED = {AgentRole.QA.value, AgentRole.SECURITY.value}
 
 
 def _norm_path(p: str) -> str:

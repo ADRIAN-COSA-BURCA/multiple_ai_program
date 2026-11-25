@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     media_image_model: str = "imagen-3.0-generate-002"
     media_max_images_per_run: int = 3
 
+    # Adversarial code + security review settings
+    review_depth: Literal["quick", "standard", "deep"] = "standard"
+    review_autofix_enabled: bool = True
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

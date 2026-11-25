@@ -25,7 +25,7 @@ from factory.agents.specialists import (
     format_specialist_prompt,
     select_specialists_for_context,
 )
-from factory.llm.base import LLMUsage
+from factory.llm.base import LLMMessage, LLMUsage
 from factory.schemas.common import AgentRole, ArtifactType
 
 FRONTEND_PREFIX = "frontend/"
@@ -258,3 +258,53 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
             },
             usage=usage,
         )
+
+    async def repair(
+        self,
+        ctx: AgentContext,
+        *,
+        existing_files: dict[str, str],
+        findings_report: str,
+    ) -> AgentResult:
+        """Apply a targeted repair pass to frontend/ files based on review findings."""
+        frontend_blocks: list[str] = []
+        for rel in sorted(existing_files.keys()):
+            if not rel.startswith(FRONTEND_PREFIX):
+                continue
+            snippet = existing_files[rel][:8_000]
+            if len(existing_files[rel]) > 8_000:
+                snippet += "\n... (truncated)"
+            frontend_blocks.append(f"### `{rel}`\n```\n{snippet}\n```")
+
+        files_section = "\n\n".join(frontend_blocks) if frontend_blocks else "(No frontend files)"
+        user_prompt = (
+            request_header(ctx)
+            + "\n"
+            + prior(ctx, "architecture", "Architecture")
+            + "\n"
+            + prior(ctx, "backend_notes", "Backend Implementation Notes")
+            + f"\n## Current Frontend Files\n{files_section}\n"
+            + f"\n## Critical/High Review Findings To Fix\n{findings_report}\n"
+            + "\nFix ONLY the reported critical/high issues in `frontend/` files. "
+            "Return full updated contents for every modified `frontend/` file and preserve "
+            "all unaffected functionality."
+        )
+        system = (
+            f"{self.get_system_prompt(ctx)}\n\n"
+            "FRONTEND REPAIR MODE:\n"
+            "- Fix the exact root causes described in the review findings (XSS, CSRF headers, "
+            "broken API URLs/methods/payload keys, unhandled errors, or accessibility bugs).\n"
+            "- Only return files under `frontend/` that actually need changes."
+        )
+        messages = [
+            LLMMessage(role="system", content=system),
+            LLMMessage(role="user", content=user_prompt),
+        ]
+        response = await self._llm.generate(
+            messages,
+            response_schema=self.output_schema,
+            temperature=0.1,
+        )
+        if response.parsed is None:
+            raise ValueError("FrontendAgent.repair did not receive a parsed FrontendOutput")
+        return self.to_result(response.parsed, response.usage)
