@@ -28,7 +28,10 @@ A local-first, autonomous multi-agent software engineering platform built as a m
 - [x] **Code Inspector & Improver Tab** — Completed (Standalone `POST /inspect` tab for full files & partial snippets: zero-token static checks, security/alignment/bug audit, upgrade suggestions, rewrite & unified diff; **140 tests**)
 - [x] **Dynamic Specialist Expert System (Option A)** — Completed (10 cohesive domain expert packs: Python, PHP, Node/TS, Java, Web UI, React/Next.js, Mobile, SQL, DevOps, General; dynamic prompt routing & UI badge integration; **161 tests**)
 - [x] **Turnkey Docker Desktop Environment & DevOps Agent** — Completed (Docker-out-of-Docker bridge, automated host port conflict resolution, dedicated DevOps agent for self-contained compose/Dockerfile/env packaging, and interactive Next.js management panel with live container logs; **169 tests**)
-- [x] **Upgrade 3: Universal Code & Asset Vault** — Completed (Zero-token reusable component & style library, direct workspace injection, auto-seeded battle-tested packs, one-click run ingestion, and interactive Next.js Asset Vault catalog; **175 tests**)
+- [x] **Upgrade 3: Universal Code & Asset Vault** — Completed (Zero-token reusable component & style library, Master Universal CSS, Glowing Hamburger Navigation suite, Universal SVG Media pack, direct workspace injection, and interactive Next.js Asset Vault catalog; **175 tests**)
+- [x] **3-Tier Visual Media & Asset System** — Completed (Tier 1 zero-token Vault SVG icon/hero/placeholder pack + Tier 2 curated photography rules in `FrontendAgent` + Tier 3 on-demand Google Imagen generator with safe SVG fallback & `docs/media_manifest.md`; **180 tests**)
+- [x] **Adversarial Code & Security Review with Auto-Fix** — Completed (3-lens review: Security/OWASP, Frontend↔Backend API contracts, Logic & Edge Cases; configurable `quick | standard | deep` depth; strict separation-of-duties auto-fix via `BackendAgent.repair` & `FrontendAgent.repair`; **183 tests**)
+- [x] **Policy-as-Code Smart Approval Gates (`.factory/approvals.yml`)** — Completed (Zero-token deterministic Python gate evaluator: auto-approves low-risk runs with full `GateDecision` audit trail while enforcing human approval on auth, migrations, billing, sensitive paths, excess files, or verified CRITICAL/HIGH review blockers; **188 tests**)
 - [ ] **Phase 6D: Redis Job Queue & Qdrant Semantic Search** — Optional scale-up
 
 ---
@@ -78,7 +81,7 @@ The Personal AI Software Factory functions as a complete software engineering de
 | **Backend Engineer** | Backend & API Implementer | Architecture, tasks, earlier code, repair feedback | Server source files (`app/`, `src/`, etc.), configs, database migrations, tests. |
 | **Frontend Engineer** | UI & Client Implementer | PRD, architecture, backend notes, UI blueprints | Client source files (`frontend/`), HTML/CSS/JS/React components, `docs/frontend.md`. |
 | **QA Verifier** | Automated Test & Repair Loop | Workspace files, test suites, isolated runner | `docs/test_report.md`, multi-cycle self-healing code repair patches (`v2`, `v3`). |
-| **Security Reviewer** | Application Security Auditor | Complete workspace source files | `docs/security_review.md` (OWASP Top 10, auth, injection, CORS, secret leakage). |
+| **Security Reviewer** | Adversarial Code & Security Auditor | Complete workspace source files | `docs/security_review.md` (3-lens OWASP, Frontend↔Backend contracts, logic edge cases; `quick/standard/deep` depth; routes verified CRITICAL/HIGH blockers to specialist auto-fix). |
 | **Code Analyst** | Legacy Codebase Forensic Auditor | `docs/repo_map.md` (AST & symbol trees), user goal | `docs/gap_analysis.md` (code defects, missing tests, refactoring roadmap). |
 
 ---
@@ -623,9 +626,25 @@ Autonomous generation of OWASP Top 10-compliant Authentication & Authorization t
 
 ---
 
+## Recent Production Upgrades (Vault, 3-Tier Media, Adversarial Review & Smart Gates)
+
+- **Universal Code & Asset Vault (`src/factory/tools/vault.py`, `vault_builtins.py`)**: Zero-token injection of battle-tested assets into workspaces before agents run (`master-universal-design-system`, `glowing-hamburger-navbar`, `universal-svg-media-pack`, `vanilla-api-toast-suite`, `fastapi-async-base-repository`), managed via `/vault` API and the Next.js Vault tab.
+- **3-Tier Visual Media & Asset System (`src/factory/tools/media.py`, `agents/frontend.py`)**:
+  1. **Tier 1 (Zero-Token Vault SVGs):** 24-icon SVG sprite (`icons.svg`), `hero-mesh.svg`, `placeholder-card.svg`, and `media-helpers.js`.
+  2. **Tier 2 (Curated High-Res Photography):** Enforced lazy-loaded, aspect-ratio-locked themed photography with graceful local SVG fallbacks in `FrontendAgent`.
+  3. **Tier 3 (On-Demand AI Image Generation):** Triggered *only* when a prompt explicitly requests generated logos/heroes/banners (`MEDIA_GENERATION_ENABLED=true`, `MEDIA_IMAGE_MODEL=imagen-3.0-generate-002`), with automatic themed SVG fallback when offline and `docs/media_manifest.md` handoff.
+- **Adversarial Code & Security Review with Auto-Fix (`src/factory/agents/security.py`, `agents/frontend.py`)**:
+  - Configurable depth via `REVIEW_DEPTH=quick|standard|deep` and `REVIEW_AUTOFIX_ENABLED=true`.
+  - Audits Security/OWASP, Frontend↔Backend API contracts, and logic edge cases with adversarial verification (`verified=true/false`).
+  - Enforces strict separation of duties: verified `CRITICAL`/`HIGH` findings are routed to `BackendAgent.repair` (backend files) and `FrontendAgent.repair` (`frontend/` files), followed by post-fix test verification.
+- **Policy-as-Code Smart Approval Gates (`src/factory/tools/approvals.py`, `orchestrator/graph.py`)**:
+  - Pure deterministic Python evaluation (0 LLM tokens) driven by `.factory/approvals.yml` (`SMART_APPROVALS_ENABLED=true`, `SMART_APPROVALS_REQUIRE_POLICY_FILE=true`).
+  - Auto-approves low-risk runs with an auditable `GateDecision(decided_by="policy:.factory/approvals.yml")`, while pausing for mandatory human approval whenever auth, migrations, billing, Dockerfiles, sensitive keywords, excess file counts, or verified CRITICAL/HIGH review findings are detected.
+
+---
+
 ## Later Roadmap
 
-- **Upgrade 3: Universal Code & Asset Vault**: Reusable, token-free design systems, UI components, responsive layouts, and backend modules injected into agent prompts at zero LLM token cost.
 - **Phase 6D: Optional Scale-Up**: Redis job queue and Qdrant semantic codebase search for massive multi-million LOC enterprise repositories.
 
 ---
@@ -635,7 +654,7 @@ Autonomous generation of OWASP Top 10-compliant Authentication & Authorization t
 ```powershell
 cd C:\multiple_ai_program
 .\scripts\up.ps1      # builds, starts all 4 containers, runs alembic upgrade head, checks /health
-.\scripts\test.ps1    # ruff check + pytest (161 tests) inside the api container
+.\scripts\test.ps1    # ruff check + pytest (188 tests) inside the api container
 .\scripts\down.ps1    # stop (add -Volumes to wipe the database)
 ```
 
@@ -651,7 +670,7 @@ docker compose exec api alembic upgrade head
 docker compose exec mysql mysql -ufactory -pchange_me factory -e "SHOW TABLES;"
 Invoke-RestMethod http://localhost:8000/health      # status=ok, db=ok
 docker compose exec api ruff check .
-docker compose exec api pytest -v                   # 161 passed
+docker compose exec api pytest -v                   # 188 passed
 docker compose exec web npm run typecheck           # tsc --noEmit
 ```
 
