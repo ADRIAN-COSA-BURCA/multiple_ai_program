@@ -54,9 +54,9 @@ async def seed_builtin_vault_packs(session: AsyncSession) -> int:
             existing.files = pack["files"]
             existing.tags = pack.get("tags") or []
             session.add(existing)
+    await session.commit()
     if seeded > 0:
-        await session.commit()
-        logger.info("Seeded %d builtin vault packs into factory database.", seeded)
+        logger.info("Seeded %d new builtin vault packs into factory database.", seeded)
     return seeded
 
 
@@ -103,6 +103,10 @@ class VaultTool:
                     continue
             elif entry.slug == "fastapi-async-base-repository":
                 if any(k in p_lower for k in ("fastapi", "python", "sqlalchemy", "sqlite", "sqlite3")):
+                    matched.append(entry)
+                    continue
+            elif entry.slug == "glowing-hamburger-navbar":
+                if any(k in p_lower for k in ("hamburger", "navbar", "nav", "menu", "drawer", "sidebar", "navigation")):
                     matched.append(entry)
                     continue
 

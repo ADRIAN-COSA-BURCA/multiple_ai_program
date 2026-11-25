@@ -42,6 +42,20 @@ async def test_vault_tool_select_and_inject(db_session, tmp_path):
     assert summary.tokens_saved_estimate > 500
     assert len(summary.prompt_contracts) >= 2
 
+    # 3. Test glowing hamburger menu selection and injection
+    nav_matched = await tool.select_relevant_entries("Create a PHP web portal with responsive hamburger menu and dark theme")
+    nav_slugs = [m.slug for m in nav_matched]
+    assert "glowing-hamburger-navbar" in nav_slugs
+
+    nav_ws = tmp_path / "nav_workspace"
+    nav_ws.mkdir(parents=True)
+    nav_summary = tool.inject_entries_into_workspace(nav_ws, nav_matched)
+    assert (nav_ws / "config" / "nav_config.php").is_file()
+    assert (nav_ws / "partials" / "navbar.php").is_file()
+    assert (nav_ws / "public" / "assets" / "css" / "glow-menu.css").is_file()
+    assert (nav_ws / "public" / "assets" / "js" / "glow-menu.js").is_file()
+    assert any("glowing hamburger" in c.lower() for c in nav_summary.prompt_contracts)
+
 
 @pytest.mark.asyncio
 async def test_vault_api_crud_flow(client: AsyncClient):

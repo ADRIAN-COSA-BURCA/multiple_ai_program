@@ -1045,4 +1045,926 @@ class BaseRepository(Generic[ModelT]):
 """
         },
     },
+    {
+        "name": "Glowing Hamburger Navigation Suite (PHP/HTML5/CSS3/Vanilla JS)",
+        "slug": "glowing-hamburger-navbar",
+        "category": "frontend_ui",
+        "language": "php",
+        "tags": [
+            "hamburger",
+            "menu",
+            "navbar",
+            "nav",
+            "navigation",
+            "drawer",
+            "sidebar",
+            "responsive",
+            "mobile-first",
+            "glassmorphism",
+            "neon",
+            "spotlight",
+            "php",
+        ],
+        "description": (
+            "Production-ready, accessible neon-accented glowing hamburger menu with 3-bar-to-X morphing, "
+            "glassmorphism drawer, RBAC role filtering, cursor-tracking radial spotlight, and WCAG 2.1 AA keyboard focus trap. Zero external dependencies."
+        ),
+        "interface_contract": (
+            "Pre-built responsive glowing hamburger navigation menu available in workspace:\n"
+            "- Schema & RBAC: config/nav_config.php (customize get_nav_schema() with routes/roles)\n"
+            "- Markup partial: partials/navbar.php (include in host page with $navBrand, $navUserRole, $navCurrentPath)\n"
+            "- Visuals & motion: assets/css/glow-menu.css (3-bar-to-X morph, glassmorphism, neon --gm-accent, spotlight)\n"
+            "- Interactive controller: assets/js/glow-menu.js (auto-binds [data-gm-root], ARIA sync, Esc, focus trap)\n"
+            "Example usage in PHP:\n"
+            "  <link rel=\"stylesheet\" href=\"/assets/css/glow-menu.css\">\n"
+            "  <?php $navBrand = 'AppName'; include __DIR__ . '/../partials/navbar.php'; ?>\n"
+            "  <script src=\"/assets/js/glow-menu.js\" defer></script>"
+        ),
+        "files": {
+            "config/nav_config.php": r'''<?php
+declare(strict_types=1);
+
+/**
+ * Master navigation schema.
+ * Roles: use ['*'] for public items, or list specific roles (e.g., ['admin', 'editor']).
+ */
+function get_nav_schema(): array
+{
+    return [
+        [
+            'id'         => 'dashboard',
+            'label'      => 'Dashboard',
+            'href'       => '/dashboard',
+            'roles'      => ['*'],
+            'badge'      => null,
+            'badge_type' => 'neutral',
+            'external'   => false,
+        ],
+        [
+            'id'         => 'projects',
+            'label'      => 'Projects',
+            'href'       => '/projects',
+            'roles'      => ['user', 'editor', 'admin'],
+            'badge'      => '12',
+            'badge_type' => 'accent',
+            'external'   => false,
+        ],
+        [
+            'id'         => 'analytics',
+            'label'      => 'Live Analytics',
+            'href'       => '/analytics',
+            'roles'      => ['editor', 'admin'],
+            'badge'      => 'NEW',
+            'badge_type' => 'pulse',
+            'external'   => false,
+        ],
+        [
+            'id'         => 'admin',
+            'label'      => 'Admin Console',
+            'href'       => '/admin',
+            'roles'      => ['admin'],
+            'badge'      => null,
+            'badge_type' => 'neutral',
+            'external'   => false,
+        ],
+        [
+            'id'         => 'docs',
+            'label'      => 'API Docs',
+            'href'       => 'https://docs.example.com',
+            'roles'      => ['*'],
+            'badge'      => null,
+            'badge_type' => 'neutral',
+            'external'   => true,
+        ],
+    ];
+}
+
+/**
+ * Filters navigation items by user role and marks the active route.
+ */
+function get_filtered_nav_items(string $userRole, string $currentPath): array
+{
+    $normalizedCurrent = rtrim(parse_url($currentPath, PHP_URL_PATH) ?: '/', '/') ?: '/';
+    $filtered = [];
+
+    foreach (get_nav_schema() as $item) {
+        $allowedRoles = $item['roles'] ?? ['*'];
+        if (!in_array('*', $allowedRoles, true) && !in_array($userRole, $allowedRoles, true)) {
+            continue;
+        }
+
+        $itemPath = rtrim((string) ($item['href'] ?? ''), '/') ?: '/';
+        $isActive = empty($item['external']) && ($normalizedCurrent === $itemPath);
+
+        $item['active'] = $isActive;
+        $filtered[] = $item;
+    }
+
+    return $filtered;
+}
+''',
+            "partials/navbar.php": r'''<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/../config/nav_config.php';
+
+/** XSS-safe output escaping helper */
+if (!function_exists('nav_escape')) {
+    function nav_escape(string $value): string {
+        return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+}
+
+// Host app can predefine these variables before including navbar.php
+$navBrand       = $navBrand       ?? 'AppName';
+$navUserRole    = $navUserRole    ?? ($_SESSION['user_role'] ?? 'guest');
+$navCurrentPath = $navCurrentPath ?? ($_SERVER['REQUEST_URI'] ?? '/');
+$navItems       = get_filtered_nav_items($navUserRole, $navCurrentPath);
+?>
+
+<header class="gm-header" data-gm-root>
+  <div class="gm-bar">
+    <a class="gm-brand" href="/"><?= nav_escape($navBrand) ?></a>
+
+    <button
+      type="button"
+      class="gm-trigger"
+      data-gm-trigger
+      aria-label="Toggle navigation menu"
+      aria-expanded="false"
+      aria-controls="gm-drawer"
+    >
+      <span class="gm-bar-line gm-bar-top" aria-hidden="true"></span>
+      <span class="gm-bar-line gm-bar-mid" aria-hidden="true"></span>
+      <span class="gm-bar-line gm-bar-bot" aria-hidden="true"></span>
+    </button>
+  </div>
+
+  <div class="gm-backdrop" data-gm-backdrop hidden></div>
+
+  <nav
+    id="gm-drawer"
+    class="gm-drawer"
+    data-gm-drawer
+    aria-label="Primary Navigation"
+    aria-hidden="true"
+  >
+    <div class="gm-drawer-head">
+      <span class="gm-drawer-title">Navigation</span>
+      <span class="gm-role-tag"><?= nav_escape(strtoupper($navUserRole)) ?></span>
+    </div>
+
+    <ul class="gm-list">
+      <?php foreach ($navItems as $index => $item): ?>
+        <?php
+          $isActive   = !empty($item['active']);
+          $isExternal = !empty($item['external']);
+          $badge      = $item['badge'] ?? null;
+          $badgeType  = $item['badge_type'] ?? 'neutral';
+        ?>
+        <li class="gm-item" style="--item-index: <?= (int) $index ?>;">
+          <a
+            href="<?= nav_escape((string) $item['href']) ?>"
+            class="gm-link<?= $isActive ? ' is-active' : '' ?>"
+            data-gm-spotlight
+            <?= $isActive ? 'aria-current="page"' : '' ?>
+            <?= $isExternal ? 'target="_blank" rel="noopener noreferrer"' : '' ?>
+          >
+            <span class="gm-link-label"><?= nav_escape((string) $item['label']) ?></span>
+            <?php if ($badge !== null && $badge !== ''): ?>
+              <span class="gm-badge gm-badge--<?= nav_escape((string) $badgeType) ?>">
+                <?= nav_escape((string) $badge) ?>
+              </span>
+            <?php endif; ?>
+          </a>
+        </li>
+      <?php endforeach; ?>
+    </ul>
+  </nav>
+</header>
+''',
+            "public/assets/css/glow-menu.css": r''':root {
+  --gm-accent: #00f0ff;
+  --gm-accent-rgb: 0, 240, 255;
+  --gm-accent-secondary: #8b5cf6;
+  --gm-text: #f1f5f9;
+  --gm-text-muted: #94a3b8;
+  --gm-surface-bar: rgba(10, 15, 30, 0.88);
+  --gm-surface-glass: rgba(10, 15, 30, 0.78);
+  --gm-border: rgba(255, 255, 255, 0.12);
+  --gm-blur: 18px;
+  --gm-drawer-width: 320px;
+  --gm-stagger-step: 55ms;
+  --gm-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --gm-z-index: 1000;
+}
+
+/* Header Bar */
+.gm-header {
+  position: relative;
+  z-index: var(--gm-z-index);
+}
+.gm-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.85rem 1.5rem;
+  background: var(--gm-surface-bar);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--gm-border);
+}
+.gm-brand {
+  color: var(--gm-text);
+  font-weight: 700;
+  font-size: 1.15rem;
+  text-decoration: none;
+  letter-spacing: 0.04em;
+  text-shadow: 0 0 12px rgba(var(--gm-accent-rgb), 0.45);
+}
+
+/* Morphing 3-Bar-to-X Trigger Button */
+.gm-trigger {
+  position: relative;
+  z-index: calc(var(--gm-z-index) + 20);
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 1px solid rgba(var(--gm-accent-rgb), 0.35);
+  border-radius: 10px;
+  background: rgba(var(--gm-accent-rgb), 0.06);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.2s ease;
+}
+.gm-trigger:hover,
+.gm-trigger:focus-visible {
+  outline: none;
+  border-color: var(--gm-accent);
+  box-shadow:
+    0 0 14px rgba(var(--gm-accent-rgb), 0.55),
+    inset 0 0 10px rgba(var(--gm-accent-rgb), 0.22);
+}
+.gm-bar-line {
+  position: absolute;
+  width: 22px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--gm-text);
+  transition:
+    transform 0.32s var(--gm-ease),
+    opacity 0.2s ease,
+    background-color 0.25s ease,
+    box-shadow 0.25s ease;
+}
+.gm-bar-top { transform: translateY(-7px); }
+.gm-bar-mid { transform: translateY(0); }
+.gm-bar-bot { transform: translateY(7px); }
+
+/* Open State Morph to Glowing X */
+.gm-trigger[aria-expanded="true"] .gm-bar-line {
+  background: var(--gm-accent);
+  box-shadow: 0 0 8px var(--gm-accent);
+}
+.gm-trigger[aria-expanded="true"] .gm-bar-top {
+  transform: translateY(0) rotate(45deg);
+}
+.gm-trigger[aria-expanded="true"] .gm-bar-mid {
+  opacity: 0;
+  transform: scaleX(0);
+}
+.gm-trigger[aria-expanded="true"] .gm-bar-bot {
+  transform: translateY(0) rotate(-45deg);
+}
+
+/* Backdrop Overlay */
+.gm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--gm-z-index) + 5);
+  background: rgba(2, 6, 23, 0.58);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.gm-backdrop.is-visible {
+  opacity: 1;
+}
+
+/* Glassmorphism Slide-Out Drawer */
+.gm-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: calc(var(--gm-z-index) + 10);
+  width: min(var(--gm-drawer-width), 88vw);
+  height: 100dvh;
+  padding: 5.5rem 1.25rem 2rem;
+  background: var(--gm-surface-glass);
+  backdrop-filter: blur(var(--gm-blur));
+  -webkit-backdrop-filter: blur(var(--gm-blur));
+  border-left: 1px solid rgba(var(--gm-accent-rgb), 0.35);
+  box-shadow:
+    -12px 0 36px rgba(0, 0, 0, 0.55),
+    inset 1px 0 18px rgba(var(--gm-accent-rgb), 0.14);
+  transform: translateX(105%);
+  transition: transform 0.38s var(--gm-ease);
+  overflow-y: auto;
+}
+.gm-drawer.is-open {
+  transform: translateX(0);
+}
+
+.gm-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 0.75rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--gm-border);
+}
+.gm-drawer-title {
+  font-size: 0.78rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gm-text-muted);
+}
+.gm-role-tag {
+  font-size: 0.72rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--gm-accent-rgb), 0.4);
+  color: var(--gm-accent);
+}
+
+/* Staggered Item Entrance */
+.gm-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.gm-item {
+  opacity: 0;
+  transform: translateX(22px);
+  transition: opacity 0.32s var(--gm-ease), transform 0.36s var(--gm-ease);
+  transition-delay: 0ms;
+}
+.gm-drawer.is-open .gm-item {
+  opacity: 1;
+  transform: translateX(0);
+  transition-delay: calc(80ms + var(--item-index, 0) * var(--gm-stagger-step));
+}
+
+/* Cursor-Tracking Radial Spotlight Link */
+.gm-link {
+  --mouse-x: 50%;
+  --mouse-y: 50%;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.8rem 1rem;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  color: var(--gm-text);
+  text-decoration: none;
+  overflow: hidden;
+  transition: border-color 0.25s ease, color 0.25s ease, transform 0.2s ease;
+}
+.gm-link::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  background: radial-gradient(
+    140px circle at var(--mouse-x) var(--mouse-y),
+    rgba(var(--gm-accent-rgb), 0.28),
+    rgba(139, 92, 246, 0.12) 45%,
+    transparent 75%
+  );
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+}
+.gm-link:hover,
+.gm-link:focus-visible {
+  outline: none;
+  border-color: rgba(var(--gm-accent-rgb), 0.5);
+  color: #ffffff;
+  transform: translateX(4px);
+}
+.gm-link:hover::before,
+.gm-link:focus-visible::before {
+  opacity: 1;
+}
+
+/* Active Route Indicator & Badges */
+.gm-link.is-active {
+  background: rgba(var(--gm-accent-rgb), 0.12);
+  border-color: rgba(var(--gm-accent-rgb), 0.65);
+  box-shadow:
+    inset 3px 0 0 var(--gm-accent),
+    0 0 16px rgba(var(--gm-accent-rgb), 0.2);
+}
+.gm-badge {
+  position: relative;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.gm-badge--neutral {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--gm-text-muted);
+  border: 1px solid var(--gm-border);
+}
+.gm-badge--accent {
+  background: rgba(var(--gm-accent-rgb), 0.18);
+  color: var(--gm-accent);
+  border: 1px solid rgba(var(--gm-accent-rgb), 0.45);
+}
+.gm-badge--pulse {
+  background: rgba(139, 92, 246, 0.25);
+  color: #e9d5ff;
+  border: 1px solid var(--gm-accent-secondary);
+  box-shadow: 0 0 10px rgba(139, 92, 246, 0.55);
+}
+
+/* Reduced Motion Safeguard */
+@media (prefers-reduced-motion: reduce) {
+  .gm-bar-line,
+  .gm-drawer,
+  .gm-backdrop,
+  .gm-item,
+  .gm-link,
+  .gm-link::before {
+    transition: none !important;
+  }
+}
+''',
+            "public/assets/js/glow-menu.js": r'''(() => {
+  'use strict';
+
+  class GlowMenu {
+    constructor(root) {
+      this.root = root;
+      this.trigger = root.querySelector('[data-gm-trigger]');
+      this.drawer = root.querySelector('[data-gm-drawer]');
+      this.backdrop = root.querySelector('[data-gm-backdrop]');
+      this.spotlightLinks = root.querySelectorAll('[data-gm-spotlight]');
+      this.isOpen = false;
+
+      if (!this.trigger || !this.drawer || !this.backdrop) return;
+      this.bindEvents();
+    }
+
+    bindEvents() {
+      this.trigger.addEventListener('click', () => this.toggle());
+      this.backdrop.addEventListener('click', () => this.close());
+
+      document.addEventListener('keydown', (e) => {
+        if (!this.isOpen) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          this.close();
+        } else if (e.key === 'Tab') {
+          this.trapFocus(e);
+        }
+      });
+
+      // Cursor-tracking radial spotlight glow
+      this.spotlightLinks.forEach((link) => {
+        link.addEventListener('pointermove', (e) => {
+          const rect = link.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+          link.style.setProperty('--mouse-x', `${x}px`);
+          link.style.setProperty('--mouse-y', `${y}px`);
+        });
+      });
+    }
+
+    toggle() {
+      this.isOpen ? this.close() : this.open();
+    }
+
+    open() {
+      this.isOpen = true;
+      this.trigger.setAttribute('aria-expanded', 'true');
+      this.drawer.setAttribute('aria-hidden', 'false');
+      this.drawer.classList.add('is-open');
+      this.backdrop.hidden = false;
+      requestAnimationFrame(() => this.backdrop.classList.add('is-visible'));
+      document.body.style.overflow = 'hidden';
+
+      const firstLink = this.drawer.querySelector('a, button');
+      if (firstLink) firstLink.focus({ preventScroll: true });
+    }
+
+    close() {
+      if (!this.isOpen) return;
+      this.isOpen = false;
+      this.trigger.setAttribute('aria-expanded', 'false');
+      this.drawer.setAttribute('aria-hidden', 'true');
+      this.drawer.classList.remove('is-open');
+      this.backdrop.classList.remove('is-visible');
+      document.body.style.overflow = '';
+
+      window.setTimeout(() => {
+        if (!this.isOpen) this.backdrop.hidden = true;
+      }, 300);
+
+      this.trigger.focus({ preventScroll: true });
+    }
+
+    trapFocus(event) {
+      const focusables = [
+        this.trigger,
+        ...this.drawer.querySelectorAll('a[href], button:not([disabled])')
+      ];
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('[data-gm-root]').forEach((el) => new GlowMenu(el));
+  });
+})();
+''',
+            "assets/css/glow-menu.css": r''':root {
+  --gm-accent: #00f0ff;
+  --gm-accent-rgb: 0, 240, 255;
+  --gm-accent-secondary: #8b5cf6;
+  --gm-text: #f1f5f9;
+  --gm-text-muted: #94a3b8;
+  --gm-surface-bar: rgba(10, 15, 30, 0.88);
+  --gm-surface-glass: rgba(10, 15, 30, 0.78);
+  --gm-border: rgba(255, 255, 255, 0.12);
+  --gm-blur: 18px;
+  --gm-drawer-width: 320px;
+  --gm-stagger-step: 55ms;
+  --gm-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --gm-z-index: 1000;
+}
+
+/* Header Bar */
+.gm-header {
+  position: relative;
+  z-index: var(--gm-z-index);
+}
+.gm-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.85rem 1.5rem;
+  background: var(--gm-surface-bar);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--gm-border);
+}
+.gm-brand {
+  color: var(--gm-text);
+  font-weight: 700;
+  font-size: 1.15rem;
+  text-decoration: none;
+  letter-spacing: 0.04em;
+  text-shadow: 0 0 12px rgba(var(--gm-accent-rgb), 0.45);
+}
+
+/* Morphing 3-Bar-to-X Trigger Button */
+.gm-trigger {
+  position: relative;
+  z-index: calc(var(--gm-z-index) + 20);
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 1px solid rgba(var(--gm-accent-rgb), 0.35);
+  border-radius: 10px;
+  background: rgba(var(--gm-accent-rgb), 0.06);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.2s ease;
+}
+.gm-trigger:hover,
+.gm-trigger:focus-visible {
+  outline: none;
+  border-color: var(--gm-accent);
+  box-shadow:
+    0 0 14px rgba(var(--gm-accent-rgb), 0.55),
+    inset 0 0 10px rgba(var(--gm-accent-rgb), 0.22);
+}
+.gm-bar-line {
+  position: absolute;
+  width: 22px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--gm-text);
+  transition:
+    transform 0.32s var(--gm-ease),
+    opacity 0.2s ease,
+    background-color 0.25s ease,
+    box-shadow 0.25s ease;
+}
+.gm-bar-top { transform: translateY(-7px); }
+.gm-bar-mid { transform: translateY(0); }
+.gm-bar-bot { transform: translateY(7px); }
+
+/* Open State Morph to Glowing X */
+.gm-trigger[aria-expanded="true"] .gm-bar-line {
+  background: var(--gm-accent);
+  box-shadow: 0 0 8px var(--gm-accent);
+}
+.gm-trigger[aria-expanded="true"] .gm-bar-top {
+  transform: translateY(0) rotate(45deg);
+}
+.gm-trigger[aria-expanded="true"] .gm-bar-mid {
+  opacity: 0;
+  transform: scaleX(0);
+}
+.gm-trigger[aria-expanded="true"] .gm-bar-bot {
+  transform: translateY(0) rotate(-45deg);
+}
+
+/* Backdrop Overlay */
+.gm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--gm-z-index) + 5);
+  background: rgba(2, 6, 23, 0.58);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.gm-backdrop.is-visible {
+  opacity: 1;
+}
+
+/* Glassmorphism Slide-Out Drawer */
+.gm-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: calc(var(--gm-z-index) + 10);
+  width: min(var(--gm-drawer-width), 88vw);
+  height: 100dvh;
+  padding: 5.5rem 1.25rem 2rem;
+  background: var(--gm-surface-glass);
+  backdrop-filter: blur(var(--gm-blur));
+  -webkit-backdrop-filter: blur(var(--gm-blur));
+  border-left: 1px solid rgba(var(--gm-accent-rgb), 0.35);
+  box-shadow:
+    -12px 0 36px rgba(0, 0, 0, 0.55),
+    inset 1px 0 18px rgba(var(--gm-accent-rgb), 0.14);
+  transform: translateX(105%);
+  transition: transform 0.38s var(--gm-ease);
+  overflow-y: auto;
+}
+.gm-drawer.is-open {
+  transform: translateX(0);
+}
+
+.gm-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 0.75rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--gm-border);
+}
+.gm-drawer-title {
+  font-size: 0.78rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gm-text-muted);
+}
+.gm-role-tag {
+  font-size: 0.72rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--gm-accent-rgb), 0.4);
+  color: var(--gm-accent);
+}
+
+/* Staggered Item Entrance */
+.gm-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.gm-item {
+  opacity: 0;
+  transform: translateX(22px);
+  transition: opacity 0.32s var(--gm-ease), transform 0.36s var(--gm-ease);
+  transition-delay: 0ms;
+}
+.gm-drawer.is-open .gm-item {
+  opacity: 1;
+  transform: translateX(0);
+  transition-delay: calc(80ms + var(--item-index, 0) * var(--gm-stagger-step));
+}
+
+/* Cursor-Tracking Radial Spotlight Link */
+.gm-link {
+  --mouse-x: 50%;
+  --mouse-y: 50%;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.8rem 1rem;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  color: var(--gm-text);
+  text-decoration: none;
+  overflow: hidden;
+  transition: border-color 0.25s ease, color 0.25s ease, transform 0.2s ease;
+}
+.gm-link::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  background: radial-gradient(
+    140px circle at var(--mouse-x) var(--mouse-y),
+    rgba(var(--gm-accent-rgb), 0.28),
+    rgba(139, 92, 246, 0.12) 45%,
+    transparent 75%
+  );
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+}
+.gm-link:hover,
+.gm-link:focus-visible {
+  outline: none;
+  border-color: rgba(var(--gm-accent-rgb), 0.5);
+  color: #ffffff;
+  transform: translateX(4px);
+}
+.gm-link:hover::before,
+.gm-link:focus-visible::before {
+  opacity: 1;
+}
+
+/* Active Route Indicator & Badges */
+.gm-link.is-active {
+  background: rgba(var(--gm-accent-rgb), 0.12);
+  border-color: rgba(var(--gm-accent-rgb), 0.65);
+  box-shadow:
+    inset 3px 0 0 var(--gm-accent),
+    0 0 16px rgba(var(--gm-accent-rgb), 0.2);
+}
+.gm-badge {
+  position: relative;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.gm-badge--neutral {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--gm-text-muted);
+  border: 1px solid var(--gm-border);
+}
+.gm-badge--accent {
+  background: rgba(var(--gm-accent-rgb), 0.18);
+  color: var(--gm-accent);
+  border: 1px solid rgba(var(--gm-accent-rgb), 0.45);
+}
+.gm-badge--pulse {
+  background: rgba(139, 92, 246, 0.25);
+  color: #e9d5ff;
+  border: 1px solid var(--gm-accent-secondary);
+  box-shadow: 0 0 10px rgba(139, 92, 246, 0.55);
+}
+
+/* Reduced Motion Safeguard */
+@media (prefers-reduced-motion: reduce) {
+  .gm-bar-line,
+  .gm-drawer,
+  .gm-backdrop,
+  .gm-item,
+  .gm-link,
+  .gm-link::before {
+    transition: none !important;
+  }
+}
+''',
+            "assets/js/glow-menu.js": r'''(() => {
+  'use strict';
+
+  class GlowMenu {
+    constructor(root) {
+      this.root = root;
+      this.trigger = root.querySelector('[data-gm-trigger]');
+      this.drawer = root.querySelector('[data-gm-drawer]');
+      this.backdrop = root.querySelector('[data-gm-backdrop]');
+      this.spotlightLinks = root.querySelectorAll('[data-gm-spotlight]');
+      this.isOpen = false;
+
+      if (!this.trigger || !this.drawer || !this.backdrop) return;
+      this.bindEvents();
+    }
+
+    bindEvents() {
+      this.trigger.addEventListener('click', () => this.toggle());
+      this.backdrop.addEventListener('click', () => this.close());
+
+      document.addEventListener('keydown', (e) => {
+        if (!this.isOpen) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          this.close();
+        } else if (e.key === 'Tab') {
+          this.trapFocus(e);
+        }
+      });
+
+      // Cursor-tracking radial spotlight glow
+      this.spotlightLinks.forEach((link) => {
+        link.addEventListener('pointermove', (e) => {
+          const rect = link.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+          link.style.setProperty('--mouse-x', `${x}px`);
+          link.style.setProperty('--mouse-y', `${y}px`);
+        });
+      });
+    }
+
+    toggle() {
+      this.isOpen ? this.close() : this.open();
+    }
+
+    open() {
+      this.isOpen = true;
+      this.trigger.setAttribute('aria-expanded', 'true');
+      this.drawer.setAttribute('aria-hidden', 'false');
+      this.drawer.classList.add('is-open');
+      this.backdrop.hidden = false;
+      requestAnimationFrame(() => this.backdrop.classList.add('is-visible'));
+      document.body.style.overflow = 'hidden';
+
+      const firstLink = this.drawer.querySelector('a, button');
+      if (firstLink) firstLink.focus({ preventScroll: true });
+    }
+
+    close() {
+      if (!this.isOpen) return;
+      this.isOpen = false;
+      this.trigger.setAttribute('aria-expanded', 'false');
+      this.drawer.setAttribute('aria-hidden', 'true');
+      this.drawer.classList.remove('is-open');
+      this.backdrop.classList.remove('is-visible');
+      document.body.style.overflow = '';
+
+      window.setTimeout(() => {
+        if (!this.isOpen) this.backdrop.hidden = true;
+      }, 300);
+
+      this.trigger.focus({ preventScroll: true });
+    }
+
+    trapFocus(event) {
+      const focusables = [
+        this.trigger,
+        ...this.drawer.querySelectorAll('a[href], button:not([disabled])')
+      ];
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('[data-gm-root]').forEach((el) => new GlowMenu(el));
+  });
+})();
+''',
+        },
+    },
 ]
