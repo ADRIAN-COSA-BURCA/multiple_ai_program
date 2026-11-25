@@ -109,6 +109,30 @@ class VaultTool:
                 if any(k in p_lower for k in ("hamburger", "navbar", "nav", "menu", "drawer", "sidebar", "navigation")):
                     matched.append(entry)
                     continue
+            elif entry.slug == "universal-svg-media-pack":
+                if any(
+                    k in p_lower
+                    for k in (
+                        "web",
+                        "site",
+                        "app",
+                        "ui",
+                        "front",
+                        "html",
+                        "page",
+                        "landing",
+                        "portfolio",
+                        "shop",
+                        "store",
+                        "dashboard",
+                        "portal",
+                        "media",
+                        "photo",
+                        "gallery",
+                    )
+                ):
+                    matched.append(entry)
+                    continue
 
             # Tag or keyword matching
             if entry.tags:

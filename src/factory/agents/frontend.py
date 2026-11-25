@@ -112,11 +112,28 @@ _AUTH_RULES = (
     "- Never store session tokens, access tokens or passwords in localStorage or sessionStorage."
 )
 
+_MEDIA_RULES = (
+    "3-TIER VISUAL MEDIA & ASSET RULES:\n"
+    "- Tier 1 (Vault Vector Assets): For UI icons and decorative hero/card backgrounds, prefer the "
+    "pre-injected local SVGs under 'assets/images/icons.svg' (<svg><use href=\"assets/images/icons.svg#icon-...\"></use></svg>), "
+    "'assets/images/hero-mesh.svg', and 'assets/images/placeholder-card.svg'.\n"
+    "- Tier 2 (Curated High-Res Photography): When real themed photos improve a marketing, "
+    "e-commerce, portfolio, restaurant, travel, or gallery UI, use stable Unsplash URLs "
+    "(https://images.unsplash.com/photo-... with '?auto=format&fit=crop&w=1200&q=80'), descriptive "
+    "alt attributes, loading=\"lazy\", decoding=\"async\", explicit CSS aspect-ratio to prevent CLS, "
+    "and onerror fallback to 'assets/images/placeholder-card.svg' (or import assets/js/media-helpers.js).\n"
+    "- Tier 3 (On-Demand Generated AI Media): If a 'Generated Media Assets' manifest is provided "
+    "below, ALWAYS embed those exact local generated paths (e.g. 'assets/images/generated_hero.png' "
+    "or '.svg') in the corresponding hero/logo/banner slots. Never invent broken local image paths "
+    "that do not exist in the workspace or manifest."
+)
+
 _SYSTEM_PROMPT = "\n\n".join(
     (
         _ROLE,
         _FILE_RULES,
         _AUTH_RULES,
+        _MEDIA_RULES,
         _STATIC_RULES,
         _INTERACTIVE_RULES,
         _SPA_RULES,
@@ -183,6 +200,8 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
             + prior(ctx, "tasks", "Engineering Task Plan")
             + "\n"
             + prior(ctx, "backend_notes", "Backend Implementation Notes")
+            + "\n"
+            + prior(ctx, "media_manifest", "Generated Media Assets")
             + f"\n## Project Type Directive\n{directive}\n"
             + f"\n## Frontend Blueprint\n{selected}\n"
             + "\nWrite the frontend UI files under frontend/."

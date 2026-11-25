@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     runner_mode: Literal["remote", "local_disposable"] = "remote"
     runner_timeout_seconds: int = 60
 
+    # Tier 3 on-demand AI image generation
+    media_generation_enabled: bool = True
+    media_image_model: str = "imagen-3.0-generate-002"
+    media_max_images_per_run: int = 3
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

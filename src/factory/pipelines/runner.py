@@ -7,6 +7,7 @@ from pathlib import Path
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from factory.config import get_settings
 from factory.db.models import Artifact, Run, Task
 from factory.ingestion import intake_repository, render_repo_map, scan_repository
 from factory.llm.base import LLMClient
@@ -14,7 +15,14 @@ from factory.orchestrator import FactoryOrchestrator, OrchestratorState, TaskSte
 from factory.pipelines.build_new import BUILD_NEW_STEPS, build_registry
 from factory.pipelines.ingest_existing import INGEST_EXISTING_STEPS
 from factory.schemas.common import ArtifactType, RunMode, RunStatus
-from factory.tools import ArtifactStore, GitError, GitTool, WorkspaceTool
+from factory.tools import (
+    ArtifactStore,
+    GitError,
+    GitTool,
+    MediaAssetTool,
+    WorkspaceTool,
+    detect_media_requests,
+)
 from factory.tools.vault import VaultTool, seed_builtin_vault_packs
 from factory.tools.workspace import resolve_run_workspace_path
 
@@ -106,6 +114,45 @@ async def execute_run(
                 ", ".join(inj_summary.injected_entries),
                 inj_summary.tokens_saved_estimate,
             )
+
+    # 3. Tier 3 On-Demand AI Media Generation (runs ONLY when prompt explicitly requests it)
+    settings = get_settings()
+    if settings.media_generation_enabled:
+        media_requests = detect_media_requests(
+            run.prompt, max_images=settings.media_max_images_per_run
+        )
+        if media_requests:
+            existing_manifest = (
+                await session.execute(
+                    select(Artifact)
+                    .where(Artifact.run_id == run.id, Artifact.name == "media_manifest")
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if existing_manifest is None:
+                media_tool = MediaAssetTool(
+                    api_key=settings.gemini_api_key,
+                    model=settings.media_image_model,
+                    enable_remote=(settings.llm_provider != "fake"),
+                )
+                media_summary = await media_tool.generate_assets(ws_root, media_requests)
+                if media_summary.triggered and media_summary.manifest_markdown:
+                    store = ArtifactStore(session, WorkspaceTool(ws_root))
+                    await store.save(
+                        run_id=run.id,
+                        task_id=None,
+                        name="media_manifest",
+                        artifact_type=ArtifactType.MARKDOWN,
+                        path="docs/media_manifest.md",
+                        content=media_summary.manifest_markdown,
+                    )
+                    await session.commit()
+                    logger.info(
+                        "Run %s: Tier 3 generated %d custom media asset(s) (%s).",
+                        run_id,
+                        len(media_summary.assets),
+                        ", ".join(a.rel_path for a in media_summary.assets),
+                    )
 
     if run.mode == RunMode.INGEST_EXISTING.value:
         await _prepare_ingestion_workspace(session, run, workspaces_dir)
