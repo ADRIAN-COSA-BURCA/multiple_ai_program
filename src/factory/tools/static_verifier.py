@@ -78,8 +78,8 @@ _TS_SWITCHER_BLOCK_RE = re.compile(
     re.DOTALL | re.IGNORECASE,
 )
 _BROKEN_SCRIPT_TAG_RE = re.compile(
-    r"^[ \t]*<script\b[^>]*\bsrc=['\"]([^'\"]+)['\"][^>]*>\s*</script>[ \t]*\r?\n?",
-    re.MULTILINE | re.IGNORECASE,
+    r"<script\b[^>]*\bsrc=['\"]([^'\"]+)['\"][^>]*>\s*</script>[ \t]*\r?\n?",
+    re.IGNORECASE,
 )
 
 
