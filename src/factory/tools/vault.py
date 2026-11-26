@@ -226,6 +226,10 @@ def _score_entry(
             k in p_lower for k in ("contact", "inquir", "form", "reservation", "message")
         ):
             score += 28
+        elif entry.slug == "ui-location-hours" and any(
+            k in p_lower for k in ("hours", "opening", "location", "map", "directions", "find us", "visit us")
+        ):
+            score += 34
         elif entry.slug == "ui-service-menu-list":
             # Only boost for actual restaurant/cafe/salon/spa/food menu domains,
             # NOT generic "navigation menu" or "travel" sites.

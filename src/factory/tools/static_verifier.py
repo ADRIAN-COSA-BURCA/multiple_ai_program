@@ -77,6 +77,11 @@ _TS_SWITCHER_BLOCK_RE = re.compile(
     r"(<div\b[^>]*class=['\"][^'\"]*\bts-switcher\b[^'\"]*['\"][^>]*>.*?</div>)",
     re.DOTALL | re.IGNORECASE,
 )
+_ORPHAN_LC_DIALOG_RE = re.compile(
+    r"(<div\b[^>]*class=['\"][^'\"]*\blc-dialog-viewport\b[^'\"]*['\"][^>]*>.*?</div>\s*"
+    r"(?:<p\b[^>]*class=['\"][^'\"]*\blc-dialog-caption\b[^'\"]*['\"][^>]*>.*?</p>)?)",
+    re.DOTALL | re.IGNORECASE,
+)
 _BROKEN_SCRIPT_TAG_RE = re.compile(
     r"<script\b[^>]*\bsrc=['\"]([^'\"]+)['\"][^>]*>\s*</script>[ \t]*\r?\n?",
     re.IGNORECASE,
@@ -164,7 +169,19 @@ def auto_heal_static_site(workspace_root: Path) -> list[str]:
                         + content[slot_match.end() :]
                     )
 
-        # 4. Normalize root-relative leading-slash links (href="/about.html" -> href="about.html", href="/" -> href="index.html")
+        # 4. Wrap orphan lc-dialog-viewport (missing <dialog class="lc-dialog">) so dead arrows
+        #    never appear underneath the carousel and click-to-expand lightbox works properly.
+        if "lc-dialog-viewport" in content and "<dialog" not in content.lower():
+            content = _ORPHAN_LC_DIALOG_RE.sub(
+                r'<dialog class="lc-dialog" data-lc-dialog>\n'
+                r'<div class="lc-dialog-bar"><span class="lc-dialog-counter" data-lc-dialog-counter>1 / 4</span>'
+                r'<button type="button" class="lc-dialog-close" data-lc-dialog-close aria-label="Close lightbox">&times;</button></div>\n'
+                r"\1\n</dialog>",
+                content,
+                count=1,
+            )
+
+        # 5. Normalize root-relative leading-slash links (href="/about.html" -> href="about.html", href="/" -> href="index.html")
         content = re.sub(
             r'\b(href|src)=(["\'])/([a-zA-Z0-9._/-]+\.(?:html|css|js|svg|png|jpg|jpeg|webp))\2',
             r"\1=\2\3\2",
