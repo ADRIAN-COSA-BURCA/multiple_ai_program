@@ -276,3 +276,38 @@ async def test_batch4_static_blueprints_seeded_and_selectable(db_session, tmp_pa
     assert (tmp_path / "frontend/assets/js/service-menu-list.js").is_file()
     assert "ui-article-toc" in summary.manifest_markdown
     assert "ui-service-menu-list" in summary.manifest_markdown
+
+
+@pytest.mark.asyncio
+async def test_batch5_core_pages_blueprints_seeded_and_selectable(db_session, tmp_path):
+    """All 5 Batch 5 core page blueprints auto-load, seed into DB, and inject cleanly."""
+    await seed_builtin_vault_packs(db_session)
+    tool = VaultTool(db_session)
+
+    active = {e.slug: e for e in await tool.list_active_entries()}
+    expected_batch5 = {
+        "page-contact-hub",
+        "page-about-team",
+        "page-legal-docs",
+        "page-article-detail",
+        "page-status-fallback",
+    }
+    assert expected_batch5.issubset(active.keys())
+
+    matched = await tool.select_relevant_entries(
+        "Build a static company website with a dedicated contact hub page, an about and team page with department filter, legal compliance privacy policy terms and disclaimer page, blog article detail page, and 404 maintenance fallback page",
+        max_packs=18,
+    )
+    slugs = {e.slug for e in matched}
+    assert expected_batch5.issubset(slugs)
+
+    summary = tool.inject_entries_into_workspace(tmp_path, matched)
+    assert (tmp_path / "frontend/pages/contact.html").is_file()
+    assert (tmp_path / "frontend/pages/about.html").is_file()
+    assert (tmp_path / "frontend/pages/legal-docs.html").is_file()
+    assert (tmp_path / "frontend/pages/article.html").is_file()
+    assert (tmp_path / "frontend/pages/status-fallback.html").is_file()
+    assert (tmp_path / "frontend/assets/js/page-contact-hub.js").is_file()
+    assert (tmp_path / "frontend/assets/js/page-legal-docs.js").is_file()
+    assert "page-contact-hub" in summary.manifest_markdown
+    assert "page-legal-docs" in summary.manifest_markdown
