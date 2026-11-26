@@ -59,18 +59,22 @@ class QAVerifierAgent(BaseAgent[_UnusedQASchema]):
             res = run_workspace_tests(root, timeout_seconds=self._timeout_seconds)
             static_check = verify_static_site(root)
             if not static_check.passed:
-                merged_output = (
-                    f"{res.combined_output}\n\n{static_check.report_text}".strip()
-                    if res.combined_output
+                merged_err = (
+                    f"{res.stderr}\n\n{static_check.report_text}".strip()
+                    if res.stderr.strip()
                     else static_check.report_text
                 )
                 return TestRunResult(
-                    verdict="failed",
                     passed=False,
-                    skipped=False,
-                    summary=static_check.summary,
-                    combined_output=merged_output,
                     exit_code=1,
+                    command=f"{res.command} && static_verifier" if res.command else "static_verifier",
+                    stdout=res.stdout,
+                    stderr=merged_err,
+                    duration_seconds=res.duration_seconds,
+                    skipped=False,
+                    verdict="failed",
+                    summary=static_check.summary,
+                    failed_count=max(res.failed_count, len(static_check.issues)),
                 )
             return res
 
