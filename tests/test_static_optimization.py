@@ -127,10 +127,12 @@ async def test_vault_manifest_exposes_required_html_hooks(db_session, tmp_path):
     await seed_builtin_vault_packs(db_session)
     tool = VaultTool(db_session)
     matched = await tool.select_relevant_entries(
-        "Build a static restaurant website with menu, opening hours, FAQ, and cookie consent"
+        "Build a static restaurant website with bento hero, menu, opening hours, FAQ, and cookie consent"
     )
     summary = tool.inject_entries_into_workspace(tmp_path, matched)
-    assert "Required HTML Hooks (use verbatim):" in summary.manifest_markdown
+    assert "Required HTML Structure (copy exact classes & `data-*` attributes):" in summary.manifest_markdown
+    assert "shf-header-inner" in summary.manifest_markdown
+    assert "data-bh-span=" in summary.manifest_markdown
     assert "NEVER `type='module'`" in summary.manifest_markdown
 
 

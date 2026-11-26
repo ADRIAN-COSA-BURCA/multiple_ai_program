@@ -211,32 +211,36 @@ def _score_entry(
     return score
 
 
-_HTML_DATA_ATTR_RE = re.compile(r"\b(data-[a-z][a-z0-9-]*)\b")
-_HTML_ROOT_CLASS_RE = re.compile(r'class="([a-z]{2,5}-[a-z0-9-]+)')
+_SVG_BLOCK_RE = re.compile(r"<svg\b[^>]*>.*?</svg>", re.DOTALL | re.IGNORECASE)
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_WHITESPACE_RUN_RE = re.compile(r"[ \t]+")
 
 
-def _extract_html_hooks(files: dict[str, str]) -> tuple[list[str], list[str]]:
-    """Extract key prefixed CSS classes and data-* attributes from Vault HTML partials."""
-    classes: list[str] = []
-    data_attrs: list[str] = []
-    seen_c: set[str] = set()
-    seen_d: set[str] = set()
+def _extract_html_skeleton(files: dict[str, str], *, max_chars: int = 700) -> str:
+    """Build a compact structural HTML skeleton from Vault partials/pages.
+
+    Preserves exact wrapper tags, prefixed CSS classes, and ``data-*`` attributes
+    (e.g. ``shf-header-inner``, ``data-bh-span="2x2"``, ``data-pat-root``) while
+    stripping bulky inline SVG paths and comments so Builder Agents never guess
+    wrong class names or attribute values.
+    """
+    snippets: list[str] = []
     for path, content in sorted(files.items()):
         if not path.lower().endswith(".html"):
             continue
-        for cls in _HTML_ROOT_CLASS_RE.findall(content):
-            if cls not in seen_c:
-                seen_c.add(cls)
-                classes.append(f".{cls}")
-            if len(classes) >= 8:
-                break
-        for attr in _HTML_DATA_ATTR_RE.findall(content):
-            if attr not in seen_d:
-                seen_d.add(attr)
-                data_attrs.append(attr)
-            if len(data_attrs) >= 8:
-                break
-    return classes, data_attrs
+        compact = _HTML_COMMENT_RE.sub("", content)
+        compact = _SVG_BLOCK_RE.sub("<svg>...</svg>", compact)
+        # Collapse blank lines and excessive indentation
+        lines = [
+            _WHITESPACE_RUN_RE.sub(" ", ln).strip()
+            for ln in compact.splitlines()
+            if ln.strip()
+        ]
+        joined = "\n".join(lines)
+        if len(joined) > max_chars:
+            joined = joined[:max_chars].rsplit("\n", 1)[0] + "\n<!-- ... -->"
+        snippets.append(f"<!-- {path} -->\n{joined}")
+    return "\n".join(snippets)
 
 
 def render_vault_manifest(
@@ -264,21 +268,23 @@ def render_vault_manifest(
         meta = parse_entry_metadata(entry)
         entry_files = sorted((entry.files or {}).keys())
         present_files = [f for f in entry_files if f in injected_set] or entry_files
-        html_classes, html_data_attrs = _extract_html_hooks(entry.files or {})
+        html_skeleton = _extract_html_skeleton(entry.files or {})
 
         lines.append(f"## [{entry.slug}] {entry.name}")
         lines.append(f"- **Tier / Stack:** `{meta.tier}` | `{', '.join(meta.stack) or entry.language}`")
         lines.append(f"- **Injected Files:** {', '.join(f'`{f}`' for f in present_files)}")
-        if html_classes or html_data_attrs:
-            hook_parts = [*(f"`{c}`" for c in html_classes), *(f"`{a}`" for a in html_data_attrs)]
-            lines.append(f"- **Required HTML Hooks (use verbatim):** {', '.join(hook_parts)}")
         if meta.dependencies:
             lines.append(f"- **Dependencies:** {', '.join(f'`{d}`' for d in meta.dependencies)}")
         if meta.tokens_used:
             lines.append(f"- **Tokens Used:** {', '.join(f'`{t}`' for t in meta.tokens_used)}")
         if meta.adaptable_slots:
             lines.append(f"- **Adaptable Slots:** {', '.join(f'`{s}`' for s in meta.adaptable_slots)}")
-        if entry.interface_contract:
+        if html_skeleton:
+            lines.append("- **Required HTML Structure (copy exact classes & `data-*` attributes):**")
+            lines.append("```html")
+            lines.append(html_skeleton)
+            lines.append("```")
+        elif entry.interface_contract:
             lines.append("")
             lines.append("```text")
             lines.append(entry.interface_contract.strip())
