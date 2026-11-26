@@ -90,6 +90,18 @@ _BROKEN_LINK_TAG_RE = re.compile(
     r"<link\b[^>]*\bhref=['\"]([^'\"]+)['\"][^>]*/?>[ \t]*\r?\n?",
     re.IGNORECASE,
 )
+_BROKEN_INSTAGRAM_SVG_RE = re.compile(
+    r'(<a\b[^>]*aria-label=["\']Instagram["\'][^>]*>\s*)'
+    r'<svg\b[^>]*fill=["\']currentColor["\'][^>]*>.*?</svg>',
+    re.DOTALL | re.IGNORECASE,
+)
+_CRISP_INSTAGRAM_SVG = (
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<rect x="2" y="2" width="20" height="20" rx="5" ry="5"/>'
+    '<path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/>'
+    '<line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg>'
+)
 
 
 def auto_heal_static_site(workspace_root: Path) -> list[str]:
@@ -206,7 +218,10 @@ def auto_heal_static_site(workspace_root: Path) -> list[str]:
                 count=1,
             )
 
-        # 5. Normalize root-relative leading-slash links (href="/about.html" -> href="about.html", href="/" -> href="index.html")
+        # 5. Fix solid-filled Instagram SVG (<rect> with fill="currentColor" hides the camera lens)
+        content = _BROKEN_INSTAGRAM_SVG_RE.sub(rf"\1{_CRISP_INSTAGRAM_SVG}", content)
+
+        # 6. Normalize root-relative leading-slash links (href="/about.html" -> href="about.html", href="/" -> href="index.html")
         content = re.sub(
             r'\b(href|src)=(["\'])/([a-zA-Z0-9._/-]+\.(?:html|css|js|svg|png|jpg|jpeg|webp))\2',
             r"\1=\2\3\2",

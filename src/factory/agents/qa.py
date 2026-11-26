@@ -9,6 +9,7 @@ from factory.agents.backend import BackendAgent
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
 from factory.llm.base import LLMClient, LLMUsage
 from factory.schemas.common import AgentRole, ArtifactType
+from factory.tools.photo_manager import localize_static_site_photos
 from factory.tools.static_verifier import auto_heal_static_site, verify_static_site
 from factory.tools.test_runner import TestRunResult, render_test_report, run_workspace_tests
 from factory.tools.workspace import WorkspaceTool
@@ -57,6 +58,7 @@ class QAVerifierAgent(BaseAgent[_UnusedQASchema]):
 
         def _run_all_checks() -> TestRunResult:
             auto_heal_static_site(root)
+            localize_static_site_photos(root)
             res = run_workspace_tests(root, timeout_seconds=self._timeout_seconds)
             static_check = verify_static_site(root)
             if not static_check.passed:
@@ -122,6 +124,16 @@ class QAVerifierAgent(BaseAgent[_UnusedQASchema]):
                 content=report_md,
             )
         ]
+        photo_guide_path = root / "frontend" / "assets" / "photos" / "PHOTO_GUIDE.md"
+        if photo_guide_path.is_file():
+            artifacts.append(
+                ArtifactSpec(
+                    name="photo_guide",
+                    path="frontend/assets/photos/PHOTO_GUIDE.md",
+                    artifact_type=ArtifactType.MARKDOWN,
+                    content=photo_guide_path.read_text(encoding="utf-8", errors="replace"),
+                )
+            )
 
         if result.verdict == "not_run" or result.skipped:
             reason = result.not_run_reason or "no runnable test files found"

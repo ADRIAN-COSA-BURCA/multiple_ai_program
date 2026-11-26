@@ -662,3 +662,47 @@ def test_auto_heal_static_site_fixes_missing_links_broken_scripts_and_theme_slot
     assert "bento-hero-pack.js" not in fixed_html
     assert 'href="index.html"' in fixed_html
     assert 'href="about.html"' in fixed_html
+
+
+def test_photo_localizer_organizes_per_page_folders_ids_guide_and_fixes_instagram_svg(tmp_path):
+    from factory.tools.photo_manager import localize_static_site_photos
+    from factory.tools.static_verifier import auto_heal_static_site
+
+    fe = tmp_path / "frontend"
+    fe.mkdir(parents=True)
+    (fe / "index.html").write_text(
+        '<!doctype html><html><body>'
+        '<img class="lc-img" src="https://example.invalid/tapas.jpg" alt="Fresh Spanish Tapas">'
+        '<a href="https://instagram.com/casasolera" class="shf-social-btn" aria-label="Instagram">'
+        '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">'
+        '<rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="5"/></svg>'
+        '</a>'
+        '</body></html>',
+        encoding="utf-8",
+    )
+    (fe / "about.html").write_text(
+        '<!doctype html><html><body>'
+        '<img class="pat-photo" data-photo-id="about-chef-sofia" src="https://example.invalid/chef.jpg" alt="Chef Sofia">'
+        '</body></html>',
+        encoding="utf-8",
+    )
+
+    auto_heal_static_site(tmp_path)
+    idx_after_heal = (fe / "index.html").read_text(encoding="utf-8")
+    assert 'fill="none" stroke="currentColor"' in idx_after_heal
+
+    photo_res = localize_static_site_photos(tmp_path, download_external=False)
+    assert len(photo_res.records) == 2
+    assert (fe / "assets" / "photos" / "index_photos" / "index-gallery-01.svg").is_file()
+    assert (fe / "assets" / "photos" / "about_photos" / "about-chef-sofia.svg").is_file()
+    guide_path = fe / "assets" / "photos" / "PHOTO_GUIDE.md"
+    assert guide_path.is_file()
+    guide_text = guide_path.read_text(encoding="utf-8")
+    assert "`index-gallery-01`" in guide_text
+    assert "`about-chef-sofia`" in guide_text
+
+    idx_html = (fe / "index.html").read_text(encoding="utf-8")
+    assert 'data-photo-id="index-gallery-01"' in idx_html
+    assert 'src="assets/photos/index_photos/index-gallery-01.svg"' in idx_html
+    about_html = (fe / "about.html").read_text(encoding="utf-8")
+    assert 'src="assets/photos/about_photos/about-chef-sofia.svg"' in about_html
