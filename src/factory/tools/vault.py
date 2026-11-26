@@ -68,7 +68,7 @@ _DYNAMIC_APP_NEGATIVE_RE = re.compile(
 )
 
 _NEGATED_DYNAMIC_RE = re.compile(
-    r"\b(?:no|none|zero|without)\s+(?:(?:login|auth(?:entication)?|backend|server|database|db|sql|user\s+accounts?)(?:\s*(?:,|/|and|or)\s*)?)+"
+    r"\b(?:no|none|zero|without)\s+(?:(?:login|auth(?:entication)?|backend|server|database|db|sql|user\s+accounts?)(?:\s*(?:,\s*(?:and|or)|,|/|and|or)\s*)?)+"
     r"|\b(?:backend|database|auth(?:\s+mode)?)\s*:\s*(?:none|no\s+login)\b",
     re.IGNORECASE,
 )
