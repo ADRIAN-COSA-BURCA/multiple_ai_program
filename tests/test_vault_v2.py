@@ -174,3 +174,36 @@ async def test_batch1_static_blueprints_seeded_and_selectable(db_session, tmp_pa
     assert (tmp_path / "frontend/assets/js/filterable-grid.js").is_file()
     assert "ui-theme-switcher" in summary.manifest_markdown
     assert "ui-pricing-toggle" in summary.manifest_markdown
+
+
+@pytest.mark.asyncio
+async def test_batch2_static_blueprints_seeded_and_selectable(db_session, tmp_path):
+    """All 5 Batch 2 static blueprints auto-load, seed into DB, and inject cleanly."""
+    await seed_builtin_vault_packs(db_session)
+    tool = VaultTool(db_session)
+
+    active = {e.slug: e for e in await tool.list_active_entries()}
+    expected_batch2 = {
+        "ui-faq-accordion",
+        "ui-aria-tabs",
+        "ui-validated-contact-form",
+        "ui-lightbox-carousel",
+        "ui-logo-marquee",
+    }
+    assert expected_batch2.issubset(active.keys())
+
+    matched = await tool.select_relevant_entries(
+        "Build a static marketing website with an FAQ accordion, accessible tabs, validated contact form, image lightbox carousel, and testimonials logo marquee",
+        max_packs=12,
+    )
+    slugs = {e.slug for e in matched}
+    assert expected_batch2.issubset(slugs)
+
+    summary = tool.inject_entries_into_workspace(tmp_path, matched)
+    assert (tmp_path / "frontend/assets/js/faq-accordion.js").is_file()
+    assert (tmp_path / "frontend/assets/js/aria-tabs.js").is_file()
+    assert (tmp_path / "frontend/assets/js/validated-contact-form.js").is_file()
+    assert (tmp_path / "frontend/assets/js/lightbox-carousel.js").is_file()
+    assert (tmp_path / "frontend/assets/js/logo-marquee.js").is_file()
+    assert "ui-faq-accordion" in summary.manifest_markdown
+    assert "ui-validated-contact-form" in summary.manifest_markdown
