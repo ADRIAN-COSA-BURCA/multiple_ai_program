@@ -9,7 +9,7 @@ from factory.agents.backend import BackendAgent
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
 from factory.llm.base import LLMClient, LLMUsage
 from factory.schemas.common import AgentRole, ArtifactType
-from factory.tools.static_verifier import verify_static_site
+from factory.tools.static_verifier import auto_heal_static_site, verify_static_site
 from factory.tools.test_runner import TestRunResult, render_test_report, run_workspace_tests
 from factory.tools.workspace import WorkspaceTool
 
@@ -56,6 +56,7 @@ class QAVerifierAgent(BaseAgent[_UnusedQASchema]):
         patched_specs: dict[str, ArtifactSpec] = {}
 
         def _run_all_checks() -> TestRunResult:
+            auto_heal_static_site(root)
             res = run_workspace_tests(root, timeout_seconds=self._timeout_seconds)
             static_check = verify_static_site(root)
             if not static_check.passed:

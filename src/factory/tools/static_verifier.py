@@ -73,6 +73,102 @@ class StaticCheckResult:
         return "\n".join(lines)
 
 
+_TS_SWITCHER_BLOCK_RE = re.compile(
+    r"(<div\b[^>]*class=['\"][^'\"]*\bts-switcher\b[^'\"]*['\"][^>]*>.*?</div>)",
+    re.DOTALL | re.IGNORECASE,
+)
+_BROKEN_SCRIPT_TAG_RE = re.compile(
+    r"^[ \t]*<script\b[^>]*\bsrc=['\"]([^'\"]+)['\"][^>]*>\s*</script>[ \t]*\r?\n?",
+    re.MULTILINE | re.IGNORECASE,
+)
+
+
+def auto_heal_static_site(workspace_root: Path) -> list[str]:
+    """Deterministically fix common static HTML assembly bugs in <5ms at 0 LLM tokens.
+
+    Repairs:
+    1. Missing Vault CSS <link> tags in <head> and Vault JS <script defer> tags before </body>.
+    2. Misplaced <div class="ts-switcher"> outside empty <div data-theme-switcher-slot></div>.
+    3. Broken local <script src="..."> tags pointing to non-existent files (e.g. bento-hero-pack.js).
+    4. Root-relative leading-slash page/asset links (href="/about.html" -> href="about.html").
+
+    Returns list of relative file paths modified (e.g. ['frontend/index.html']).
+    """
+    frontend_dir = workspace_root / "frontend"
+    if not frontend_dir.is_dir():
+        return []
+
+    html_files = sorted(p for p in frontend_dir.glob("*.html") if p.is_file())
+    modified: list[str] = []
+
+    for html_path in html_files:
+        original = html_path.read_text(encoding="utf-8", errors="replace")
+        content = original
+
+        # 1. Remove broken local <script src="..."> tags whose target file does not exist
+        def _drop_broken_script(m: re.Match[str]) -> str:
+            ref = m.group(1).strip()
+            if not ref or ref.startswith(("http://", "https://", "//", "data:")):
+                return m.group(0)
+            clean_path = ref.split("?", 1)[0].split("#", 1)[0].lstrip("/")
+            if clean_path.endswith(".js") and not (frontend_dir / clean_path).is_file():
+                return ""
+            return m.group(0)
+
+        content = _BROKEN_SCRIPT_TAG_RE.sub(_drop_broken_script, content)
+
+        # 2. Inject missing Vault CSS links into <head> and JS scripts before </body>
+        missing_css: list[str] = []
+        missing_js: list[str] = []
+        for marker, req_css, req_js in _VAULT_ASSET_REQUIREMENTS:
+            if marker not in content:
+                continue
+            if (frontend_dir / req_css).is_file() and req_css not in content and req_css not in missing_css:
+                missing_css.append(req_css)
+            if req_js and (frontend_dir / req_js).is_file() and req_js not in content and req_js not in missing_js:
+                missing_js.append(req_js)
+
+        if missing_css and "</head>" in content:
+            links_block = "".join(f'  <link rel="stylesheet" href="{c}">\n' for c in missing_css)
+            content = content.replace("</head>", f"{links_block}</head>", 1)
+
+        if missing_js and "</body>" in content:
+            scripts_block = "".join(f'  <script src="{j}" defer></script>\n' for j in missing_js)
+            content = content.replace("</body>", f"{scripts_block}</body>", 1)
+
+        # 3. Move standalone <div class="ts-switcher"> INSIDE empty <div data-theme-switcher-slot></div>
+        slot_match = _EMPTY_THEME_SLOT_RE.search(content)
+        if slot_match:
+            ts_match = _TS_SWITCHER_BLOCK_RE.search(content)
+            if ts_match:
+                ts_html = ts_match.group(1)
+                # Remove the standalone block first, then place inside the empty slot
+                content = content[: ts_match.start()] + content[ts_match.end() :]
+                slot_match2 = _EMPTY_THEME_SLOT_RE.search(content)
+                if slot_match2:
+                    slot_open = slot_match2.group(0).rsplit("</div>", 1)[0]
+                    content = (
+                        content[: slot_match2.start()]
+                        + f"{slot_open}\n{ts_html}\n</div>"
+                        + content[slot_match2.end() :]
+                    )
+
+        # 4. Normalize root-relative leading-slash links (href="/about.html" -> href="about.html", href="/" -> href="index.html")
+        content = re.sub(
+            r'\b(href|src)=(["\'])/([a-zA-Z0-9._/-]+\.(?:html|css|js|svg|png|jpg|jpeg|webp))\2',
+            r"\1=\2\3\2",
+            content,
+            flags=re.IGNORECASE,
+        )
+        content = re.sub(r'\bhref=(["\'])/\1', r'href=\1index.html\1', content, flags=re.IGNORECASE)
+
+        if content != original:
+            html_path.write_text(content, encoding="utf-8")
+            modified.append(f"frontend/{html_path.name}")
+
+    return modified
+
+
 def verify_static_site(workspace_root: Path) -> StaticCheckResult:
     """Inspect top-level ``frontend/*.html`` files for broken assets, file:// blockers, and Vault hook mismatches."""
     frontend_dir = workspace_root / "frontend"

@@ -627,3 +627,38 @@ def test_chained_negation_static_detection_and_whitespace_tolerant_patch():
         ],
     )
     assert "static-header-footer.css" in patched[0].content
+
+
+def test_auto_heal_static_site_fixes_missing_links_broken_scripts_and_theme_slot(tmp_path):
+    from factory.tools.static_verifier import auto_heal_static_site, verify_static_site
+
+    fe = tmp_path / "frontend"
+    (fe / "assets" / "css").mkdir(parents=True)
+    (fe / "assets" / "js").mkdir(parents=True)
+    (fe / "assets" / "css" / "static-header-footer.css").write_text(".shf-header{}", encoding="utf-8")
+    (fe / "assets" / "js" / "static-header-footer.js").write_text("// ok", encoding="utf-8")
+    (fe / "assets" / "css" / "theme-switcher.css").write_text(".ts-switcher{}", encoding="utf-8")
+    (fe / "assets" / "js" / "theme-switcher.js").write_text("// ok", encoding="utf-8")
+
+    (fe / "index.html").write_text(
+        '<!doctype html><html><head><title>Mar Azul</title></head><body>'
+        '<header class="shf-header"><div class="shf-header-inner">'
+        '<a href="/">Home</a><a href="/about.html">About</a>'
+        '<div class="shf-theme-slot" data-theme-switcher-slot></div>'
+        '</div></header>'
+        '<div class="ts-switcher" data-theme-switcher><button>Dark</button></div>'
+        '<script src="assets/js/bento-hero-pack.js" defer></script>'
+        '</body></html>',
+        encoding="utf-8",
+    )
+
+    healed = auto_heal_static_site(tmp_path)
+    assert healed == ["frontend/index.html"]
+    res = verify_static_site(tmp_path)
+    assert res.passed, res.report_text
+    fixed_html = (fe / "index.html").read_text(encoding="utf-8")
+    assert 'href="assets/css/static-header-footer.css"' in fixed_html
+    assert 'src="assets/js/static-header-footer.js"' in fixed_html
+    assert "bento-hero-pack.js" not in fixed_html
+    assert 'href="index.html"' in fixed_html
+    assert 'href="about.html"' in fixed_html

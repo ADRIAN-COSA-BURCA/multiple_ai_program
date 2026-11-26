@@ -31,7 +31,7 @@ from factory.tools import (
     render_test_report,
     run_workspace_tests,
 )
-from factory.tools.static_verifier import verify_static_site
+from factory.tools.static_verifier import auto_heal_static_site, verify_static_site
 from factory.tools.vault import VaultTool, seed_builtin_vault_packs
 from factory.tools.workspace import resolve_run_workspace_path
 
@@ -343,6 +343,7 @@ async def execute_iterate_run(
 
         # Verify in isolated runner + zero-token static HTML/Vault integrity check
         def _run_iterate_checks() -> TestRunResult:
+            auto_heal_static_site(target_dir)
             res = run_workspace_tests(target_dir)
             static_check = verify_static_site(target_dir)
             if not static_check.passed:
