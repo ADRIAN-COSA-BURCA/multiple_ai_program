@@ -226,8 +226,8 @@ A production-grade, zero-dependency Legal & Compliance `<main>` page designed to
 
 .pld-layout {
   display: grid;
-  grid-template-columns: minmax(14rem, 17.5rem) minmax(0, 1fr);
-  gap: clamp(2rem, 4vw, 3.5rem);
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(1.5rem, 3vw, 2.5rem);
   align-items: start;
 }
 
@@ -963,26 +963,11 @@ A production-grade, zero-dependency Legal & Compliance `<main>` page designed to
     </div>
   </section>
 
-  <!-- 2-Column Legal Reader -->
+  <!-- Full-Width Legal Reader -->
   <section class="pld-content-section" aria-label="Legal document content">
     <div class="pld-container">
       <div class="pld-layout">
-        <!-- Sticky Left Table of Contents -->
-        <aside class="pld-sidebar" data-pld-sidebar aria-label="Document table of contents">
-          <details class="pld-toc-box" data-pld-toc-details open>
-            <summary class="pld-toc-summary">
-              <span>On this document</span>
-              <svg class="pld-toc-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="6 9 12 15 18 9"></polyline>
-              </svg>
-            </summary>
-            <nav class="pld-toc-nav" aria-label="Section links">
-              <ul class="pld-toc-list" data-pld-toc-list></ul>
-            </nav>
-          </details>
-        </aside>
-
-        <!-- Right 68ch Readable Prose Column -->
+        <!-- Readable Full-Width Prose Column -->
         <div class="pld-prose-col">
           <div class="pld-counsel-notice" role="note">
             <strong>Template Notice:</strong> This legal text is a structured starting template for {{BRAND_NAME}}. Have qualified legal counsel in {{JURISDICTION}} review and tailor all clauses before production launch.
