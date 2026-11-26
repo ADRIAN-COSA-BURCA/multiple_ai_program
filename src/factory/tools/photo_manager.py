@@ -72,7 +72,7 @@ def _parse_attrs(tag: str) -> dict[str, str]:
 def _set_or_replace_attr(tag: str, name: str, value: str) -> str:
     safe_val = value.replace('"', "&quot;")
     pattern = re.compile(
-        rf"""\b{re.escape(name)}\s*=\s*(?:"[^"]*"|'[^']*')""",
+        rf"""(?<![a-zA-Z0-9_-]){re.escape(name)}\s*=\s*(?:"[^"]*"|'[^']*')""",
         re.IGNORECASE,
     )
     if pattern.search(tag):
