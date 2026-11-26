@@ -587,3 +587,43 @@ async def test_frontend_agent_chunks_multipage_static_site_into_focused_passes()
         "frontend/legal.html",
         "frontend/404.html",
     } <= emitted
+
+
+def test_chained_negation_static_detection_and_whitespace_tolerant_patch():
+    from factory.agents.backend import FilePatch, SearchReplaceEdit, apply_file_patches
+
+    # Chained negation ("No backend, database, or login") must still trigger Static Fast-Track
+    assert is_static_website_prompt(
+        "Build a static website for Mar Azul seafood restaurant. "
+        "No backend, database, or login functionality is present."
+    )
+
+    # Patch with 1-space indentation mismatch should match cleanly via fallback
+    existing = {
+        "frontend/legal.html": (
+            '  <link rel="stylesheet" href="assets/css/theme-switcher.css">\n'
+            '  <link rel="stylesheet" href="assets/css/theme-preset.css">\n'
+        )
+    }
+    patched = apply_file_patches(
+        existing,
+        [
+            FilePatch(
+                path="frontend/legal.html",
+                edits=[
+                    SearchReplaceEdit(
+                        old_text=(
+                            ' <link rel="stylesheet" href="assets/css/theme-switcher.css">\n'
+                            ' <link rel="stylesheet" href="assets/css/theme-preset.css">'
+                        ),
+                        new_text=(
+                            '  <link rel="stylesheet" href="assets/css/theme-switcher.css">\n'
+                            '  <link rel="stylesheet" href="assets/css/theme-preset.css">\n'
+                            '  <link rel="stylesheet" href="assets/css/static-header-footer.css">'
+                        ),
+                    )
+                ],
+            )
+        ],
+    )
+    assert "static-header-footer.css" in patched[0].content

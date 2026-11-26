@@ -115,6 +115,32 @@ class BackendOutput(BaseModel):
     run_instructions: str = ""
 
 
+def _replace_whitespace_tolerant(content: str, old_text: str, new_text: str) -> str | None:
+    """Fallback matcher when exact old_text fails only due to indentation or CRLF differences."""
+    norm_content = content.replace("\r\n", "\n")
+    norm_old = old_text.replace("\r\n", "\n")
+    norm_new = new_text.replace("\r\n", "\n")
+    if norm_content.count(norm_old) == 1:
+        return norm_content.replace(norm_old, norm_new, 1)
+
+    old_lines = [ln.strip() for ln in norm_old.strip("\n").splitlines()]
+    if not old_lines or not any(old_lines):
+        return None
+    content_lines = norm_content.splitlines(keepends=True)
+    stripped_content = [ln.strip() for ln in content_lines]
+    n = len(old_lines)
+    matches: list[int] = []
+    for i in range(len(stripped_content) - n + 1):
+        if stripped_content[i : i + n] == old_lines:
+            matches.append(i)
+    if len(matches) != 1:
+        return None
+    start = matches[0]
+    trailing_nl = "\n" if content_lines[start + n - 1].endswith("\n") else ""
+    replacement_text = norm_new.rstrip("\n") + trailing_nl
+    return "".join(content_lines[:start]) + replacement_text + "".join(content_lines[start + n :])
+
+
 def apply_file_patches(
     existing_files: dict[str, str],
     patches: list[FilePatch],
@@ -141,6 +167,10 @@ def apply_file_patches(
         for idx, edit in enumerate(fp.edits, start=1):
             count = content.count(edit.old_text)
             if count == 0:
+                fallback = _replace_whitespace_tolerant(content, edit.old_text, edit.new_text)
+                if fallback is not None:
+                    content = fallback
+                    continue
                 preview = edit.old_text[:80].replace("\n", "\\n")
                 raise ValueError(
                     f"Patch edit #{idx} for '{target_path}' did not match existing content "
