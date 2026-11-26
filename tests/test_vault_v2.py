@@ -242,3 +242,37 @@ async def test_batch3_static_blueprints_seeded_and_selectable(db_session, tmp_pa
     assert (tmp_path / "frontend/assets/js/cookie-consent.js").is_file()
     assert "ui-static-header-footer" in summary.manifest_markdown
     assert "ui-cookie-consent" in summary.manifest_markdown
+
+
+@pytest.mark.asyncio
+async def test_batch4_static_blueprints_seeded_and_selectable(db_session, tmp_path):
+    """All 5 Batch 4 static blueprints auto-load, seed into DB, and inject cleanly."""
+    await seed_builtin_vault_packs(db_session)
+    tool = VaultTool(db_session)
+
+    active = {e.slug: e for e in await tool.list_active_entries()}
+    expected_batch4 = {
+        "ui-article-toc",
+        "ui-comparison-table",
+        "ui-countdown-waitlist",
+        "ui-location-hours",
+        "ui-service-menu-list",
+    }
+    assert expected_batch4.issubset(active.keys())
+
+    matched = await tool.select_relevant_entries(
+        "Build a static local restaurant and blog website with a long-form article reader with table of contents, sticky feature comparison matrix, launch countdown waitlist announcement bar, live business opening hours and map location card, and editorial service menu directory",
+        max_packs=16,
+    )
+    slugs = {e.slug for e in matched}
+    assert expected_batch4.issubset(slugs)
+
+    summary = tool.inject_entries_into_workspace(tmp_path, matched)
+    assert (tmp_path / "frontend/assets/js/article-toc.js").is_file()
+    assert (tmp_path / "frontend/assets/js/comparison-table.js").is_file()
+    assert (tmp_path / "frontend/assets/js/countdown-waitlist.js").is_file()
+    assert (tmp_path / "frontend/partials/announcement-bar.html").is_file()
+    assert (tmp_path / "frontend/assets/js/location-hours.js").is_file()
+    assert (tmp_path / "frontend/assets/js/service-menu-list.js").is_file()
+    assert "ui-article-toc" in summary.manifest_markdown
+    assert "ui-service-menu-list" in summary.manifest_markdown
