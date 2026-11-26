@@ -88,7 +88,6 @@ def verify_static_site(workspace_root: Path) -> StaticCheckResult:
                 f"{rel}: HTML document is incomplete or truncated (missing <body>, </body>, or </html>). "
                 "Output the complete HTML page from <!DOCTYPE html> through </html>."
             )
-            continue
 
         # 1. Ban <script type="module"> on static sites (blocked by browsers on file://)
         if _SCRIPT_MODULE_RE.search(content):

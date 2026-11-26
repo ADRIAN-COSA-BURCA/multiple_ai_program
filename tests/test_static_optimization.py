@@ -201,18 +201,19 @@ def test_static_verifier_catches_vault_hook_and_file_protocol_bugs(tmp_path):
 
     # Clean site passes with 0 issues
     (fe / "index.html").write_text(
-        '<link rel="stylesheet" href="assets/css/static-header-footer.css">'
+        '<!doctype html><html><head><link rel="stylesheet" href="assets/css/static-header-footer.css"></head><body>'
         '<header class="shf-header"><div class="shf-header-inner"></div></header>'
         '<article class="bh-card" data-bh-span="2x2"></article>'
         '<div data-cc-root><button data-cc-accept-all>Accept</button></div>'
         '<div data-sm-root><li data-sm-item data-sm-tags="vegan">Item</li></div>'
         '<div data-lh-root><li data-lh-day="1" data-lh-open="09:00" data-lh-close="18:00">Mon</li></div>'
-        '<script src="assets/js/cookie-consent.js" defer></script>',
+        '<script src="assets/js/cookie-consent.js" defer></script></body></html>',
         encoding="utf-8",
     )
     (fe / "about.html").write_text(
-        '<header><a href="index.html">Home</a></header>'
-        '<main data-pat-root><a href="index.html">Back to Home</a><button data-pat-filter="all">All</button></main>',
+        '<!doctype html><html><body><header><a href="index.html">Home</a></header>'
+        '<main data-pat-root><a href="index.html">Back to Home</a><button data-pat-filter="all">All</button></main>'
+        '</body></html>',
         encoding="utf-8",
     )
 
