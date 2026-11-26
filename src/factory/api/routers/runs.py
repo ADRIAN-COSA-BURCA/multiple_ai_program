@@ -1001,6 +1001,7 @@ async def iterate_run(
         settings.workspaces_dir,
         instruction=payload.instruction,
         target_files=payload.target_files,
+        screenshots=[s.model_dump() for s in payload.screenshots] if payload.screenshots else None,
     )
     return run
 

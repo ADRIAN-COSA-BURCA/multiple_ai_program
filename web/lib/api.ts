@@ -472,12 +472,19 @@ export function rollbackRun(
   });
 }
 
+export interface ScreenshotAttachment {
+  filename: string;
+  mime_type: string;
+  data_base64: string;
+}
+
 export function iterateRun(
   runId: string,
   instruction: string,
   provider?: LlmProviderOption,
   targetFiles?: string[] | null,
-  overrides?: LlmOverrides
+  overrides?: LlmOverrides,
+  screenshots?: ScreenshotAttachment[] | null
 ): Promise<RunSummary> {
   const q = provider ? `?provider=${encodeURIComponent(provider)}` : "";
   return request<RunSummary>(`/runs/${runId}/iterate${q}`, {
@@ -486,6 +493,7 @@ export function iterateRun(
     body: JSON.stringify({
       instruction,
       target_files: targetFiles && targetFiles.length > 0 ? targetFiles : null,
+      screenshots: screenshots && screenshots.length > 0 ? screenshots : null,
     }),
   });
 }

@@ -11,9 +11,18 @@ class LLMError(RuntimeError):
     """Raised when an LLM call fails or returns invalid structured output."""
 
 
+class LLMImage(BaseModel):
+    """Inline image attachment (base64-encoded) for multimodal LLM prompts."""
+
+    data_base64: str
+    mime_type: str = "image/png"
+    filename: str = ""
+
+
 class LLMMessage(BaseModel):
     role: Literal["system", "user", "assistant"]
     content: str
+    images: list[LLMImage] = Field(default_factory=list)
 
 
 class LLMUsage(BaseModel):

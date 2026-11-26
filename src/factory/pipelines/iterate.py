@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import re
 from pathlib import Path
@@ -13,9 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from factory.agents.backend import BackendAgent
 from factory.agents.base import AgentContext
+from factory.agents.visual_rework import VisualReworkAgent
 from factory.db.base import utcnow
 from factory.db.models import Artifact, Run, Task
-from factory.llm.base import LLMClient, LLMUsage
+from factory.llm.base import LLMClient, LLMImage, LLMUsage
 from factory.schemas.common import AgentRole, ArtifactType, RunMode, RunStatus, TaskStatus
 from factory.tools import (
     ArtifactStore,
@@ -26,7 +28,9 @@ from factory.tools import (
     render_test_report,
     run_workspace_tests,
 )
+from factory.tools.static_verifier import verify_static_site
 from factory.tools.vault import VaultTool, seed_builtin_vault_packs
+from factory.tools.workspace import resolve_run_workspace_path
 
 _SKIP_PREFIXES = ("docs/", "source/", ".pytest_cache/", "__pycache__/", "node_modules/", ".git/")
 _SKIP_SUFFIXES = (".db", ".sqlite3", ".pyc", ".png", ".jpg", ".jpeg", ".gif", ".zip", ".exe")
@@ -118,8 +122,29 @@ def check_iterate_preconditions(run: Run, workspaces_dir: Path) -> tuple[Path, s
         raise IteratePreconditionError(
             "Run is paused at a human gate. Approve or reject the gate before iterating."
         )
-    workspace_root = (workspaces_dir / run.id).resolve()
+    workspace_root = resolve_run_workspace_path(
+        workspaces_dir, run.id, target_dir=run.target_dir
+    )
     return _resolve_target_root(run, workspace_root)
+
+
+def _save_rework_screenshots(
+    workspace_root: Path, screenshots: list[LLMImage]
+) -> list[str]:
+    """Persist attached rework screenshots into ``<workspace>/.factory/rework_screenshots/``."""
+    saved: list[str] = []
+    dest_dir = workspace_root / ".factory" / "rework_screenshots"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    for idx, img in enumerate(screenshots, start=1):
+        safe_name = re.sub(r"[^a-zA-Z0-9._-]+", "_", img.filename or f"screenshot_{idx}.png")
+        if "." not in safe_name:
+            safe_name += ".png"
+        target = dest_dir / f"{idx:02d}_{safe_name}"
+        raw_b64 = img.data_base64.split(",", 1)[-1].strip()
+        with contextlib.suppress(Exception):
+            target.write_bytes(base64.b64decode(raw_b64))
+            saved.append(f".factory/rework_screenshots/{target.name}")
+    return saved
 
 
 async def execute_iterate_run(
@@ -130,16 +155,31 @@ async def execute_iterate_run(
     *,
     instruction: str,
     target_files: list[str] | None = None,
+    screenshots: list[dict[str, str]] | None = None,
     max_repair_attempts: int = 2,
 ) -> dict[str, Any]:
-    """Apply a user follow-up feature/change request to an existing workspace with verification."""
+    """Apply a user follow-up feature/change request (with optional screenshots) to a workspace."""
     run = await session.get(Run, run_id)
     if run is None:
         raise LookupError(f"Run not found: {run_id}")
 
+    workspace_root = resolve_run_workspace_path(
+        workspaces_dir, run.id, target_dir=run.target_dir
+    )
     target_dir, path_prefix = check_iterate_preconditions(run, workspaces_dir)
-    workspace = WorkspaceTool((workspaces_dir / run.id).resolve())
+    workspace = WorkspaceTool(workspace_root)
     target_tool = WorkspaceTool(target_dir)
+
+    llm_images: list[LLMImage] = [
+        LLMImage(
+            data_base64=s.get("data_base64", ""),
+            mime_type=s.get("mime_type", "image/png"),
+            filename=s.get("filename", f"screenshot_{idx + 1}.png"),
+        )
+        for idx, s in enumerate(screenshots or [])
+        if s.get("data_base64")
+    ]
+    is_visual_rework = bool(llm_images)
 
     existing_tasks = list(
         (
@@ -150,10 +190,11 @@ async def execute_iterate_run(
     )
     next_seq = max((t.sequence for t in existing_tasks), default=-1) + 1
     short_title = instruction.strip().splitlines()[0][:80]
+    task_prefix = "Visual Rework" if is_visual_rework else "Iterate"
     iterate_task = Task(
         run_id=run.id,
-        agent_role=AgentRole.BACKEND.value,
-        title=f"Iterate: {short_title}",
+        agent_role=AgentRole.FRONTEND.value if is_visual_rework else AgentRole.BACKEND.value,
+        title=f"{task_prefix}: {short_title}",
         description=instruction.strip()[:2000],
         sequence=next_seq,
         status=TaskStatus.RUNNING.value,
@@ -217,12 +258,24 @@ async def execute_iterate_run(
             prior_artifacts=prior_artifacts,
             workspace_root=str(target_dir),
         )
-        result = await backend.iterate_workspace(
-            ctx,
-            existing_files=prompt_files,
-            instruction=instruction,
-            target_files=focus_set,
-        )
+        visual_diagnosis = ""
+        if is_visual_rework:
+            await asyncio.to_thread(_save_rework_screenshots, workspace_root, llm_images)
+            rework_agent = VisualReworkAgent(llm)
+            result, visual_diagnosis = await rework_agent.rework(
+                ctx,
+                existing_files=prompt_files,
+                instruction=instruction,
+                screenshots=llm_images,
+                target_files=focus_set,
+            )
+        else:
+            result = await backend.iterate_workspace(
+                ctx,
+                existing_files=prompt_files,
+                instruction=instruction,
+                target_files=focus_set,
+            )
         total_usage = total_usage + result.usage
 
         artifact_store = ArtifactStore(session, workspace)
@@ -241,8 +294,27 @@ async def execute_iterate_run(
                 content=spec.content,
             )
 
-        # Verify in isolated runner with up to 2 bounded self-heal cycles
-        current_res = await asyncio.to_thread(run_workspace_tests, target_dir)
+        # Verify in isolated runner + zero-token static HTML/Vault integrity check
+        def _run_iterate_checks() -> TestRunResult:
+            res = run_workspace_tests(target_dir)
+            static_check = verify_static_site(target_dir)
+            if not static_check.passed:
+                merged = (
+                    f"{res.combined_output}\n\n{static_check.report_text}".strip()
+                    if res.combined_output
+                    else static_check.report_text
+                )
+                return TestRunResult(
+                    verdict="failed",
+                    passed=False,
+                    skipped=False,
+                    summary=static_check.summary,
+                    combined_output=merged,
+                    exit_code=1,
+                )
+            return res
+
+        current_res = await asyncio.to_thread(_run_iterate_checks)
         attempts.append(current_res)
 
         for repair_idx in range(1, max_repair_attempts + 1):
@@ -271,7 +343,7 @@ async def execute_iterate_run(
                     path=rel_art_path,
                     content=spec.content,
                 )
-            current_res = await asyncio.to_thread(run_workspace_tests, target_dir)
+            current_res = await asyncio.to_thread(_run_iterate_checks)
             attempts.append(current_res)
 
         final_res = attempts[-1]
@@ -357,6 +429,7 @@ async def execute_iterate_run_in_background(
     *,
     instruction: str,
     target_files: list[str] | None = None,
+    screenshots: list[dict[str, str]] | None = None,
 ) -> None:
     """Background task entry point for ``POST /runs/{run_id}/iterate``."""
     async with session_factory() as session:
@@ -368,4 +441,5 @@ async def execute_iterate_run_in_background(
                 workspaces_dir,
                 instruction=instruction,
                 target_files=target_files,
+                screenshots=screenshots,
             )

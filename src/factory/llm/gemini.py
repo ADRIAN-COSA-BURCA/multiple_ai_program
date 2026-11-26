@@ -1,5 +1,6 @@
 """Google Gemini LLM client built on the official google-genai SDK."""
 
+import base64
 from typing import TypeVar
 
 from google import genai
@@ -30,14 +31,25 @@ class GeminiLLMClient(LLMClient):
         max_tokens: int | None = None,
     ) -> LLMResponse[T]:
         system_parts = [m.content for m in messages if m.role == "system"]
-        contents = [
-            types.Content(
-                role="model" if m.role == "assistant" else "user",
-                parts=[types.Part.from_text(text=m.content)],
+        contents: list[types.Content] = []
+        for m in messages:
+            if m.role == "system":
+                continue
+            parts: list[types.Part] = [types.Part.from_text(text=m.content)]
+            for img in m.images:
+                raw_b64 = img.data_base64.split(",", 1)[-1].strip()
+                parts.append(
+                    types.Part.from_bytes(
+                        data=base64.b64decode(raw_b64),
+                        mime_type=img.mime_type or "image/png",
+                    )
+                )
+            contents.append(
+                types.Content(
+                    role="model" if m.role == "assistant" else "user",
+                    parts=parts,
+                )
             )
-            for m in messages
-            if m.role != "system"
-        ]
 
         config_kwargs: dict = {"temperature": temperature}
         if system_parts:

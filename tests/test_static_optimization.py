@@ -221,6 +221,84 @@ def test_static_verifier_catches_vault_hook_and_file_protocol_bugs(tmp_path):
     assert good.issues == []
 
 
+def test_iterate_preconditions_respects_custom_target_dir(tmp_path):
+    from types import SimpleNamespace
+
+    from factory.pipelines.iterate import check_iterate_preconditions
+
+    custom_ws = tmp_path / "discover_romania"
+    custom_ws.mkdir(parents=True)
+    run = SimpleNamespace(
+        id="00000000-0000-0000-0000-000000000001",
+        mode="build_new",
+        status="completed",
+        target_dir="discover_romania",
+    )
+    target_dir, prefix = check_iterate_preconditions(run, tmp_path)
+    assert target_dir == custom_ws.resolve()
+    assert prefix == ""
+
+
+@pytest.mark.asyncio
+async def test_visual_rework_agent_processes_screenshots_and_patches_files():
+    from factory.agents.backend import GeneratedFile
+    from factory.agents.visual_rework import VisualReworkAgent, VisualReworkOutput
+    from factory.llm.base import LLMClient, LLMImage, LLMMessage, LLMResponse, LLMUsage
+
+    captured_messages: list[LLMMessage] = []
+
+    class _MockVisionLLM(LLMClient):
+        provider = "mock"
+        model = "mock-vision"
+
+        async def generate(self, messages, *, response_schema=None, temperature=0.2, max_tokens=None):
+            captured_messages.extend(messages)
+            return LLMResponse(
+                content="{}",
+                parsed=VisualReworkOutput(
+                    diagnosis="cf-container max-width 44rem squeezed the 2-column grid",
+                    summary="Widened contact container and fixed destination filter bindings.",
+                    files=[
+                        GeneratedFile(
+                            path="frontend/assets/css/site-overrides.css",
+                            content=".cf-container { max-width: 72rem; }\n",
+                        )
+                    ],
+                ),
+                usage=LLMUsage(prompt_tokens=120, completion_tokens=45),
+                model=self.model,
+                provider=self.provider,
+            )
+
+    agent = VisualReworkAgent(_MockVisionLLM())
+    ctx = AgentContext(
+        run_id="r1",
+        task_id="t1",
+        project_name="discover-romania",
+        prompt="Build static Romania site",
+        task_title="Visual Rework",
+        task_description="Fix contact form width",
+        prior_artifacts={"vault_manifest": "# Vault"},
+    )
+    shot = LLMImage(
+        data_base64="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        mime_type="image/png",
+        filename="contact-bug.png",
+    )
+    res, diagnosis = await agent.rework(
+        ctx,
+        existing_files={"frontend/contact.html": "<main></main>"},
+        instruction="Contact form is too narrow",
+        screenshots=[shot],
+    )
+    assert "44rem" in diagnosis
+    assert len(res.artifacts) == 1
+    assert res.artifacts[0].path == "frontend/assets/css/site-overrides.css"
+    assert len(captured_messages) == 2
+    assert len(captured_messages[1].images) == 1
+    assert captured_messages[1].images[0].filename == "contact-bug.png"
+
+
 def test_iterate_prunes_untouched_vault_library_files_for_cheap_updates():
     workspace_files = {
         "frontend/index.html": "<html><body><h1>Old Title</h1></body></html>",

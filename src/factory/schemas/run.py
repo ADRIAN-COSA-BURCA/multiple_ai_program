@@ -287,6 +287,14 @@ class CheckpointsResponse(FactoryModel):
     checkpoints: list[CheckpointItem] = Field(default_factory=list)
 
 
+class ScreenshotAttachment(FactoryModel):
+    """Base64-encoded screenshot attached to an iterate/rework request."""
+
+    filename: str = Field(default="screenshot.png", max_length=200)
+    mime_type: str = Field(default="image/png", max_length=64)
+    data_base64: str = Field(min_length=16, max_length=10_000_000)
+
+
 class IterateRunRequest(FactoryModel):
     instruction: str = Field(
         min_length=3,
@@ -296,6 +304,11 @@ class IterateRunRequest(FactoryModel):
     target_files: list[str] | None = Field(
         default=None,
         description="Optional list of relative file paths to prioritize for editing",
+    )
+    screenshots: list[ScreenshotAttachment] | None = Field(
+        default=None,
+        max_length=4,
+        description="Optional UI screenshots (PNG/JPG/WebP base64) for VisualReworkAgent analysis",
     )
 
 
