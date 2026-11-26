@@ -65,6 +65,38 @@ BUILD_NEW_STEPS: list[TaskStep] = [
     ),
 ]
 
+# Lean 4-step pipeline for pure static HTML5/CSS3/Vanilla JS websites (skips Auth, TechLead,
+# Backend, and Security agents to cut LLM credit consumption by ~50%+ while maximizing Vault reuse).
+STATIC_BUILD_STEPS: list[TaskStep] = [
+    TaskStep(
+        agent_role=AgentRole.PRODUCT_MANAGER,
+        title="Write concise static website brief",
+        description="Produce a focused docs/prd.md outlining pages, brand copy, and static sections.",
+    ),
+    TaskStep(
+        agent_role=AgentRole.ARCHITECT,
+        title="Map static pages and Vault blueprints",
+        description=(
+            "Produce a concise docs/architecture.md mapping each HTML page to pre-injected "
+            "Vault assets and adaptable slots (no backend or database required)."
+        ),
+        gate_after=DESIGN_REVIEW_GATE,
+    ),
+    TaskStep(
+        agent_role=AgentRole.FRONTEND,
+        title="Assemble & adapt static website from Vault",
+        description=(
+            "Compose HTML pages under frontend/ linking pre-injected Vault CSS/JS/SVG assets "
+            "without rewriting them; adapt copy and slots to the specific website."
+        ),
+    ),
+    TaskStep(
+        agent_role=AgentRole.QA,
+        title="Verify static HTML/CSS/JS quality",
+        description="Run static checks, repair any issues, and write docs/test_report.md.",
+    ),
+]
+
 
 def build_registry(llm: LLMClient) -> AgentRegistry:
     """All agents used by factory pipelines, sharing one LLM client."""

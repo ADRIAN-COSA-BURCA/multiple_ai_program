@@ -41,6 +41,40 @@ _STACK_PATTERNS: dict[str, re.Pattern[str]] = {
 
 _BACKEND_ONLY_STACKS = {"php", "python", "node", "java"}
 _WEB_UI_STACKS = {"html5", "css3", "css", "vanilla-js", "javascript", "svg"}
+_GENERIC_TAGS = {"accessibility", "accessible", "responsive", "static-page", "static", "ui", "frontend", "web"}
+
+_STATIC_WEBSITE_POSITIVE_RE = re.compile(
+    r"\b(static\s+(?:web)?site|landing\s+page|brochure\s+site|portfolio\s+(?:web)?site|"
+    r"marketing\s+(?:web)?site|company\s+website|business\s+website|personal\s+website|"
+    r"simple\s+(?:web)?site|restaurant\s+website|clinic\s+website|salon\s+website|"
+    r"agency\s+website|html5?\s*(?:/|and|\+)?\s*css3?|vanilla\s+js|website)\b",
+    re.IGNORECASE,
+)
+
+_DYNAMIC_APP_NEGATIVE_RE = re.compile(
+    r"\b(fastapi|django|flask|express|nestjs|node\.?js|php|laravel|symfony|wordpress|"
+    r"ruby|rails|golang|rust|spring\s*boot|postgres(?:ql)?|mysql|mariadb|mongodb|sqlite|"
+    r"redis|supabase|firebase|database|sql\b|orm\b|backend|rest\s*api|graphql|microservice|"
+    r"authentication|login|sign\s*up|signup|register|jwt|oauth|rbac|user\s+accounts?|"
+    r"admin\s+panel|crud\b|e-?commerce|checkout|stripe|shopping\s+cart|saas|"
+    r"web\s*app(?:lication)?|full-?stack|next\.?js|nextjs|react|vue|svelte|angular|"
+    r"android|ios|flutter|react\s+native|mobile\s+app|docker|kubernetes)\b",
+    re.IGNORECASE,
+)
+
+
+def is_static_website_prompt(prompt: str) -> bool:
+    """Conservatively detect pure static HTML/CSS/JS websites (0 LLM tokens).
+
+    Returns True only when the prompt targets a static/brochure/marketing/portfolio
+    website AND contains zero backend, database, auth, SPA, or mobile signals.
+    """
+    text = (prompt or "").strip()
+    if not text:
+        return False
+    if _DYNAMIC_APP_NEGATIVE_RE.search(text):
+        return False
+    return bool(_STATIC_WEBSITE_POSITIVE_RE.search(text))
 
 
 def parse_entry_metadata(entry: VaultEntry) -> VaultMetadata:
@@ -106,14 +140,23 @@ def _score_entry(
     score = 0
 
     # Builtin universal web assets get baseline relevance on web prompts
+    is_static_site = is_static_website_prompt(p_lower)
     if "web" in prompt_stacks:
-        if entry.slug in ("master-universal-design-system", "modern-css-design-system"):
-            score += 40
+        if entry.slug == "master-universal-design-system":
+            score += 50
+        elif entry.slug == "modern-css-design-system":
+            # Legacy fallback only; superseded by master-universal-design-system
+            score += 5
         elif entry.slug == "universal-svg-media-pack":
             score += 35
+        elif entry.slug == "ui-static-header-footer" and is_static_site:
+            score += 38
+        elif entry.slug == "ui-theme-switcher" and is_static_site:
+            score += 32
         elif entry.slug == "vanilla-api-toast-suite" and (
-            any(k in p_lower for k in ("vanilla", "javascript", "frontend", "ui", "api", "html5", "dashboard"))
+            any(k in p_lower for k in ("vanilla", "javascript", "frontend", "ui", "api", "html5", "dashboard", "toast"))
             and "react" not in prompt_stacks
+            and not is_static_site
         ):
             score += 35
 
@@ -133,10 +176,10 @@ def _score_entry(
         if s_low in prompt_stacks or (len(s_low) >= 3 and re.search(rf"\b{re.escape(s_low)}\b", p_lower)):
             score += 12
 
-    # Tag matches (word-boundary for short tags to avoid false substrings)
+    # Tag matches (word-boundary for short tags to avoid false substrings; skip generic tags)
     for tag in entry.tags or []:
         t_low = tag.strip().lower()
-        if not t_low:
+        if not t_low or t_low in _GENERIC_TAGS:
             continue
         if len(t_low) <= 3:
             if re.search(rf"\b{re.escape(t_low)}\b", p_lower):
@@ -261,12 +304,15 @@ class VaultTool:
         prompt: str,
         mode: str = "build_new",
         *,
-        max_packs: int = 6,
+        max_packs: int | None = None,
     ) -> Sequence[VaultEntry]:
         """Match active vault packs using stack-aware scored metadata filtering (0 LLM tokens)."""
         all_active = await self.list_active_entries()
         p_lower = prompt.lower()
         prompt_stacks = infer_prompt_stacks(prompt)
+        effective_max = max_packs if max_packs is not None else (
+            14 if is_static_website_prompt(prompt) else 10
+        )
 
         scored: list[tuple[int, int, VaultEntry]] = []
         for entry in all_active:
@@ -278,7 +324,17 @@ class VaultTool:
                 scored.append((score, meta.priority, entry))
 
         scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
-        return [entry for _, _, entry in scored[:max_packs]]
+
+        # Deduplicate legacy modern-css-design-system when master-universal-design-system is present
+        has_master = any(e.slug == "master-universal-design-system" for _, _, e in scored)
+        selected: list[VaultEntry] = []
+        for _, _, entry in scored:
+            if has_master and entry.slug == "modern-css-design-system":
+                continue
+            selected.append(entry)
+            if len(selected) >= effective_max:
+                break
+        return selected
 
     def inject_entries_into_workspace(
         self,

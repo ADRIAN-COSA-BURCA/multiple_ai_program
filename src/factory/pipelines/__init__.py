@@ -1,6 +1,11 @@
 """Pipeline definitions and the run executor."""
 
-from factory.pipelines.build_new import BUILD_NEW_STEPS, DESIGN_REVIEW_GATE, build_registry
+from factory.pipelines.build_new import (
+    BUILD_NEW_STEPS,
+    DESIGN_REVIEW_GATE,
+    STATIC_BUILD_STEPS,
+    build_registry,
+)
 from factory.pipelines.ingest_existing import GAP_REVIEW_GATE, INGEST_EXISTING_STEPS
 from factory.pipelines.iterate import (
     IteratePreconditionError,

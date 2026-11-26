@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 from pathlib import Path
 from typing import Any
 
@@ -25,9 +26,55 @@ from factory.tools import (
     render_test_report,
     run_workspace_tests,
 )
+from factory.tools.vault import VaultTool, seed_builtin_vault_packs
 
 _SKIP_PREFIXES = ("docs/", "source/", ".pytest_cache/", "__pycache__/", "node_modules/", ".git/")
 _SKIP_SUFFIXES = (".db", ".sqlite3", ".pyc", ".png", ".jpg", ".jpeg", ".gif", ".zip", ".exe")
+_STYLE_OR_SCRIPT_EDIT_RE = re.compile(
+    r"\b(css|style|styles|styling|color|colour|font|theme|dark\s+mode|light\s+mode|"
+    r"javascript|script|animation|transition|hover|responsive|breakpoint)\b",
+    re.IGNORECASE,
+)
+_VAULT_LIB_PREFIXES = (
+    "frontend/assets/css/",
+    "frontend/assets/js/",
+    "frontend/assets/images/",
+)
+_CUSTOM_OVERRIDE_NAMES = {"site-overrides.css", "custom.css", "app.js", "main.js"}
+
+
+def _prune_vault_library_files(
+    existing_files: dict[str, str],
+    instruction: str,
+    focus_set: set[str] | None,
+) -> dict[str, str]:
+    """Prune untouched pre-injected Vault CSS/JS/SVG library files from LLM input context.
+
+    Dramatically reduces prompt tokens on static-site updates (copy changes, new sections,
+    page edits) while keeping all HTML pages, custom override files, and any file
+    explicitly referenced by name or style/script intent.
+    """
+    if focus_set:
+        return existing_files
+
+    inst_lower = (instruction or "").lower()
+    mentions_style_or_script = bool(_STYLE_OR_SCRIPT_EDIT_RE.search(inst_lower))
+
+    pruned: dict[str, str] = {}
+    for rel_path, content in existing_files.items():
+        norm = rel_path.replace("\\", "/")
+        basename = norm.rsplit("/", 1)[-1].lower()
+        is_vault_lib = norm.startswith(_VAULT_LIB_PREFIXES) and basename not in _CUSTOM_OVERRIDE_NAMES
+
+        if is_vault_lib:
+            if basename in inst_lower or (mentions_style_or_script and len(content) <= 8000):
+                pruned[rel_path] = content
+            continue
+
+        pruned[rel_path] = content
+
+    # Safety fallback: never return an empty dict if files existed
+    return pruned or existing_files
 
 
 class IteratePreconditionError(ValueError):
@@ -126,7 +173,7 @@ async def execute_iterate_run(
     arts = list((await session.execute(art_stmt)).scalars().all())
     prior_artifacts: dict[str, str] = {}
     for art in arts:
-        if art.name in {"prd", "architecture", "auth_spec", "tasks", "repo_map"} and (
+        if art.name in {"prd", "architecture", "auth_spec", "tasks", "repo_map", "vault_manifest"} and (
             workspace.exists(art.path)
         ):
             prior_artifacts[art.name] = workspace.read_text(art.path)
@@ -136,12 +183,28 @@ async def execute_iterate_run(
     attempts: list[TestRunResult] = []
 
     try:
+        # Zero-token on-demand Vault injection for newly requested features/components
+        await seed_builtin_vault_packs(session)
+        vault_tool = VaultTool(session)
+        newly_matched = await vault_tool.select_relevant_entries(
+            instruction, mode=run.mode, max_packs=6
+        )
+        if newly_matched:
+            inj = vault_tool.inject_entries_into_workspace(target_dir, newly_matched)
+            if inj.injected_count > 0 and inj.manifest_markdown:
+                existing_manifest = prior_artifacts.get("vault_manifest", "")
+                prior_artifacts["vault_manifest"] = (
+                    f"{existing_manifest}\n\n## Newly Injected Vault Assets (0 LLM Tokens)\n"
+                    f"{inj.manifest_markdown}"
+                ).strip()
+
         existing_files = await asyncio.to_thread(_read_workspace_files, target_tool)
         focus_set = (
             {p.strip().replace("\\", "/").removeprefix("./") for p in target_files if p.strip()}
             if target_files
             else None
         )
+        prompt_files = _prune_vault_library_files(existing_files, instruction, focus_set)
 
         backend = BackendAgent(llm)
         ctx = AgentContext(
@@ -156,7 +219,7 @@ async def execute_iterate_run(
         )
         result = await backend.iterate_workspace(
             ctx,
-            existing_files=existing_files,
+            existing_files=prompt_files,
             instruction=instruction,
             target_files=focus_set,
         )

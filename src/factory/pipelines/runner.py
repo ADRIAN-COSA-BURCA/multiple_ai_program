@@ -12,7 +12,7 @@ from factory.db.models import Artifact, Run, Task
 from factory.ingestion import intake_repository, render_repo_map, scan_repository
 from factory.llm.base import LLMClient
 from factory.orchestrator import FactoryOrchestrator, OrchestratorState, TaskStep
-from factory.pipelines.build_new import BUILD_NEW_STEPS, build_registry
+from factory.pipelines.build_new import BUILD_NEW_STEPS, STATIC_BUILD_STEPS, build_registry
 from factory.pipelines.ingest_existing import INGEST_EXISTING_STEPS
 from factory.schemas.common import ArtifactType, RunMode, RunStatus
 from factory.tools import (
@@ -24,7 +24,11 @@ from factory.tools import (
     detect_media_requests,
 )
 from factory.tools.themes import ThemeConfig, inject_theme_preset, load_run_theme_config
-from factory.tools.vault import VaultTool, seed_builtin_vault_packs
+from factory.tools.vault import (
+    VaultTool,
+    is_static_website_prompt,
+    seed_builtin_vault_packs,
+)
 from factory.tools.workspace import resolve_run_workspace_path
 
 logger = logging.getLogger(__name__)
@@ -34,8 +38,10 @@ class PipelineNotAvailableError(ValueError):
     """Raised when a run mode has no pipeline yet."""
 
 
-def steps_for(mode: str) -> list[TaskStep]:
+def steps_for(mode: str, *, prompt: str = "") -> list[TaskStep]:
     if mode == RunMode.BUILD_NEW.value:
+        if prompt and is_static_website_prompt(prompt):
+            return STATIC_BUILD_STEPS
         return BUILD_NEW_STEPS
     if mode == RunMode.INGEST_EXISTING.value:
         return INGEST_EXISTING_STEPS
@@ -93,7 +99,7 @@ async def execute_run(
     if run is None:
         raise LookupError(f"Run not found: {run_id}")
 
-    steps = steps_for(run.mode)
+    steps = steps_for(run.mode, prompt=run.prompt)
     ws_root = resolve_run_workspace_path(
         workspaces_dir, run_id, target_dir=run.target_dir
     )

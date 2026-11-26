@@ -1,0 +1,137 @@
+"""Tests for Phase 1 Static Website Optimization Suite (fast-track, Vault selection, iterate pruning)."""
+
+from __future__ import annotations
+
+import pytest
+
+from factory.agents.base import AgentContext
+from factory.agents.frontend import FrontendAgent
+from factory.llm.fake import FakeLLMClient
+from factory.pipelines.build_new import BUILD_NEW_STEPS, STATIC_BUILD_STEPS
+from factory.pipelines.iterate import _prune_vault_library_files
+from factory.pipelines.runner import steps_for
+from factory.tools.vault import (
+    VaultTool,
+    is_static_website_prompt,
+    seed_builtin_vault_packs,
+)
+
+
+def test_is_static_website_prompt_detection():
+    # Pure static websites -> True
+    assert is_static_website_prompt(
+        "Build a static company website for a dental clinic with About, Services, FAQ, and Contact pages"
+    )
+    assert is_static_website_prompt(
+        "Create a responsive HTML5/CSS3 portfolio website with light/dark theme and gallery"
+    )
+    assert is_static_website_prompt(
+        "Build a landing page for an artisan bakery with opening hours and menu"
+    )
+
+    # Full-stack, SPA, backend, auth, mobile -> False
+    assert not is_static_website_prompt(
+        "Build a full-stack SaaS web application with FastAPI, MySQL, and user login"
+    )
+    assert not is_static_website_prompt(
+        "Create a Next.js e-commerce store with Stripe checkout"
+    )
+    assert not is_static_website_prompt(
+        "Build a PHP Laravel portal with PostgreSQL database"
+    )
+    assert not is_static_website_prompt(
+        "Build an Android Kotlin Compose mobile app"
+    )
+
+
+def test_steps_for_selects_static_fast_track_vs_full_pipeline():
+    static_steps = steps_for(
+        "build_new",
+        prompt="Build a static restaurant website with menu, location hours, and contact page",
+    )
+    assert static_steps == STATIC_BUILD_STEPS
+    assert len(static_steps) == 4
+
+    full_steps = steps_for(
+        "build_new",
+        prompt="Build a FastAPI and React SaaS web application with authentication",
+    )
+    assert full_steps == BUILD_NEW_STEPS
+    assert len(full_steps) == 8
+
+    # Backwards-compatible default (no prompt) returns full pipeline
+    assert steps_for("build_new") == BUILD_NEW_STEPS
+
+
+@pytest.mark.asyncio
+async def test_static_vault_selection_raises_cap_and_deduplicates_legacy_css(db_session):
+    await seed_builtin_vault_packs(db_session)
+    tool = VaultTool(db_session)
+
+    matched = await tool.select_relevant_entries(
+        "Build a static agency website with a hero, bento features, pricing table, FAQ accordion, "
+        "about team page, contact hub page, legal privacy disclaimer page, and cookie consent banner"
+    )
+    slugs = [e.slug for e in matched]
+
+    # Expanded cap (up to 14) lets all core static packs + requested pages load at 0 tokens
+    assert len(slugs) > 6
+    assert len(slugs) <= 14
+    assert "master-universal-design-system" in slugs
+    assert "modern-css-design-system" not in slugs  # deduplicated
+    assert "ui-static-header-footer" in slugs
+    assert "ui-theme-switcher" in slugs
+    assert "page-contact-hub" in slugs
+    assert "page-about-team" in slugs
+    assert "page-legal-docs" in slugs
+
+
+def test_frontend_agent_enforces_vault_first_composition_prompt():
+    agent = FrontendAgent(FakeLLMClient())
+    ctx = AgentContext(
+        run_id="r1",
+        task_id="t1",
+        project_name="dental-clinic",
+        prompt="Build a static dental clinic website",
+        task_title="Assemble static site",
+        task_description="Compose HTML pages",
+        prior_artifacts={"vault_manifest": "# Pre-Built Vault Assets\n- master.css\n"},
+    )
+    user_prompt = agent.build_user_prompt(ctx)
+    assert "VAULT-FIRST COMPOSITION" in user_prompt
+    assert "do NOT rewrite, duplicate, or re-emit" in agent.system_prompt
+
+
+def test_iterate_prunes_untouched_vault_library_files_for_cheap_updates():
+    workspace_files = {
+        "frontend/index.html": "<html><body><h1>Old Title</h1></body></html>",
+        "frontend/contact.html": "<html><body><p>Old Phone</p></body></html>",
+        "frontend/assets/css/site-overrides.css": "body { padding: 0; }",
+        "frontend/assets/css/master.css": "/* 15000 chars of master css */" * 200,
+        "frontend/assets/css/static-header-footer.css": "/* 10000 chars */" * 200,
+        "frontend/assets/js/cookie-consent.js": "/* 10000 chars */" * 200,
+        "frontend/assets/images/icons.svg": "<svg></svg>",
+    }
+
+    # Copy-only edit -> prunes all untouched Vault CSS/JS/SVG libraries
+    pruned = _prune_vault_library_files(
+        workspace_files,
+        "Update the phone number on the contact page and change the hero headline",
+        focus_set=None,
+    )
+    assert "frontend/index.html" in pruned
+    assert "frontend/contact.html" in pruned
+    assert "frontend/assets/css/site-overrides.css" in pruned
+    assert "frontend/assets/css/master.css" not in pruned
+    assert "frontend/assets/css/static-header-footer.css" not in pruned
+    assert "frontend/assets/js/cookie-consent.js" not in pruned
+    assert "frontend/assets/images/icons.svg" not in pruned
+
+    # Explicitly naming a Vault file keeps it in context
+    pruned_named = _prune_vault_library_files(
+        workspace_files,
+        "Tweak the consent text inside cookie-consent.js",
+        focus_set=None,
+    )
+    assert "frontend/assets/js/cookie-consent.js" in pruned_named
+    assert "frontend/assets/css/master.css" not in pruned_named

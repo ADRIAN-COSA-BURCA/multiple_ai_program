@@ -64,11 +64,20 @@ _FILE_RULES = (
 
 _STATIC_RULES = (
     "STATIC / MARKETING / PORTFOLIO SITES:\n"
-    "- Files: frontend/index.html, frontend/assets/css/{tokens,base,layout,components}.css "
-    "(or frontend/styles.css for a tiny site), frontend/assets/js/ modules (or "
-    "frontend/app.js), frontend/robots.txt, frontend/sitemap.xml.\n"
-    "- Semantic HTML5, CSS Custom Properties as design tokens, mobile-first Grid/Flexbox, "
-    "WCAG AA contrast, keyboard navigation, alt text, and SEO/OpenGraph meta tags."
+    "- When Pre-Built Vault Assets are listed in 'Pre-Built Vault Assets & Adaptable Slots', "
+    "follow VAULT-FIRST COMPOSITION strictly: do NOT rewrite, duplicate, or re-emit any "
+    "already-injected CSS ('frontend/assets/css/*.css'), JS ('frontend/assets/js/*.js'), or "
+    "SVG ('frontend/assets/images/*.svg') files! They are already on disk.\n"
+    "- Instead, spend your tokens ONLY on composing & adapting the site's HTML pages "
+    "(e.g. frontend/index.html, frontend/about.html, frontend/contact.html, frontend/legal.html, "
+    "frontend/404.html) plus frontend/robots.txt and frontend/sitemap.xml, linking the "
+    "pre-injected assets in order: theme-init.js (first in <head>), master.css, theme-preset.css, "
+    "component CSS files, and component JS files (with defer before </body>).\n"
+    "- Replace ALL template placeholders ({{BRAND_NAME}}, {{CONTACT_EMAIL}}, etc.) with authentic, "
+    "specific copy tailored to the user's business. Only create a tiny "
+    "'frontend/assets/css/site-overrides.css' if small page-specific layout glue is needed.\n"
+    "- If NO Vault assets are present, create frontend/index.html, semantic HTML5, CSS Custom "
+    "Properties, mobile-first Grid/Flexbox, WCAG AA contrast, keyboard navigation, and SEO meta tags."
 )
 
 _INTERACTIVE_RULES = (
@@ -184,10 +193,18 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
                 "explaining that the UI lives in the mobile application module."
             )
         else:
-            directive = (
-                "Build the web UI under frontend/ following the blueprint below and the "
-                "exact API contract from the architecture and backend notes."
-            )
+            has_vault = bool(_artifact_text(ctx, "vault_manifest").strip())
+            if has_vault:
+                directive = (
+                    "Build the web UI under frontend/ using VAULT-FIRST COMPOSITION: link the "
+                    "pre-injected Vault CSS/JS/SVG files directly instead of rewriting them, and "
+                    "focus your output on the adapted HTML pages and any small custom glue needed."
+                )
+            else:
+                directive = (
+                    "Build the web UI under frontend/ following the blueprint below and the "
+                    "exact API contract from the architecture and backend notes."
+                )
         return (
             request_header(ctx)
             + "\n"
