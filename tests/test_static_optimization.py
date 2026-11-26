@@ -28,6 +28,12 @@ def test_is_static_website_prompt_detection():
     assert is_static_website_prompt(
         "Build a landing page for an artisan bakery with opening hours and menu"
     )
+    # Prompt Analyst enriched prompt mentioning Docker Nginx static hosting + "No backend"
+    assert is_static_website_prompt(
+        "## Architecture Tier Static Website (No backend, no server database). "
+        "## Hosting Target Local Docker Compose (Nginx alpine container serving static build artifacts). "
+        "## Data & Auth Auth mode: none."
+    )
 
     # Full-stack, SPA, backend, auth, mobile -> False
     assert not is_static_website_prompt(
@@ -100,6 +106,31 @@ def test_frontend_agent_enforces_vault_first_composition_prompt():
     user_prompt = agent.build_user_prompt(ctx)
     assert "VAULT-FIRST COMPOSITION" in user_prompt
     assert "do NOT rewrite, duplicate, or re-emit" in agent.system_prompt
+    assert 'type="module"' in agent.system_prompt
+    assert "align-items: stretch" in agent.system_prompt
+
+
+def test_theme_preset_overrides_legacy_purple_btn_primary_and_aligns_grids():
+    from factory.tools.themes import ThemeConfig, render_theme_preset_css
+
+    css, info = render_theme_preset_css(ThemeConfig(preset="warm-editorial"))
+    assert info.id == "warm-editorial"
+    assert ".btn-primary {" in css
+    assert "background: var(--primary) !important;" in css
+    assert "align-items: stretch;" in css
+    assert "#7c3aed" not in css
+
+
+@pytest.mark.asyncio
+async def test_vault_manifest_exposes_required_html_hooks(db_session, tmp_path):
+    await seed_builtin_vault_packs(db_session)
+    tool = VaultTool(db_session)
+    matched = await tool.select_relevant_entries(
+        "Build a static restaurant website with menu, opening hours, FAQ, and cookie consent"
+    )
+    summary = tool.inject_entries_into_workspace(tmp_path, matched)
+    assert "Required HTML Hooks (use verbatim):" in summary.manifest_markdown
+    assert "NEVER `type='module'`" in summary.manifest_markdown
 
 
 def test_iterate_prunes_untouched_vault_library_files_for_cheap_updates():

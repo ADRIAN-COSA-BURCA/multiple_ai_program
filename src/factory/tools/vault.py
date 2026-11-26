@@ -54,11 +54,16 @@ _STATIC_WEBSITE_POSITIVE_RE = re.compile(
 _DYNAMIC_APP_NEGATIVE_RE = re.compile(
     r"\b(fastapi|django|flask|express|nestjs|node\.?js|php|laravel|symfony|wordpress|"
     r"ruby|rails|golang|rust|spring\s*boot|postgres(?:ql)?|mysql|mariadb|mongodb|sqlite|"
-    r"redis|supabase|firebase|database|sql\b|orm\b|backend|rest\s*api|graphql|microservice|"
+    r"redis|supabase|firebase|sql\b|orm\b|rest\s*api|graphql|microservice|"
     r"authentication|login|sign\s*up|signup|register|jwt|oauth|rbac|user\s+accounts?|"
     r"admin\s+panel|crud\b|e-?commerce|checkout|stripe|shopping\s+cart|saas|"
     r"web\s*app(?:lication)?|full-?stack|next\.?js|nextjs|react|vue|svelte|angular|"
-    r"android|ios|flutter|react\s+native|mobile\s+app|docker|kubernetes)\b",
+    r"android|ios|flutter|react\s+native|mobile\s+app|kubernetes)\b",
+    re.IGNORECASE,
+)
+
+_EXPLICIT_STATIC_OVERRIDE_RE = re.compile(
+    r"\b(static\s+website|no\s+backend|no\s+server\s+database|zero\s+backend)\b",
     re.IGNORECASE,
 )
 
@@ -66,14 +71,17 @@ _DYNAMIC_APP_NEGATIVE_RE = re.compile(
 def is_static_website_prompt(prompt: str) -> bool:
     """Conservatively detect pure static HTML/CSS/JS websites (0 LLM tokens).
 
-    Returns True only when the prompt targets a static/brochure/marketing/portfolio
+    Returns True when the prompt targets a static/brochure/marketing/portfolio
     website AND contains zero backend, database, auth, SPA, or mobile signals.
+    Ignores static-hosting mentions like 'Docker Compose (Nginx alpine)'.
     """
     text = (prompt or "").strip()
     if not text:
         return False
     if _DYNAMIC_APP_NEGATIVE_RE.search(text):
         return False
+    if _EXPLICIT_STATIC_OVERRIDE_RE.search(text):
+        return True
     return bool(_STATIC_WEBSITE_POSITIVE_RE.search(text))
 
 
@@ -196,6 +204,34 @@ def _score_entry(
     return score
 
 
+_HTML_DATA_ATTR_RE = re.compile(r"\b(data-[a-z][a-z0-9-]*)\b")
+_HTML_ROOT_CLASS_RE = re.compile(r'class="([a-z]{2,5}-[a-z0-9-]+)')
+
+
+def _extract_html_hooks(files: dict[str, str]) -> tuple[list[str], list[str]]:
+    """Extract key prefixed CSS classes and data-* attributes from Vault HTML partials."""
+    classes: list[str] = []
+    data_attrs: list[str] = []
+    seen_c: set[str] = set()
+    seen_d: set[str] = set()
+    for path, content in sorted(files.items()):
+        if not path.lower().endswith(".html"):
+            continue
+        for cls in _HTML_ROOT_CLASS_RE.findall(content):
+            if cls not in seen_c:
+                seen_c.add(cls)
+                classes.append(f".{cls}")
+            if len(classes) >= 8:
+                break
+        for attr in _HTML_DATA_ATTR_RE.findall(content):
+            if attr not in seen_d:
+                seen_d.add(attr)
+                data_attrs.append(attr)
+            if len(data_attrs) >= 8:
+                break
+    return classes, data_attrs
+
+
 def render_vault_manifest(
     entries: Sequence[VaultEntry],
     injected_files: Sequence[str],
@@ -209,8 +245,9 @@ def render_vault_manifest(
         "",
         "The following battle-tested files were **already injected** into your workspace at 0 LLM tokens.",
         "**Rules for Builder Agents:**",
-        "- **Reuse** these files directly (import/link them); do NOT rewrite or duplicate them from scratch.",
-        "- **Preserve** the listed `tokens_used` CSS variables so the design system stays consistent.",
+        "- **Reuse** these files directly (import/link them with classic `<script src='...' defer></script>` — NEVER `type='module'` on static sites); do NOT rewrite or duplicate them from scratch.",
+        "- **Match** the exact CSS classes and `data-*` attributes from the injected partials/pages so pre-built CSS & JS controllers bind automatically.",
+        "- **Preserve** the listed `tokens_used` CSS variables so the active Theme Preset stays consistent.",
         "- **Adapt** ONLY the listed `adaptable_slots` to match this specific project's domain, brand, and routes.",
         "",
     ]
@@ -220,10 +257,14 @@ def render_vault_manifest(
         meta = parse_entry_metadata(entry)
         entry_files = sorted((entry.files or {}).keys())
         present_files = [f for f in entry_files if f in injected_set] or entry_files
+        html_classes, html_data_attrs = _extract_html_hooks(entry.files or {})
 
         lines.append(f"## [{entry.slug}] {entry.name}")
         lines.append(f"- **Tier / Stack:** `{meta.tier}` | `{', '.join(meta.stack) or entry.language}`")
         lines.append(f"- **Injected Files:** {', '.join(f'`{f}`' for f in present_files)}")
+        if html_classes or html_data_attrs:
+            hook_parts = [*(f"`{c}`" for c in html_classes), *(f"`{a}`" for a in html_data_attrs)]
+            lines.append(f"- **Required HTML Hooks (use verbatim):** {', '.join(hook_parts)}")
         if meta.dependencies:
             lines.append(f"- **Dependencies:** {', '.join(f'`{d}`' for d in meta.dependencies)}")
         if meta.tokens_used:
