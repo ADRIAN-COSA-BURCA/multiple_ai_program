@@ -86,6 +86,10 @@ _BROKEN_SCRIPT_TAG_RE = re.compile(
     r"<script\b[^>]*\bsrc=['\"]([^'\"]+)['\"][^>]*>\s*</script>[ \t]*\r?\n?",
     re.IGNORECASE,
 )
+_BROKEN_LINK_TAG_RE = re.compile(
+    r"<link\b[^>]*\bhref=['\"]([^'\"]+)['\"][^>]*/?>[ \t]*\r?\n?",
+    re.IGNORECASE,
+)
 
 
 def auto_heal_static_site(workspace_root: Path) -> list[str]:
@@ -121,6 +125,27 @@ def auto_heal_static_site(workspace_root: Path) -> list[str]:
             return m.group(0)
 
         content = _BROKEN_SCRIPT_TAG_RE.sub(_drop_broken_script, content)
+
+        # 1b. Fix common 'assets/css/styles.css' -> 'css/styles.css' typo and drop broken local <link> tags
+        if (
+            "assets/css/styles.css" in content
+            and not (frontend_dir / "assets" / "css" / "styles.css").is_file()
+            and (frontend_dir / "css" / "styles.css").is_file()
+        ):
+            content = content.replace("assets/css/styles.css", "css/styles.css")
+
+        def _drop_broken_link(m: re.Match[str]) -> str:
+            ref = m.group(1).strip()
+            if not ref or ref.startswith(("http://", "https://", "//", "data:", "mailto:", "tel:", "#")):
+                return m.group(0)
+            clean_path = ref.split("?", 1)[0].split("#", 1)[0].lstrip("/")
+            if clean_path and not (frontend_dir / clean_path).is_file():
+                # Never drop canonical html links; only drop broken local asset <link>s (css/svg/png/ico)
+                if clean_path.endswith((".css", ".svg", ".png", ".ico", ".jpg", ".jpeg", ".webp")):
+                    return ""
+            return m.group(0)
+
+        content = _BROKEN_LINK_TAG_RE.sub(_drop_broken_link, content)
 
         # 2. Inject missing Vault CSS links into <head> and JS scripts before </body>
         missing_css: list[str] = []

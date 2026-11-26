@@ -92,12 +92,16 @@ class QAVerifierAgent(BaseAgent[_UnusedQASchema]):
                 if not rel.startswith(("docs/", ".pytest_cache/", "__pycache__/"))
                 and not rel.endswith((".db", ".sqlite3", ".pyc"))
             }
-            repair_res = await self._backend.repair(
-                ctx,
-                existing_files=existing_files,
-                test_output=result.combined_output or result.summary,
-                attempt=repair_num,
-            )
+            try:
+                repair_res = await self._backend.repair(
+                    ctx,
+                    existing_files=existing_files,
+                    test_output=result.combined_output or result.summary,
+                    attempt=repair_num,
+                )
+            except ValueError:
+                # Patch mismatch on this attempt — continue to next repair attempt gracefully
+                continue
             total_usage = total_usage + repair_res.usage
 
             for spec in repair_res.artifacts:
