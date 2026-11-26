@@ -32,6 +32,26 @@ _EMPTY_THEME_SLOT_RE = re.compile(
     r"<div\b[^>]*data-theme-switcher-slot[^>]*>\s*</div>", re.IGNORECASE
 )
 
+# Map Vault HTML markers -> (required_css_relpath, optional_required_js_relpath).
+# If the HTML uses the Vault marker and the asset file exists in frontend/, the HTML MUST link it.
+_VAULT_ASSET_REQUIREMENTS: tuple[tuple[str, str, str | None], ...] = (
+    ("shf-header", "assets/css/static-header-footer.css", "assets/js/static-header-footer.js"),
+    ("ts-switcher", "assets/css/theme-switcher.css", "assets/js/theme-switcher.js"),
+    ("bh-hero", "assets/css/bento-hero-pack.css", None),
+    ("bh-bento-grid", "assets/css/bento-hero-pack.css", None),
+    ("sm-menu", "assets/css/service-menu-list.css", "assets/js/service-menu-list.js"),
+    ("fg-section", "assets/css/filterable-grid.css", "assets/js/filterable-grid.js"),
+    ("lc-carousel", "assets/css/lightbox-carousel.css", "assets/js/lightbox-carousel.js"),
+    ("faq-section", "assets/css/faq-accordion.css", "assets/js/faq-accordion.js"),
+    ("cc-root", "assets/css/cookie-consent.css", "assets/js/cookie-consent.js"),
+    ("cf-form", "assets/css/validated-contact-form.css", "assets/js/validated-contact-form.js"),
+    ("pat-main", "assets/css/page-about-team.css", "assets/js/page-about-team.js"),
+    ("pch-grid", "assets/css/page-contact-hub.css", "assets/js/page-contact-hub.js"),
+    ("pld-main", "assets/css/page-legal-docs.css", "assets/js/page-legal-docs.js"),
+    ("psf-main", "assets/css/page-status-fallback.css", "assets/js/page-status-fallback.js"),
+    ("lh-grid", "assets/css/location-hours.css", "assets/js/location-hours.js"),
+)
+
 
 @dataclass(frozen=True, slots=True)
 class StaticCheckResult:
@@ -196,5 +216,20 @@ def verify_static_site(workspace_root: Path) -> StaticCheckResult:
                 f"{rel}: References 'assets/images/icons.svg' which is missing on disk (and blocked over file://). "
                 "Use compact inline '<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" ...><path .../></svg>' icons."
             )
+
+        # 5. Verify every Vault component used in the HTML actually links its CSS & JS files
+        for marker, req_css, req_js in _VAULT_ASSET_REQUIREMENTS:
+            if marker not in content:
+                continue
+            if (frontend_dir / req_css).is_file() and req_css not in content:
+                issues.append(
+                    f"{rel}: Uses Vault class '{marker}' but forgot to link '{req_css}' in <head> "
+                    f"(add <link rel=\"stylesheet\" href=\"{req_css}\">)."
+                )
+            if req_js and (frontend_dir / req_js).is_file() and req_js not in content:
+                issues.append(
+                    f"{rel}: Uses Vault class '{marker}' but forgot to load '{req_js}' "
+                    f"(add <script src=\"{req_js}\" defer></script>)."
+                )
 
     return StaticCheckResult(passed=len(issues) == 0, issues=issues)

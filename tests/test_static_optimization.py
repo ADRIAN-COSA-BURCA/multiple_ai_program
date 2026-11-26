@@ -441,6 +441,19 @@ def test_static_verifier_catches_truncated_html_and_missing_planned_pages(tmp_pa
     assert "frontend/about.html" in joined
     assert "frontend/contact.html" in joined
 
+    # Also verify missing Vault stylesheet link (e.g. shf-header without static-header-footer.css)
+    (fe / "assets" / "css").mkdir(parents=True, exist_ok=True)
+    (fe / "assets" / "css" / "static-header-footer.css").write_text(".shf-header{}", encoding="utf-8")
+    (fe / "index.html").write_text(
+        '<!doctype html><html><head><title>Mar Azul</title></head><body>'
+        '<header class="shf-header"><div class="shf-header-inner"></div></header>'
+        '</body></html>',
+        encoding="utf-8",
+    )
+    res2 = verify_static_site(tmp_path)
+    assert not res2.passed
+    assert "forgot to link 'assets/css/static-header-footer.css'" in "\n".join(res2.issues)
+
 
 def test_vault_selector_prioritizes_page_blueprints_and_excludes_irrelevant_packs():
     from types import SimpleNamespace
