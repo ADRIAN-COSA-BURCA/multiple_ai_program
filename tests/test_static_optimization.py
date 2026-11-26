@@ -481,3 +481,96 @@ def test_vault_selector_prioritizes_page_blueprints_and_excludes_irrelevant_pack
     assert about_score > menu_score + 20
     assert contact_score > menu_score + 20
     assert filter_score > compare_score + 20
+
+
+@pytest.mark.asyncio
+async def test_frontend_agent_chunks_multipage_static_site_into_focused_passes():
+    from factory.agents.backend import GeneratedFile
+    from factory.agents.frontend import FrontendAgent, FrontendOutput
+    from factory.llm.base import LLMClient, LLMResponse, LLMUsage
+
+    calls: list[str] = []
+
+    class _ChunkedMockLLM(LLMClient):
+        provider = "mock"
+        model = "mock-4.1"
+
+        async def generate(self, messages, *, response_schema=None, temperature=0.2, max_tokens=None):
+            user_text = messages[-1].content
+            calls.append(user_text)
+            idx = len(calls)
+            if idx == 1:
+                files = [
+                    GeneratedFile(
+                        path="frontend/index.html",
+                        content=(
+                            '<!doctype html><html><body>'
+                            '<header class="shf-header">CANONICAL-MAR-AZUL-HEADER</header>'
+                            '<main>Home</main>'
+                            '<footer class="shf-footer">CANONICAL-MAR-AZUL-FOOTER</footer>'
+                            '</body></html>'
+                        ),
+                    ),
+                    GeneratedFile(path="frontend/assets/css/site-overrides.css", content="body{}\n"),
+                ]
+            elif idx == 2:
+                files = [
+                    GeneratedFile(path="frontend/about.html", content="<html><body>About</body></html>"),
+                    GeneratedFile(path="frontend/contact.html", content="<html><body>Contact</body></html>"),
+                ]
+            else:
+                files = [
+                    GeneratedFile(path="frontend/legal.html", content="<html><body>Legal</body></html>"),
+                    GeneratedFile(path="frontend/404.html", content="<html><body>404</body></html>"),
+                ]
+            return LLMResponse(
+                content="{}",
+                parsed=FrontendOutput(
+                    summary=f"Pass {idx} complete",
+                    files=files,
+                    run_instructions="Open frontend/index.html",
+                ),
+                usage=LLMUsage(prompt_tokens=100, completion_tokens=50),
+                model=self.model,
+                provider=self.provider,
+            )
+
+    arch_md = (
+        "# Architecture\n\n"
+        "## Page-to-Vault Composition Map\n"
+        "| Page | Vault Packs | Sections & Required Hooks | Back to Home |\n"
+        "|---|---|---|---|\n"
+        "| `index.html` | `ui-static-header-footer` | Home | Home |\n"
+        "| `about.html` | `page-about-team` | About | Yes |\n"
+        "| `contact.html` | `page-contact-hub` | Contact | Yes |\n"
+        "| `legal.html` | `page-legal-docs` | Legal | Yes |\n"
+        "| `404.html` | `page-status-fallback` | 404 | Yes |\n"
+    )
+    ctx = AgentContext(
+        run_id="r1",
+        task_id="t1",
+        project_name="mar-azul-seafood",
+        prompt="Build a pure static HTML5/CSS3/Vanilla JS website for Mar Azul seafood restaurant (no backend, no database).",
+        task_title="Implement the frontend",
+        prior_artifacts={"architecture": arch_md, "vault_manifest": "# Vault"},
+    )
+    res = await FrontendAgent(_ChunkedMockLLM()).run(ctx)
+
+    # 5 pages split into 3 passes: [index], [about, contact], [legal, 404]
+    assert len(calls) == 3
+    assert "PASS 1 OF 3" in calls[0]
+    assert "PASS 2 OF 3" in calls[1]
+    assert "CANONICAL-MAR-AZUL-HEADER" in calls[1]
+    assert "CANONICAL-MAR-AZUL-FOOTER" in calls[1]
+    assert "PASS 3 OF 3" in calls[2]
+    assert res.usage.prompt_tokens == 300
+    assert res.usage.completion_tokens == 150
+    emitted = {a.path for a in res.artifacts}
+    assert {
+        "frontend/index.html",
+        "frontend/assets/css/site-overrides.css",
+        "frontend/about.html",
+        "frontend/contact.html",
+        "frontend/legal.html",
+        "frontend/404.html",
+    } <= emitted

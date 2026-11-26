@@ -27,6 +27,7 @@ from factory.agents.specialists import (
 )
 from factory.llm.base import LLMMessage, LLMUsage
 from factory.schemas.common import AgentRole, ArtifactType
+from factory.tools.vault import is_static_website_prompt
 
 FRONTEND_PREFIX = "frontend/"
 
@@ -36,6 +37,11 @@ _MOBILE_APP_RE = re.compile(
     re.IGNORECASE,
 )
 _WEB_UI_RE = re.compile(r"\b(next\.?js|vite|vue|svelte|html5?)\b", re.IGNORECASE)
+_ARCH_PAGE_RE = re.compile(r"^\|\s*`?([a-zA-Z0-9_-]+\.html)`?\s*\|", re.MULTILINE)
+_HTML_PAGE_MENTION_RE = re.compile(r"\b([a-zA-Z0-9_-]+\.html)\b", re.IGNORECASE)
+_HEADER_BLOCK_RE = re.compile(r"<header\b[^>]*>.*?</header>", re.DOTALL | re.IGNORECASE)
+_DRAWER_BLOCK_RE = re.compile(r"<aside\b[^>]*shf-drawer[^>]*>.*?</aside>", re.DOTALL | re.IGNORECASE)
+_FOOTER_BLOCK_RE = re.compile(r"<footer\b[^>]*>.*?</footer>", re.DOTALL | re.IGNORECASE)
 
 
 class FrontendOutput(BaseModel):
@@ -175,9 +181,10 @@ _AUTH_RULES = (
 
 _MEDIA_RULES = (
     "3-TIER VISUAL MEDIA & ASSET RULES:\n"
-    "- Tier 1 (Vault Vector Assets): For UI icons and decorative hero/card backgrounds, prefer the "
-    "pre-injected local SVGs under 'assets/images/icons.svg' (<svg><use href=\"assets/images/icons.svg#icon-...\"></use></svg>), "
-    "'assets/images/hero-mesh.svg', and 'assets/images/placeholder-card.svg'.\n"
+    "- Tier 1 (Vault Vector Assets): For UI icons, ALWAYS use compact inline '<svg width=\"18\" "
+    "height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" "
+    "aria-hidden=\"true\"><path .../></svg>' (100% file:// compatible). For decorative hero/card "
+    "backgrounds and fallbacks, use 'assets/images/hero-mesh.svg' and 'assets/images/placeholder-card.svg'.\n"
     "- Tier 2 (Curated High-Res Photography): When real themed photos improve a marketing, "
     "e-commerce, portfolio, restaurant, travel, or gallery UI, use stable Unsplash URLs "
     "(https://images.unsplash.com/photo-... with '?auto=format&fit=crop&w=1200&q=80'), descriptive "
@@ -225,10 +232,151 @@ def _is_android_project(ctx: AgentContext) -> bool:
     return bool(_MOBILE_APP_RE.search(f"{ctx.prompt} {design}"))
 
 
+def _extract_planned_static_pages(ctx: AgentContext) -> list[str]:
+    """Return ordered standalone HTML pages when building a multi-page static site, else []."""
+    if _is_android_project(ctx):
+        return []
+    combined = f"{ctx.prompt}\n{_artifact_text(ctx, 'architecture')}"
+    if not is_static_website_prompt(combined):
+        return []
+
+    arch = _artifact_text(ctx, "architecture")
+    pages: list[str] = []
+    if "## Page-to-Vault Composition Map" in arch:
+        section = arch.split("## Page-to-Vault Composition Map", 1)[1].split("\n## ", 1)[0]
+        for pg in _ARCH_PAGE_RE.findall(section):
+            low = pg.lower()
+            if low not in pages:
+                pages.append(low)
+
+    if len(pages) < 3:
+        for pg in _HTML_PAGE_MENTION_RE.findall(combined):
+            low = pg.lower()
+            if low not in pages:
+                pages.append(low)
+
+    # Ensure index.html is always generated first
+    if "index.html" in pages:
+        pages = ["index.html"] + [p for p in pages if p != "index.html"]
+    return pages if len(pages) >= 3 else []
+
+
+def _extract_shared_shell_snippet(index_html: str) -> str:
+    """Extract canonical header, mobile drawer, and footer from index.html for secondary pages."""
+    parts: list[str] = []
+    for label, pattern in (
+        ("Canonical Header", _HEADER_BLOCK_RE),
+        ("Canonical Mobile Drawer", _DRAWER_BLOCK_RE),
+        ("Canonical Footer", _FOOTER_BLOCK_RE),
+    ):
+        m = pattern.search(index_html)
+        if m:
+            parts.append(f"### {label}\n```html\n{m.group(0)[:4500]}\n```")
+    return "\n\n".join(parts)
+
+
 class FrontendAgent(BaseAgent[FrontendOutput]):
     role = AgentRole.FRONTEND
     output_schema = FrontendOutput
     system_prompt = _SYSTEM_PROMPT
+
+    async def run(self, ctx: AgentContext) -> AgentResult:
+        """Generate frontend files; chunk multi-page static sites across focused passes.
+
+        Generating 5 full HTML pages in a single JSON call can exceed OpenAI/Gemini
+        16K-32K output token limits. Splitting into Pass 1 (index.html + site-overrides.css)
+        followed by 2-page batches reusing the exact canonical header/footer eliminates
+        truncation while guaranteeing 100% identical navigation across all pages.
+        """
+        planned_pages = _extract_planned_static_pages(ctx)
+        if len(planned_pages) < 3:
+            return await super().run(ctx)
+
+        base_system = self.get_system_prompt(ctx)
+        base_user = self.build_user_prompt(ctx)
+        total_usage = LLMUsage()
+        collected_files: list[GeneratedFile] = []
+        run_instructions = ""
+        summaries: list[str] = []
+
+        # Pass 1: Home page (index.html) + optional site-overrides.css / app.js
+        first_page = planned_pages[0]
+        pass1_user = (
+            f"{base_user}\n\n"
+            f"## MULTI-PAGE GENERATION — PASS 1 OF {1 + (len(planned_pages) - 1 + 1) // 2}\n"
+            f"Generate ONLY `frontend/{first_page}` and `frontend/assets/css/site-overrides.css` "
+            f"(plus optional `frontend/assets/js/app.js` only if custom glue is needed). "
+            f"Do NOT emit the other HTML pages yet ({', '.join(planned_pages[1:])}) — they will "
+            f"be generated in the next pass using your exact header and footer from `{first_page}`."
+        )
+        resp1 = await self.llm.generate(
+            [
+                LLMMessage(role="system", content=base_system),
+                LLMMessage(role="user", content=pass1_user),
+            ],
+            response_schema=FrontendOutput,
+            temperature=self.temperature,
+        )
+        if resp1.parsed is None:
+            raise RuntimeError("FrontendAgent pass 1 did not return structured FrontendOutput")
+        total_usage = total_usage + resp1.usage
+        collected_files.extend(resp1.parsed.files)
+        summaries.append(resp1.parsed.summary)
+        run_instructions = resp1.parsed.run_instructions
+
+        index_content = next(
+            (
+                f.content
+                for f in resp1.parsed.files
+                if normalize_output_path(f.path).lower() == f"frontend/{first_page}"
+            ),
+            "",
+        )
+        shared_shell = _extract_shared_shell_snippet(index_content)
+
+        # Remaining passes: 2 secondary pages per pass
+        remaining = planned_pages[1:]
+        batches = [remaining[i : i + 2] for i in range(0, len(remaining), 2)]
+        total_passes = 1 + len(batches)
+        for batch_idx, batch_pages in enumerate(batches, start=2):
+            target_list = ", ".join(f"`frontend/{pg}`" for pg in batch_pages)
+            shell_block = (
+                f"\n## Canonical Header, Drawer & Footer from `{first_page}` "
+                f"(COPY VERBATIM into every page below so navigation is 100% identical)\n"
+                f"{shared_shell}\n"
+                if shared_shell
+                else ""
+            )
+            pass_user = (
+                f"{base_user}\n"
+                f"{shell_block}\n"
+                f"## MULTI-PAGE GENERATION — PASS {batch_idx} OF {total_passes}\n"
+                f"Generate ONLY these standalone HTML page(s): {target_list}.\n"
+                f"Do NOT re-emit `frontend/{first_page}`, `site-overrides.css`, or any already-injected "
+                f"Vault CSS/JS files. Include the exact canonical header/footer above, a visible "
+                f"'← Back to Home' link to `index.html`, and `<link rel=\"stylesheet\" href=\"assets/css/site-overrides.css\">`."
+            )
+            resp_n = await self.llm.generate(
+                [
+                    LLMMessage(role="system", content=base_system),
+                    LLMMessage(role="user", content=pass_user),
+                ],
+                response_schema=FrontendOutput,
+                temperature=self.temperature,
+            )
+            if resp_n.parsed is None:
+                raise RuntimeError(
+                    f"FrontendAgent pass {batch_idx} did not return structured FrontendOutput"
+                )
+            total_usage = total_usage + resp_n.usage
+            collected_files.extend(resp_n.parsed.files)
+
+        merged_output = FrontendOutput(
+            summary=summaries[0] if summaries else "Generated multi-page static website.",
+            files=collected_files,
+            run_instructions=run_instructions or "Open frontend/index.html in a browser.",
+        )
+        return self.to_result(merged_output, total_usage)
 
     def get_system_prompt(self, ctx: AgentContext) -> str:
         text = f"{ctx.prompt} {_artifact_text(ctx, 'architecture')} {_artifact_text(ctx, 'tasks')}"
