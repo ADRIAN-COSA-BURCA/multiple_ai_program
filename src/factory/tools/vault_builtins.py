@@ -832,7 +832,7 @@ BUILTIN_VAULT_PACKS: list[dict] = [
         "interface_contract": (
             "Frontend already has 'frontend/css/styles.css' loaded with the Master Design System:\n"
             "- Grid & Layout: <div class='container'>, <div class='grid'>, <div class='grid-2'>, <div class='grid-3'>\n"
-            "- Navbar: <header class='navbar'><div class='brand'>Logo</div><button class='nav-toggle'>☰</button><nav class='nav-links'><a>...</a></nav></header>\n"
+            "- Navbar: (Use 'ui-static-header-footer' .shf-header/.shf-footer when injected; otherwise <header class='navbar'><div class='brand'>Logo</div><button class='nav-toggle'>☰</button><nav class='nav-links'><a>...</a></nav></header>)\n"
             "- Buttons: <button class='btn btn-primary'>, <button class='btn btn-secondary'>, <button class='btn btn-accent'>, <button class='btn btn-danger'>\n"
             "- Cards: <div class='card'>...</div>, <div class='stat-card stat-card-yellow'><div class='stat-number'>...</div></div>\n"
             "- Forms: <div class='form-group'><label>...</label><input class='form-control' /></div>\n"

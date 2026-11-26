@@ -162,6 +162,65 @@ def test_frontend_agent_deduplicates_duplicate_file_paths():
     assert index_art.content == "<html>full complete homepage</html>"
 
 
+def test_static_verifier_catches_vault_hook_and_file_protocol_bugs(tmp_path):
+    from factory.tools.static_verifier import verify_static_site
+
+    fe = tmp_path / "frontend"
+    (fe / "assets/css").mkdir(parents=True)
+    (fe / "assets/js").mkdir(parents=True)
+    (fe / "assets/css/static-header-footer.css").write_text("", encoding="utf-8")
+    (fe / "assets/js/cookie-consent.js").write_text("", encoding="utf-8")
+
+    # Broken site with all common regressions
+    (fe / "index.html").write_text(
+        '<link rel="stylesheet" href="assets/css/static-header-footer.css">'
+        '<div class="shf-inner"></div>'
+        '<article class="bh-card" data-bh-span="col-2"></article>'
+        '<div data-cc-root><button data-cc-accept>Accept</button></div>'
+        '<div data-sm-root><div class="sm-card">Item</div></div>'
+        '<div data-lh-root><li data-day="1">Mon</li></div>'
+        '<script type="module" src="assets/js/cookie-consent.js"></script>',
+        encoding="utf-8",
+    )
+    (fe / "about.html").write_text(
+        '<main><button data-pat-filter="all">All</button></main>',
+        encoding="utf-8",
+    )
+
+    bad = verify_static_site(tmp_path)
+    assert not bad.passed
+    joined = "\n".join(bad.issues)
+    assert 'type="module"' in joined
+    assert ".shf-header-inner" in joined
+    assert 'data-bh-span="2x2"' in joined
+    assert "data-cc-accept-all" in joined
+    assert "data-sm-item" in joined
+    assert "data-lh-day=" in joined
+    assert "data-pat-root" in joined
+    assert "missing a link back to 'index.html'" in joined
+
+    # Clean site passes with 0 issues
+    (fe / "index.html").write_text(
+        '<link rel="stylesheet" href="assets/css/static-header-footer.css">'
+        '<header class="shf-header"><div class="shf-header-inner"></div></header>'
+        '<article class="bh-card" data-bh-span="2x2"></article>'
+        '<div data-cc-root><button data-cc-accept-all>Accept</button></div>'
+        '<div data-sm-root><li data-sm-item data-sm-tags="vegan">Item</li></div>'
+        '<div data-lh-root><li data-lh-day="1" data-lh-open="09:00" data-lh-close="18:00">Mon</li></div>'
+        '<script src="assets/js/cookie-consent.js" defer></script>',
+        encoding="utf-8",
+    )
+    (fe / "about.html").write_text(
+        '<header><a href="index.html">Home</a></header>'
+        '<main data-pat-root><a href="index.html">Back to Home</a><button data-pat-filter="all">All</button></main>',
+        encoding="utf-8",
+    )
+
+    good = verify_static_site(tmp_path)
+    assert good.passed
+    assert good.issues == []
+
+
 def test_iterate_prunes_untouched_vault_library_files_for_cheap_updates():
     workspace_files = {
         "frontend/index.html": "<html><body><h1>Old Title</h1></body></html>",

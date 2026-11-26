@@ -9,6 +9,7 @@ from factory.agents.backend import BackendAgent
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
 from factory.llm.base import LLMClient, LLMUsage
 from factory.schemas.common import AgentRole, ArtifactType
+from factory.tools.static_verifier import verify_static_site
 from factory.tools.test_runner import TestRunResult, render_test_report, run_workspace_tests
 from factory.tools.workspace import WorkspaceTool
 
@@ -54,9 +55,26 @@ class QAVerifierAgent(BaseAgent[_UnusedQASchema]):
         total_usage = LLMUsage()
         patched_specs: dict[str, ArtifactSpec] = {}
 
-        result = await asyncio.to_thread(
-            run_workspace_tests, root, timeout_seconds=self._timeout_seconds
-        )
+        def _run_all_checks() -> TestRunResult:
+            res = run_workspace_tests(root, timeout_seconds=self._timeout_seconds)
+            static_check = verify_static_site(root)
+            if not static_check.passed:
+                merged_output = (
+                    f"{res.combined_output}\n\n{static_check.report_text}".strip()
+                    if res.combined_output
+                    else static_check.report_text
+                )
+                return TestRunResult(
+                    verdict="failed",
+                    passed=False,
+                    skipped=False,
+                    summary=static_check.summary,
+                    combined_output=merged_output,
+                    exit_code=1,
+                )
+            return res
+
+        result = await asyncio.to_thread(_run_all_checks)
         attempts.append(result)
 
         for repair_num in range(1, self._max_repair_attempts + 1):
@@ -83,9 +101,7 @@ class QAVerifierAgent(BaseAgent[_UnusedQASchema]):
                 workspace.write_text(spec.path, spec.content)
                 patched_specs[spec.path] = spec
 
-            result = await asyncio.to_thread(
-                run_workspace_tests, root, timeout_seconds=self._timeout_seconds
-            )
+            result = await asyncio.to_thread(_run_all_checks)
             attempts.append(result)
 
         report_md = render_test_report(attempts, list(patched_specs.keys()))

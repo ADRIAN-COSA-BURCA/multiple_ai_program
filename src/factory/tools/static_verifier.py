@@ -1,0 +1,121 @@
+"""Zero-token static website HTML/CSS/JS integrity & Vault-hook verifier.
+
+Catches common LLM assembly regressions in <5ms before a static site is delivered:
+1. `<script type="module">` (breaks when opened directly via file://)
+2. Broken local `<link href="...">` or `<script src="...">` asset paths
+3. Secondary pages (about.html, contact.html, legal.html, 404.html) missing a link back to index.html
+4. Mismatched Vault HTML hooks (`.shf-inner` instead of `.shf-header-inner`,
+   `data-bh-span="col-..."` instead of `"2x2"`/`"2x1"`, `data-cc-accept` instead of
+   `data-cc-accept-all`, `data-pat-filter` without `data-pat-root`, `data-sm-root`
+   without `data-sm-item`, `data-lh-root` with `data-day=` instead of `data-lh-day=`).
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+_SCRIPT_MODULE_RE = re.compile(r"<script\b[^>]*\btype\s*=\s*['\"]module['\"]", re.IGNORECASE)
+_ASSET_REF_RE = re.compile(
+    r"(?:<link\b[^>]*\bhref|<script\b[^>]*\bsrc)\s*=\s*['\"]([^'\"]+)['\"]",
+    re.IGNORECASE,
+)
+_INDEX_LINK_RE = re.compile(r"\bhref\s*=\s*['\"](?:\./|/)?index\.html(?:[#?][^'\"]*)?['\"]", re.IGNORECASE)
+
+
+@dataclass(frozen=True, slots=True)
+class StaticCheckResult:
+    passed: bool
+    issues: list[str] = field(default_factory=list)
+
+    @property
+    def summary(self) -> str:
+        if self.passed:
+            return "Static HTML/Vault integrity check passed."
+        return f"Static HTML/Vault integrity check found {len(self.issues)} issue(s)."
+
+    @property
+    def report_text(self) -> str:
+        if self.passed:
+            return "PASS: All static HTML/CSS/JS & Vault-hook integrity checks passed."
+        lines = ["FAIL: Static HTML/Vault integrity check found the following issues to fix:"]
+        lines.extend(f"- {issue}" for issue in self.issues)
+        return "\n".join(lines)
+
+
+def verify_static_site(workspace_root: Path) -> StaticCheckResult:
+    """Inspect top-level ``frontend/*.html`` files for broken assets, file:// blockers, and Vault hook mismatches."""
+    frontend_dir = workspace_root / "frontend"
+    if not frontend_dir.is_dir():
+        return StaticCheckResult(passed=True)
+
+    html_files = sorted(p for p in frontend_dir.glob("*.html") if p.is_file())
+    if not html_files:
+        return StaticCheckResult(passed=True)
+
+    issues: list[str] = []
+
+    for html_path in html_files:
+        rel = f"frontend/{html_path.name}"
+        content = html_path.read_text(encoding="utf-8", errors="replace")
+
+        # 1. Ban <script type="module"> on static sites (blocked by browsers on file://)
+        if _SCRIPT_MODULE_RE.search(content):
+            issues.append(
+                f"{rel}: Uses '<script type=\"module\">' which is blocked on file://. "
+                "Replace with classic '<script src=\"...\" defer></script>' (IIFE)."
+            )
+
+        # 2. Verify all local CSS/JS asset references exist on disk
+        for ref in _ASSET_REF_RE.findall(content):
+            clean_ref = ref.strip()
+            if not clean_ref or clean_ref.startswith(("http://", "https://", "//", "data:", "mailto:", "tel:", "#")):
+                continue
+            clean_path = clean_ref.split("?", 1)[0].split("#", 1)[0].lstrip("/")
+            if not clean_path or not (clean_path.endswith(".css") or clean_path.endswith(".js")):
+                continue
+            target = (frontend_dir / clean_path).resolve()
+            if not target.is_file():
+                issues.append(f"{rel}: Broken local asset reference '{clean_ref}' (file not found).")
+
+        # 3. Every secondary page must provide a clear link back to index.html
+        if html_path.name.lower() != "index.html":
+            if not _INDEX_LINK_RE.search(content):
+                issues.append(
+                    f"{rel}: Secondary page is missing a link back to 'index.html' "
+                    "(include Home in header nav and a '← Back to Home' link)."
+                )
+
+        # 4. Vault HTML hook integrity checks
+        if "shf-inner" in content and "shf-header-inner" not in content:
+            issues.append(
+                f"{rel}: Uses wrong class '.shf-inner'; static-header-footer.css requires '.shf-header-inner' and '<ul class=\"shf-nav-list\">'."
+            )
+
+        if 'data-bh-span="col-' in content:
+            issues.append(
+                f"{rel}: Uses invalid 'data-bh-span=\"col-...\"'; bento-hero-pack.css requires 'data-bh-span=\"2x2\"' or 'data-bh-span=\"2x1\"'."
+            )
+
+        if "data-cc-root" in content and "data-cc-accept-all" not in content and "data-cc-accept" in content:
+            issues.append(
+                f"{rel}: Uses 'data-cc-accept' instead of 'data-cc-accept-all' / 'data-cc-reject-all' required by cookie-consent.js."
+            )
+
+        if "data-pat-filter" in content and "data-pat-root" not in content:
+            issues.append(
+                f"{rel}: Uses 'data-pat-filter' without 'data-pat-root' on <main> (required by page-about-team.js)."
+            )
+
+        if "data-sm-root" in content and "data-sm-item" not in content:
+            issues.append(
+                f"{rel}: Uses 'data-sm-root' without 'data-sm-item' / 'data-sm-tags' on menu items (required by service-menu-list.js)."
+            )
+
+        if "data-lh-root" in content and 'data-day="' in content and "data-lh-day=" not in content:
+            issues.append(
+                f"{rel}: Uses 'data-day=\"...\"' inside 'data-lh-root'; location-hours.js requires 'data-lh-day=\"...\" data-lh-open=\"HH:MM\" data-lh-close=\"HH:MM\"'."
+            )
+
+    return StaticCheckResult(passed=len(issues) == 0, issues=issues)
