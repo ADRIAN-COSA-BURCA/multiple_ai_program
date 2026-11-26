@@ -412,6 +412,35 @@ def test_static_verifier_catches_root_relative_links_and_filterable_grid_hooks(t
     assert "data-fg-root" in joined
 
 
+def test_static_verifier_catches_truncated_html_and_missing_planned_pages(tmp_path):
+    from factory.tools.static_verifier import verify_static_site
+
+    (tmp_path / "docs").mkdir(parents=True)
+    (tmp_path / "docs" / "architecture.md").write_text(
+        "# Architecture\n\n"
+        "## Page-to-Vault Composition Map\n"
+        "| Page | Vault Packs | Sections & Required Hooks | Back to Home |\n"
+        "|---|---|---|---|\n"
+        "| `index.html` | `ui-static-header-footer` | Hero | Home |\n"
+        "| `about.html` | `page-about-team` | About | Yes |\n"
+        "| `contact.html` | `page-contact-hub` | Contact | Yes |\n",
+        encoding="utf-8",
+    )
+    fe = tmp_path / "frontend"
+    fe.mkdir(parents=True)
+    # Truncated mid-tag exactly like the discover_brasil regression
+    (fe / "index.html").write_text(
+        "<!DOCTYPE html><html><head><title>Test</title></head><body><header><div class=",
+        encoding="utf-8",
+    )
+    res = verify_static_site(tmp_path)
+    assert not res.passed
+    joined = "\n".join(res.issues)
+    assert "incomplete or truncated" in joined
+    assert "frontend/about.html" in joined
+    assert "frontend/contact.html" in joined
+
+
 def test_vault_selector_prioritizes_page_blueprints_and_excludes_irrelevant_packs():
     from types import SimpleNamespace
 

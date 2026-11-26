@@ -51,11 +51,14 @@ class GeminiLLMClient(LLMClient):
                 )
             )
 
-        config_kwargs: dict = {"temperature": temperature}
+        config_kwargs: dict = {
+            "temperature": temperature,
+            # Default to a generous output budget so thinking tokens + multi-page
+            # static HTML outputs never hit an 8192-token truncation ceiling.
+            "max_output_tokens": max_tokens if max_tokens is not None else 32768,
+        }
         if system_parts:
             config_kwargs["system_instruction"] = "\n\n".join(system_parts)
-        if max_tokens is not None:
-            config_kwargs["max_output_tokens"] = max_tokens
         if response_schema is not None:
             config_kwargs["response_mime_type"] = "application/json"
             config_kwargs["response_schema"] = response_schema
@@ -68,6 +71,15 @@ class GeminiLLMClient(LLMClient):
             )
         except Exception as exc:
             raise LLMError(f"Gemini API call failed: {exc}") from exc
+
+        candidates = getattr(raw, "candidates", None) or []
+        if candidates:
+            finish_reason = str(getattr(candidates[0], "finish_reason", "") or "").upper()
+            if "MAX_TOKENS" in finish_reason:
+                raise LLMError(
+                    f"Gemini response was truncated (finish_reason={finish_reason}). "
+                    "Retry or reduce output size."
+                )
 
         text = raw.text or ""
         usage_meta = getattr(raw, "usage_metadata", None)

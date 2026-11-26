@@ -26,6 +26,7 @@ _ROOT_REL_LINK_RE = re.compile(
     r"\b(?:href|src)\s*=\s*['\"](/[a-zA-Z0-9._/-]*\.(?:html|css|js|svg|png|jpg|jpeg|webp)|/)['\"]",
     re.IGNORECASE,
 )
+_ARCH_PAGE_ROW_RE = re.compile(r"^\|\s*`?([a-zA-Z0-9_-]+\.html)`?\s*\|", re.MULTILINE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,9 +61,34 @@ def verify_static_site(workspace_root: Path) -> StaticCheckResult:
 
     issues: list[str] = []
 
+    # 0. Verify all planned HTML pages from docs/architecture.md exist under frontend/
+    arch_path = workspace_root / "docs" / "architecture.md"
+    if arch_path.is_file():
+        arch_text = arch_path.read_text(encoding="utf-8", errors="replace")
+        if "## Page-to-Vault Composition Map" in arch_text:
+            section = arch_text.split("## Page-to-Vault Composition Map", 1)[1].split("\n## ", 1)[0]
+            planned_pages = sorted(set(_ARCH_PAGE_ROW_RE.findall(section)))
+            existing_names = {p.name.lower() for p in html_files}
+            missing_pages = [pg for pg in planned_pages if pg.lower() not in existing_names]
+            if missing_pages:
+                issues.append(
+                    "Missing planned HTML page(s) from Page-to-Vault Composition Map: "
+                    + ", ".join(f"frontend/{pg}" for pg in missing_pages)
+                    + ". Generate all planned standalone pages in full."
+                )
+
     for html_path in html_files:
         rel = f"frontend/{html_path.name}"
         content = html_path.read_text(encoding="utf-8", errors="replace")
+        lower_content = content.lower()
+
+        # 0b. Catch truncated / incomplete HTML documents (e.g. LLM cut off mid-tag)
+        if "<body" not in lower_content or "</body>" not in lower_content or "</html>" not in lower_content:
+            issues.append(
+                f"{rel}: HTML document is incomplete or truncated (missing <body>, </body>, or </html>). "
+                "Output the complete HTML page from <!DOCTYPE html> through </html>."
+            )
+            continue
 
         # 1. Ban <script type="module"> on static sites (blocked by browsers on file://)
         if _SCRIPT_MODULE_RE.search(content):
