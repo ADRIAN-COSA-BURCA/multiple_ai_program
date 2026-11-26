@@ -53,7 +53,22 @@ class OpenAILLMClient(LLMClient):
         temperature: float = 0.2,
         max_tokens: int | None = None,
     ) -> LLMResponse[T]:
-        payload_messages = [{"role": m.role, "content": m.content} for m in messages]
+        payload_messages: list[dict[str, Any]] = []
+        for m in messages:
+            if m.images:
+                content_parts: list[dict[str, Any]] = [{"type": "text", "text": m.content}]
+                for img in m.images:
+                    raw_b64 = img.data_base64.split(",", 1)[-1].strip()
+                    mime = img.mime_type or "image/png"
+                    content_parts.append(
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": f"data:{mime};base64,{raw_b64}"},
+                        }
+                    )
+                payload_messages.append({"role": m.role, "content": content_parts})
+            else:
+                payload_messages.append({"role": m.role, "content": m.content})
         body: dict[str, Any] = {
             "model": self.model,
             "messages": payload_messages,
@@ -76,7 +91,7 @@ class OpenAILLMClient(LLMClient):
             "Content-Type": "application/json",
         }
         try:
-            async with httpx.AsyncClient(timeout=120.0, transport=self._transport) as client:
+            async with httpx.AsyncClient(timeout=180.0, transport=self._transport) as client:
                 resp = await client.post(
                     f"{self._base_url}/chat/completions",
                     headers=headers,
@@ -90,9 +105,18 @@ class OpenAILLMClient(LLMClient):
 
         try:
             data = resp.json()
-            text = data["choices"][0]["message"]["content"] or ""
+            choice = data["choices"][0]
+            text = choice["message"]["content"] or ""
+            finish_reason = choice.get("finish_reason")
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise LLMError(f"OpenAI API returned unexpected payload: {exc}") from exc
+
+        if finish_reason == "length":
+            raise LLMError(
+                f"OpenAI ({self.model}) output was truncated at its max token limit "
+                f"(finish_reason='length', {len(text)} chars). Try model 'gpt-4.1' (32K output) "
+                "or retry so the agent produces more concise HTML."
+            )
 
         usage_raw = data.get("usage") or {}
         prompt_tokens = int(usage_raw.get("prompt_tokens", 0) or 0)

@@ -124,7 +124,12 @@ _STATIC_RULES = (
     "assets/css/theme-switcher.css (if present), assets/css/theme-preset.css, component CSS files, "
     "optional small assets/css/site-overrides.css; and component JS files with 'defer'.\n"
     "- Replace ALL template placeholders ({{BRAND_NAME}}, {{CONTACT_EMAIL}}, etc.) with authentic, "
-    "specific copy tailored to the user's business."
+    "specific copy tailored to the user's business.\n"
+    "- OUTPUT TOKEN BUDGET (CRITICAL FOR MULTI-PAGE SITES): Keep each standalone HTML page clean, "
+    "semantic, and concise (~120–240 lines per page; 6–10 menu/grid items max, 4–5 FAQs max, "
+    "concise 1–2 sentence descriptions, and compact 1-line inline SVG icons). NEVER emit bloated "
+    "inline CSS/JS blocks or duplicate already-injected Vault files — all 5 HTML pages MUST fit "
+    "comfortably inside one JSON response without hitting output token limits."
 )
 
 _INTERACTIVE_RULES = (
