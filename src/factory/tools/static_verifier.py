@@ -185,4 +185,16 @@ def verify_static_site(workspace_root: Path) -> StaticCheckResult:
                 "INSIDE '<div class=\"shf-theme-slot\" data-theme-switcher-slot>'."
             )
 
+        if "data-pld-root" in content and "pld-docs-container" in content:
+            issues.append(
+                f"{rel}: Uses non-existent class '.pld-docs-container'; page-legal-docs.css requires "
+                "'<section class=\"pld-content-section\"><div class=\"pld-container\"><div class=\"pld-layout\">...'."
+            )
+
+        if "assets/images/icons.svg#" in content and not (frontend_dir / "assets" / "images" / "icons.svg").is_file():
+            issues.append(
+                f"{rel}: References 'assets/images/icons.svg' which is missing on disk (and blocked over file://). "
+                "Use compact inline '<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" ...><path .../></svg>' icons."
+            )
+
     return StaticCheckResult(passed=len(issues) == 0, issues=issues)

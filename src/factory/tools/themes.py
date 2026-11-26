@@ -658,6 +658,19 @@ def render_theme_preset_css(config: ThemeConfig, *, prompt: str = "") -> tuple[s
         "  max-height: 24px;\n"
         "  flex-shrink: 0;\n"
         "}\n"
+        "/* Defensive legal document container spacing so panels never sit flush at screen edge */\n"
+        ".pld-docs-container, .pld-content-section > .pld-container {\n"
+        "  max-width: 72rem;\n"
+        "  margin-inline: auto;\n"
+        "  padding: 2rem 1.5rem 4rem;\n"
+        "}\n"
+        ".pld-doc-panel {\n"
+        "  background: var(--card-bg, var(--surface));\n"
+        "  border: 1px solid var(--border);\n"
+        "  border-radius: var(--radius-card, 14px);\n"
+        "  padding: 2rem 2.25rem;\n"
+        "  line-height: 1.75;\n"
+        "}\n"
     )
 
     css = (
