@@ -5,9 +5,12 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import logging
 import re
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -112,9 +115,12 @@ def _read_workspace_files(tool: WorkspaceTool) -> dict[str, str]:
     return out
 
 
-def check_iterate_preconditions(run: Run, workspaces_dir: Path) -> tuple[Path, str]:
-    """Validate that ``run`` is idle and has a materialized workspace ready for iteration."""
-    if run.status in {RunStatus.RUNNING.value, RunStatus.PENDING.value}:
+def check_iterate_preconditions(
+    run: Run, workspaces_dir: Path, *, allow_running: bool = False
+) -> tuple[Path, str]:
+    """Validate that ``run`` is idle (unless ``allow_running``) and has a materialized workspace."""
+    blocked = {RunStatus.PENDING.value} if allow_running else {RunStatus.RUNNING.value, RunStatus.PENDING.value}
+    if run.status in blocked:
         raise IteratePreconditionError(
             f"Cannot iterate on a run while its status is '{run.status}'."
         )
@@ -166,7 +172,9 @@ async def execute_iterate_run(
     workspace_root = resolve_run_workspace_path(
         workspaces_dir, run.id, target_dir=run.target_dir
     )
-    target_dir, path_prefix = check_iterate_preconditions(run, workspaces_dir)
+    target_dir, path_prefix = check_iterate_preconditions(
+        run, workspaces_dir, allow_running=True
+    )
     workspace = WorkspaceTool(workspace_root)
     target_tool = WorkspaceTool(target_dir)
 
@@ -198,6 +206,11 @@ async def execute_iterate_run(
         description=instruction.strip()[:2000],
         sequence=next_seq,
         status=TaskStatus.RUNNING.value,
+        result_summary=(
+            f"[Stage 1/4] Preparing workspace context and {len(llm_images)} screenshot(s)..."
+            if is_visual_rework
+            else "[Stage 1/4] Preparing workspace context and Vault blueprints..."
+        ),
         depends_on=[existing_tasks[-1].id] if existing_tasks else [],
         started_at=utcnow(),
     )
@@ -260,6 +273,11 @@ async def execute_iterate_run(
         )
         visual_diagnosis = ""
         if is_visual_rework:
+            iterate_task.result_summary = (
+                f"[Stage 2/4] Visual Rework Agent inspecting {len(llm_images)} screenshot(s) "
+                f"and {len(prompt_files)} workspace file(s)..."
+            )
+            await session.commit()
             await asyncio.to_thread(_save_rework_screenshots, workspace_root, llm_images)
             rework_agent = VisualReworkAgent(llm)
             result, visual_diagnosis = await rework_agent.rework(
@@ -270,6 +288,10 @@ async def execute_iterate_run(
                 target_files=focus_set,
             )
         else:
+            iterate_task.result_summary = (
+                f"[Stage 2/4] AI Engineer analyzing request across {len(prompt_files)} workspace file(s)..."
+            )
+            await session.commit()
             result = await backend.iterate_workspace(
                 ctx,
                 existing_files=prompt_files,
@@ -293,6 +315,31 @@ async def execute_iterate_run(
                 path=rel_art_path,
                 content=spec.content,
             )
+
+        if is_visual_rework and visual_diagnosis:
+            rework_md = (
+                f"# Visual Rework Report\n\n"
+                f"**User Request:** {instruction.strip()}\n\n"
+                f"**Screenshots Attached:** {len(llm_images)}\n\n"
+                f"## Visual Diagnosis\n\n{visual_diagnosis.strip()}\n\n"
+                f"## Patched Files ({len(updated_paths)})\n\n"
+                + "\n".join(f"- `{p}`" for p in sorted(set(updated_paths)))
+                + "\n"
+            )
+            await artifact_store.save(
+                run_id=run.id,
+                task_id=iterate_task.id,
+                name="visual_rework_report",
+                artifact_type=ArtifactType.MARKDOWN,
+                path="docs/visual_rework_report.md",
+                content=rework_md,
+            )
+
+        iterate_task.result_summary = (
+            f"[Stage 3/4] Applied patches to {len(updated_paths)} file(s). "
+            f"Running static HTML/CSS/JS & test verification..."
+        )
+        await session.commit()
 
         # Verify in isolated runner + zero-token static HTML/Vault integrity check
         def _run_iterate_checks() -> TestRunResult:
@@ -320,6 +367,11 @@ async def execute_iterate_run(
         for repair_idx in range(1, max_repair_attempts + 1):
             if current_res.passed or current_res.verdict == "not_run" or current_res.skipped:
                 break
+            iterate_task.result_summary = (
+                f"[Stage 3/4] Verification failed — self-healing attempt "
+                f"{repair_idx}/{max_repair_attempts}..."
+            )
+            await session.commit()
             current_files = await asyncio.to_thread(_read_workspace_files, target_tool)
             repair_res = await backend.repair(
                 ctx,
@@ -366,11 +418,16 @@ async def execute_iterate_run(
         run.completion_tokens += total_usage.completion_tokens
         run.estimated_cost_usd += total_usage.estimated_cost_usd
 
+        diag_note = (
+            f" Diagnosis: {visual_diagnosis.strip()[:220]}"
+            if is_visual_rework and visual_diagnosis.strip()
+            else ""
+        )
         if final_res.verdict == "passed":
             iterate_task.status = TaskStatus.COMPLETED.value
             iterate_task.result_summary = (
-                f"Applied changes to {len(updated_paths)} file(s); verification passed "
-                f"({final_res.summary})."
+                f"[Stage 4/4] Applied changes to {len(updated_paths)} file(s); verification passed "
+                f"({final_res.summary}).{diag_note}"
             )
             run.status = RunStatus.COMPLETED.value
         elif final_res.verdict == "not_run":
@@ -382,15 +439,15 @@ async def execute_iterate_run(
             else:
                 iterate_task.status = TaskStatus.COMPLETED.value
                 iterate_task.result_summary = (
-                    f"Applied changes to {len(updated_paths)} file(s); no offline test suite "
-                    f"for automated verification ({reason})."
+                    f"[Stage 4/4] Applied changes to {len(updated_paths)} file(s); static verification "
+                    f"passed ({reason}).{diag_note}"
                 )
                 run.status = RunStatus.COMPLETED.value
         else:
             iterate_task.status = TaskStatus.FAILED.value
             iterate_task.result_summary = (
                 f"Applied changes to {len(updated_paths)} file(s), but verification failed "
-                f"({final_res.summary})."
+                f"({final_res.summary}).{diag_note}"
             )
             run.status = RunStatus.FAILED.value
 
@@ -433,7 +490,7 @@ async def execute_iterate_run_in_background(
 ) -> None:
     """Background task entry point for ``POST /runs/{run_id}/iterate``."""
     async with session_factory() as session:
-        with contextlib.suppress(Exception):
+        try:
             await execute_iterate_run(
                 session,
                 run_id,
@@ -443,3 +500,11 @@ async def execute_iterate_run_in_background(
                 target_files=target_files,
                 screenshots=screenshots,
             )
+        except Exception as exc:
+            logger.exception("Background iterate/rework failed for run %s: %s", run_id, exc)
+            with contextlib.suppress(Exception):
+                await session.rollback()
+                stuck_run = await session.get(Run, run_id)
+                if stuck_run is not None and stuck_run.status == RunStatus.RUNNING.value:
+                    stuck_run.status = RunStatus.FAILED.value
+                    await session.commit()

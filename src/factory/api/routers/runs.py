@@ -650,9 +650,12 @@ _PREVIEW_HEADERS = {
     "Pragma": "no-cache",
     "Expires": "0",
     "Content-Security-Policy": (
-        "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:; "
+        "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https: http:; "
+        "img-src 'self' data: blob: https: http:; "
+        "style-src 'self' 'unsafe-inline' https: http:; "
+        "font-src 'self' data: https: http:; "
         "frame-ancestors 'self' http://localhost:3000 http://127.0.0.1:3000; "
-        "connect-src 'none'; form-action 'none';"
+        "form-action 'self';"
     ),
     "X-Content-Type-Options": "nosniff",
 }
@@ -755,31 +758,15 @@ async def get_preview_entry(
     session: SessionDep,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> Response:
-    """Serve the primary HTML entry point for iframe preview."""
+    """Redirect bare /preview to /preview/ so relative CSS/JS/image/page paths resolve cleanly."""
     run = await session.get(Run, str(run_id))
     if run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
 
-    workspace_root = resolve_run_workspace_path(
-        settings.workspaces_dir, run.id, target_dir=run.target_dir
+    return Response(
+        status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+        headers={"Location": f"/runs/{run_id}/preview/", "Cache-Control": "no-cache"},
     )
-    if not workspace_root.is_dir():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
-
-    entry = _find_preview_entry(workspace_root)
-    if entry is None:
-        fallback_html = (
-            "<!DOCTYPE html><html><head><title>Preview Unavailable</title>"
-            "<style>body{background:#0b1120;color:#94a3b8;font-family:sans-serif;"
-            "padding:48px;text-align:center;}h2{color:#e5e7eb;}code{color:#38bdf8;}</style></head>"
-            "<body><h2>No HTML Entry Point Found</h2>"
-            "<p>This workspace does not contain a static <code>index.html</code> entry point.</p>"
-            "</body></html>"
-        )
-        return HTMLResponse(content=fallback_html, status_code=200, headers=_PREVIEW_HEADERS)
-
-    media_type = _get_preview_media_type(entry)
-    return FileResponse(entry, media_type=media_type, headers=_PREVIEW_HEADERS)
 
 
 @router.get("/{run_id}/preview/{subpath:path}")
@@ -789,7 +776,7 @@ async def get_preview_asset(
     session: SessionDep,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> Response:
-    """Serve static assets (CSS, JS, images, fonts) linked by preview HTML."""
+    """Serve the primary HTML entry point (when subpath is empty) or static assets for preview."""
     run = await session.get(Run, str(run_id))
     if run is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
@@ -799,6 +786,21 @@ async def get_preview_asset(
     )
     if not workspace_root.is_dir():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    if not subpath.strip("/"):
+        entry = _find_preview_entry(workspace_root)
+        if entry is None:
+            fallback_html = (
+                "<!DOCTYPE html><html><head><title>Preview Unavailable</title>"
+                "<style>body{background:#0b1120;color:#94a3b8;font-family:sans-serif;"
+                "padding:48px;text-align:center;}h2{color:#e5e7eb;}code{color:#38bdf8;}</style></head>"
+                "<body><h2>No HTML Entry Point Found</h2>"
+                "<p>This workspace does not contain a static <code>index.html</code> entry point.</p>"
+                "</body></html>"
+            )
+            return HTMLResponse(content=fallback_html, status_code=200, headers=_PREVIEW_HEADERS)
+        media_type = _get_preview_media_type(entry)
+        return FileResponse(entry, media_type=media_type, headers=_PREVIEW_HEADERS)
 
     target = _resolve_preview_file(workspace_root, subpath)
     if target is None or not target.is_file():

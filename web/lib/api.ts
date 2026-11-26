@@ -428,7 +428,7 @@ export function getPreviewStatus(runId: string): Promise<PreviewStatus> {
 }
 
 export function getPreviewUrl(runId: string): string {
-  return `${API_BASE}/runs/${runId}/preview`;
+  return `${API_BASE}/runs/${runId}/preview/`;
 }
 
 export interface CheckpointItem {

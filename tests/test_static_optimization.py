@@ -224,7 +224,10 @@ def test_static_verifier_catches_vault_hook_and_file_protocol_bugs(tmp_path):
 def test_iterate_preconditions_respects_custom_target_dir(tmp_path):
     from types import SimpleNamespace
 
-    from factory.pipelines.iterate import check_iterate_preconditions
+    from factory.pipelines.iterate import (
+        IteratePreconditionError,
+        check_iterate_preconditions,
+    )
 
     custom_ws = tmp_path / "discover_romania"
     custom_ws.mkdir(parents=True)
@@ -237,6 +240,20 @@ def test_iterate_preconditions_respects_custom_target_dir(tmp_path):
     target_dir, prefix = check_iterate_preconditions(run, tmp_path)
     assert target_dir == custom_ws.resolve()
     assert prefix == ""
+
+    running_run = SimpleNamespace(
+        id="00000000-0000-0000-0000-000000000001",
+        mode="build_new",
+        status="running",
+        target_dir="discover_romania",
+    )
+    with pytest.raises(IteratePreconditionError):
+        check_iterate_preconditions(running_run, tmp_path)
+    target_dir2, prefix2 = check_iterate_preconditions(
+        running_run, tmp_path, allow_running=True
+    )
+    assert target_dir2 == custom_ws.resolve()
+    assert prefix2 == ""
 
 
 @pytest.mark.asyncio

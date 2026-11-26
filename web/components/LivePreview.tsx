@@ -8,19 +8,21 @@ type ViewportMode = "desktop" | "tablet" | "mobile";
 interface LivePreviewProps {
   runId: string;
   entryPath?: string | null;
+  revisionKey?: string | number;
 }
 
-export function LivePreview({ runId, entryPath }: LivePreviewProps) {
+export function LivePreview({ runId, entryPath, revisionKey }: LivePreviewProps) {
   const [viewport, setViewport] = useState<ViewportMode>("desktop");
   const [refreshKey, setRefreshKey] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   const previewUrl = getPreviewUrl(runId);
+  const iframeSrc = `${previewUrl}?v=${refreshKey}${revisionKey !== undefined ? `-${revisionKey}` : ""}`;
 
   useEffect(() => {
     setIsLoading(true);
-  }, [refreshKey, runId]);
+  }, [refreshKey, runId, revisionKey]);
 
   function handleRefresh() {
     setIsLoading(true);
@@ -191,9 +193,9 @@ export function LivePreview({ runId, entryPath }: LivePreviewProps) {
           }}
         >
           <iframe
-            key={refreshKey}
+            key={`${refreshKey}-${revisionKey ?? ""}`}
             ref={iframeRef}
-            src={previewUrl}
+            src={iframeSrc}
             title="Live Web Preview"
             sandbox="allow-scripts allow-forms allow-modals allow-same-origin"
             style={{
