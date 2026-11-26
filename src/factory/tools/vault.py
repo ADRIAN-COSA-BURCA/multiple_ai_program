@@ -51,14 +51,19 @@ _STATIC_WEBSITE_POSITIVE_RE = re.compile(
     re.IGNORECASE,
 )
 
-_DYNAMIC_APP_NEGATIVE_RE = re.compile(
+_HARD_BACKEND_FRAMEWORK_RE = re.compile(
     r"\b(fastapi|django|flask|express|nestjs|node\.?js|php|laravel|symfony|wordpress|"
     r"ruby|rails|golang|rust|spring\s*boot|postgres(?:ql)?|mysql|mariadb|mongodb|sqlite|"
     r"redis|supabase|firebase|sql\b|orm\b|rest\s*api|graphql|microservice|"
     r"authentication|login|sign\s*up|signup|register|jwt|oauth|rbac|user\s+accounts?|"
     r"admin\s+panel|crud\b|e-?commerce|checkout|stripe|shopping\s+cart|saas|"
-    r"web\s*app(?:lication)?|full-?stack|next\.?js|nextjs|react|vue|svelte|angular|"
+    r"full-?stack|next\.?js|nextjs|react|vue|svelte|angular|"
     r"android|ios|flutter|react\s+native|mobile\s+app|kubernetes)\b",
+    re.IGNORECASE,
+)
+
+_DYNAMIC_APP_NEGATIVE_RE = re.compile(
+    r"\b(web\s*app(?:lication)?)\b",
     re.IGNORECASE,
 )
 
@@ -79,16 +84,19 @@ def is_static_website_prompt(prompt: str) -> bool:
 
     Returns True when the prompt targets a static/brochure/marketing/portfolio
     website AND contains zero non-negated backend, database, auth, SPA, or mobile signals.
-    Ignores negated phrases like 'No login', 'Backend: none', 'No server database'.
+    Explicit static declarations ('Backend: none', 'Static Website') take precedence over
+    incidental mentions like 'Azure Static Web Apps' or 'static web application'.
     """
     text = (prompt or "").strip()
     if not text:
         return False
     cleaned = _NEGATED_DYNAMIC_RE.sub(" ", text)
-    if _DYNAMIC_APP_NEGATIVE_RE.search(cleaned):
+    if _HARD_BACKEND_FRAMEWORK_RE.search(cleaned):
         return False
     if _EXPLICIT_STATIC_OVERRIDE_RE.search(text):
         return True
+    if _DYNAMIC_APP_NEGATIVE_RE.search(cleaned):
+        return False
     return bool(_STATIC_WEBSITE_POSITIVE_RE.search(cleaned))
 
 
@@ -214,23 +222,35 @@ def _score_entry(
 _SVG_BLOCK_RE = re.compile(r"<svg\b[^>]*>.*?</svg>", re.DOTALL | re.IGNORECASE)
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _WHITESPACE_RUN_RE = re.compile(r"[ \t]+")
+_LONG_TEXT_RE = re.compile(r">([^<]{55,})<")
+_MULTILINE_TAG_RE = re.compile(r"<([a-zA-Z0-9-]+)([^>]*\n[^>]*)>")
 
 
-def _extract_html_skeleton(files: dict[str, str], *, max_chars: int = 700) -> str:
-    """Build a compact structural HTML skeleton from Vault partials/pages.
+def _extract_html_skeleton(files: dict[str, str], *, max_chars: int = 2800) -> str:
+    """Build a compact, COMPLETE structural HTML skeleton from Vault partials/pages.
 
-    Preserves exact wrapper tags, prefixed CSS classes, and ``data-*`` attributes
-    (e.g. ``shf-header-inner``, ``data-bh-span="2x2"``, ``data-pat-root``) while
-    stripping bulky inline SVG paths and comments so Builder Agents never guess
-    wrong class names or attribute values.
+    Preserves all wrapper tags, prefixed CSS classes, and ``data-*`` attributes
+    from top to bottom (e.g. ``shf-header-inner``, ``data-bh-span="2x2"``,
+    ``data-cc-accept-all``, ``data-sm-item``, ``data-lh-day``, ``.pch-channel-body``)
+    while stripping bulky SVG paths, collapsing multiline tags, and shortening prose
+    so Builder Agents never guess wrong class names or button attributes.
     """
     snippets: list[str] = []
     for path, content in sorted(files.items()):
         if not path.lower().endswith(".html"):
             continue
         compact = _HTML_COMMENT_RE.sub("", content)
-        compact = _SVG_BLOCK_RE.sub("<svg>...</svg>", compact)
-        # Collapse blank lines and excessive indentation
+        compact = _SVG_BLOCK_RE.sub("<svg/>", compact)
+        # Collapse multi-line opening tags into single compact lines
+        compact = _MULTILINE_TAG_RE.sub(
+            lambda m: f"<{m.group(1)}{re.sub(r'\s+', ' ', m.group(2)).rstrip()}>",
+            compact,
+        )
+        # Shorten long prose text inside tags while keeping all tag attributes intact
+        compact = _LONG_TEXT_RE.sub(
+            lambda m: f">{_WHITESPACE_RUN_RE.sub(' ', m.group(1)).strip()[:40]}...<",
+            compact,
+        )
         lines = [
             _WHITESPACE_RUN_RE.sub(" ", ln).strip()
             for ln in compact.splitlines()
@@ -238,7 +258,12 @@ def _extract_html_skeleton(files: dict[str, str], *, max_chars: int = 700) -> st
         ]
         joined = "\n".join(lines)
         if len(joined) > max_chars:
-            joined = joined[:max_chars].rsplit("\n", 1)[0] + "\n<!-- ... -->"
+            # Keep both the top structure (75%) AND the bottom action/button section (25%)
+            head_len = int(max_chars * 0.75)
+            tail_len = max_chars - head_len
+            head = joined[:head_len].rsplit("\n", 1)[0]
+            tail = joined[-tail_len:].split("\n", 1)[-1]
+            joined = f"{head}\n<!-- ... -->\n{tail}"
         snippets.append(f"<!-- {path} -->\n{joined}")
     return "\n".join(snippets)
 

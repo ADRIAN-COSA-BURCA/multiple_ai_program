@@ -120,7 +120,7 @@ A production-grade, zero-dependency Contact Hub `<main>` page engineered to sit 
   display: grid;
   grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
   gap: clamp(1.5rem, 3.5vw, 2.5rem);
-  align-items: start;
+  align-items: stretch;
 }
 
 /* Left Column: Direct Channels & Static Location Card */
@@ -128,6 +128,11 @@ A production-grade, zero-dependency Contact Hub `<main>` page engineered to sit 
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
+  height: 100%;
+}
+
+.pch-map-card {
+  margin-top: auto;
 }
 
 .pch-channel-list {

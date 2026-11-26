@@ -28,11 +28,11 @@ def test_is_static_website_prompt_detection():
     assert is_static_website_prompt(
         "Build a landing page for an artisan bakery with opening hours and menu"
     )
-    # Prompt Analyst enriched prompt mentioning Docker Nginx static hosting + "No backend" + "No login"
+    # Prompt Analyst enriched prompt mentioning Docker Nginx static hosting + "No backend" + "No login" + "Static Web Application"
     assert is_static_website_prompt(
         "## Architecture Tier Static client-side architecture (no server runtime or backend required). "
         "## Tech Stack Backend: none Database: none. "
-        "## Hosting Target Local / Docker Compose (Nginx alpine). "
+        "## Hosting Target Azure Static Web Application / Local folder. "
         "## Data & Auth Auth mode: No login (public site)."
     )
 
@@ -127,12 +127,16 @@ async def test_vault_manifest_exposes_required_html_hooks(db_session, tmp_path):
     await seed_builtin_vault_packs(db_session)
     tool = VaultTool(db_session)
     matched = await tool.select_relevant_entries(
-        "Build a static restaurant website with bento hero, menu, opening hours, FAQ, and cookie consent"
+        "Build a static restaurant website with bento hero, menu, opening hours, FAQ, contact hub, and cookie consent"
     )
     summary = tool.inject_entries_into_workspace(tmp_path, matched)
     assert "Required HTML Structure (copy exact classes & `data-*` attributes):" in summary.manifest_markdown
     assert "shf-header-inner" in summary.manifest_markdown
     assert "data-bh-span=" in summary.manifest_markdown
+    assert "data-cc-accept" in summary.manifest_markdown
+    assert "data-sm-item" in summary.manifest_markdown
+    assert "data-lh-day=" in summary.manifest_markdown
+    assert "pch-channel-body" in summary.manifest_markdown
     assert "NEVER `type='module'`" in summary.manifest_markdown
 
 
