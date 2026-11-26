@@ -309,7 +309,7 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
             f"Do NOT emit the other HTML pages yet ({', '.join(planned_pages[1:])}) — they will "
             f"be generated in the next pass using your exact header and footer from `{first_page}`."
         )
-        resp1 = await self.llm.generate(
+        resp1 = await self._llm.generate(
             [
                 LLMMessage(role="system", content=base_system),
                 LLMMessage(role="user", content=pass1_user),
@@ -356,7 +356,7 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
                 f"Vault CSS/JS files. Include the exact canonical header/footer above, a visible "
                 f"'← Back to Home' link to `index.html`, and `<link rel=\"stylesheet\" href=\"assets/css/site-overrides.css\">`."
             )
-            resp_n = await self.llm.generate(
+            resp_n = await self._llm.generate(
                 [
                     LLMMessage(role="system", content=base_system),
                     LLMMessage(role="user", content=pass_user),
