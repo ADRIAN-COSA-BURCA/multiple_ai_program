@@ -243,8 +243,8 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
         if len(parsed.files) > MAX_FILES:
             raise ValueError(f"Frontend agent returned {len(parsed.files)} files (max {MAX_FILES})")
 
-        artifacts: list[ArtifactSpec] = []
-        seen: set[str] = set()
+        artifacts_by_key: dict[str, ArtifactSpec] = {}
+        order: list[str] = []
         for file in parsed.files:
             path = normalize_output_path(file.path)
             key = path.lower()
@@ -252,17 +252,21 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
                 raise ValueError(f"Frontend agent may not write into {RESERVED_PREFIX}: {path}")
             if not path.startswith(FRONTEND_PREFIX):
                 raise ValueError(f"Frontend agent must write under {FRONTEND_PREFIX}: {path}")
-            if key in seen:
-                raise ValueError(f"Frontend agent returned the same path twice: {path}")
-            seen.add(key)
-            artifacts.append(
-                ArtifactSpec(
-                    name=path[:200],
-                    path=path,
-                    artifact_type=artifact_type_for(path),
-                    content=file.content,
-                )
+            spec = ArtifactSpec(
+                name=path[:200],
+                path=path,
+                artifact_type=artifact_type_for(path),
+                content=file.content,
             )
+            if key in artifacts_by_key:
+                # Gracefully deduplicate if the LLM emitted a file twice (keep the richer/latest version)
+                existing = artifacts_by_key[key]
+                if len(spec.content) >= len(existing.content):
+                    artifacts_by_key[key] = spec
+            else:
+                order.append(key)
+                artifacts_by_key[key] = spec
+        artifacts = [artifacts_by_key[k] for k in order]
 
         notes = (
             "# Frontend Implementation Notes\n\n"

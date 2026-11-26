@@ -28,11 +28,12 @@ def test_is_static_website_prompt_detection():
     assert is_static_website_prompt(
         "Build a landing page for an artisan bakery with opening hours and menu"
     )
-    # Prompt Analyst enriched prompt mentioning Docker Nginx static hosting + "No backend"
+    # Prompt Analyst enriched prompt mentioning Docker Nginx static hosting + "No backend" + "No login"
     assert is_static_website_prompt(
-        "## Architecture Tier Static Website (No backend, no server database). "
-        "## Hosting Target Local Docker Compose (Nginx alpine container serving static build artifacts). "
-        "## Data & Auth Auth mode: none."
+        "## Architecture Tier Static client-side architecture (no server runtime or backend required). "
+        "## Tech Stack Backend: none Database: none. "
+        "## Hosting Target Local / Docker Compose (Nginx alpine). "
+        "## Data & Auth Auth mode: No login (public site)."
     )
 
     # Full-stack, SPA, backend, auth, mobile -> False
@@ -131,6 +132,28 @@ async def test_vault_manifest_exposes_required_html_hooks(db_session, tmp_path):
     summary = tool.inject_entries_into_workspace(tmp_path, matched)
     assert "Required HTML Hooks (use verbatim):" in summary.manifest_markdown
     assert "NEVER `type='module'`" in summary.manifest_markdown
+
+
+def test_frontend_agent_deduplicates_duplicate_file_paths():
+    from factory.agents.backend import GeneratedFile
+    from factory.agents.frontend import FrontendOutput
+    from factory.llm.base import LLMUsage
+
+    agent = FrontendAgent(FakeLLMClient())
+    parsed = FrontendOutput(
+        summary="Built static site",
+        files=[
+            GeneratedFile(path="frontend/index.html", content="<html>short</html>"),
+            GeneratedFile(path="frontend/about.html", content="<html>about</html>"),
+            GeneratedFile(path="frontend/index.html", content="<html>full complete homepage</html>"),
+        ],
+        run_instructions="Open frontend/index.html",
+    )
+    res = agent.to_result(parsed, LLMUsage())
+    html_paths = [a.path for a in res.artifacts if a.path.endswith(".html")]
+    assert html_paths == ["frontend/index.html", "frontend/about.html"]
+    index_art = next(a for a in res.artifacts if a.path == "frontend/index.html")
+    assert index_art.content == "<html>full complete homepage</html>"
 
 
 def test_iterate_prunes_untouched_vault_library_files_for_cheap_updates():

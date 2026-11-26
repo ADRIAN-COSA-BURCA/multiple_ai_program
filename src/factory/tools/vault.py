@@ -62,8 +62,14 @@ _DYNAMIC_APP_NEGATIVE_RE = re.compile(
     re.IGNORECASE,
 )
 
+_NEGATED_DYNAMIC_RE = re.compile(
+    r"\b(?:no|none|zero|without)\s+(?:login|auth(?:entication)?|backend|server|database|db|sql|user\s+accounts?)\b"
+    r"|\b(?:backend|database|auth(?:\s+mode)?)\s*:\s*(?:none|no\s+login)\b",
+    re.IGNORECASE,
+)
+
 _EXPLICIT_STATIC_OVERRIDE_RE = re.compile(
-    r"\b(static\s+website|no\s+backend|no\s+server\s+database|zero\s+backend)\b",
+    r"\b(static\s+(?:web)?site|static\s+client-?side|no\s+backend|no\s+server\s+database|zero\s+backend|backend:\s*none)\b",
     re.IGNORECASE,
 )
 
@@ -72,17 +78,18 @@ def is_static_website_prompt(prompt: str) -> bool:
     """Conservatively detect pure static HTML/CSS/JS websites (0 LLM tokens).
 
     Returns True when the prompt targets a static/brochure/marketing/portfolio
-    website AND contains zero backend, database, auth, SPA, or mobile signals.
-    Ignores static-hosting mentions like 'Docker Compose (Nginx alpine)'.
+    website AND contains zero non-negated backend, database, auth, SPA, or mobile signals.
+    Ignores negated phrases like 'No login', 'Backend: none', 'No server database'.
     """
     text = (prompt or "").strip()
     if not text:
         return False
-    if _DYNAMIC_APP_NEGATIVE_RE.search(text):
+    cleaned = _NEGATED_DYNAMIC_RE.sub(" ", text)
+    if _DYNAMIC_APP_NEGATIVE_RE.search(cleaned):
         return False
     if _EXPLICIT_STATIC_OVERRIDE_RE.search(text):
         return True
-    return bool(_STATIC_WEBSITE_POSITIVE_RE.search(text))
+    return bool(_STATIC_WEBSITE_POSITIVE_RE.search(cleaned))
 
 
 def parse_entry_metadata(entry: VaultEntry) -> VaultMetadata:
