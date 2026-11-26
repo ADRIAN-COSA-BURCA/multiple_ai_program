@@ -136,7 +136,8 @@ def auto_heal_static_site(workspace_root: Path) -> list[str]:
             scripts_block = "".join(f'  <script src="{j}" defer></script>\n' for j in missing_js)
             content = content.replace("</body>", f"{scripts_block}</body>", 1)
 
-        # 3. Move standalone <div class="ts-switcher"> INSIDE empty <div data-theme-switcher-slot></div>
+        # 3. Move standalone <div class="ts-switcher"> INSIDE empty <div data-theme-switcher-slot></div>,
+        #    or inject frontend/partials/theme-switcher.html directly if the slot was left empty.
         slot_match = _EMPTY_THEME_SLOT_RE.search(content)
         if slot_match:
             ts_match = _TS_SWITCHER_BLOCK_RE.search(content)
@@ -151,6 +152,16 @@ def auto_heal_static_site(workspace_root: Path) -> list[str]:
                         content[: slot_match2.start()]
                         + f"{slot_open}\n{ts_html}\n</div>"
                         + content[slot_match2.end() :]
+                    )
+            else:
+                ts_partial = frontend_dir / "partials" / "theme-switcher.html"
+                if ts_partial.is_file():
+                    ts_html = ts_partial.read_text(encoding="utf-8", errors="replace").strip()
+                    slot_open = slot_match.group(0).rsplit("</div>", 1)[0]
+                    content = (
+                        content[: slot_match.start()]
+                        + f"{slot_open}\n{ts_html}\n</div>"
+                        + content[slot_match.end() :]
                     )
 
         # 4. Normalize root-relative leading-slash links (href="/about.html" -> href="about.html", href="/" -> href="index.html")
