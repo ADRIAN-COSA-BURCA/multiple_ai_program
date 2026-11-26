@@ -207,3 +207,38 @@ async def test_batch2_static_blueprints_seeded_and_selectable(db_session, tmp_pa
     assert (tmp_path / "frontend/assets/js/logo-marquee.js").is_file()
     assert "ui-faq-accordion" in summary.manifest_markdown
     assert "ui-validated-contact-form" in summary.manifest_markdown
+
+
+@pytest.mark.asyncio
+async def test_batch3_static_blueprints_seeded_and_selectable(db_session, tmp_path):
+    """All 5 Batch 3 static blueprints auto-load, seed into DB, and inject cleanly."""
+    await seed_builtin_vault_packs(db_session)
+    tool = VaultTool(db_session)
+
+    active = {e.slug: e for e in await tool.list_active_entries()}
+    expected_batch3 = {
+        "ui-static-header-footer",
+        "ui-timeline-process",
+        "ui-stats-counter",
+        "ui-scroll-utilities",
+        "ui-cookie-consent",
+    }
+    assert expected_batch3.issubset(active.keys())
+
+    matched = await tool.select_relevant_entries(
+        "Build a static company website with a sticky header and footer shell, how-it-works process timeline, animated KPI stats counter, reading scroll progress bar, and GDPR cookie consent banner",
+        max_packs=14,
+    )
+    slugs = {e.slug for e in matched}
+    assert expected_batch3.issubset(slugs)
+
+    summary = tool.inject_entries_into_workspace(tmp_path, matched)
+    assert (tmp_path / "frontend/assets/js/static-header-footer.js").is_file()
+    assert (tmp_path / "frontend/partials/static-header.html").is_file()
+    assert (tmp_path / "frontend/partials/static-footer.html").is_file()
+    assert (tmp_path / "frontend/assets/js/timeline-process.js").is_file()
+    assert (tmp_path / "frontend/assets/js/stats-counter.js").is_file()
+    assert (tmp_path / "frontend/assets/js/scroll-utilities.js").is_file()
+    assert (tmp_path / "frontend/assets/js/cookie-consent.js").is_file()
+    assert "ui-static-header-footer" in summary.manifest_markdown
+    assert "ui-cookie-consent" in summary.manifest_markdown
