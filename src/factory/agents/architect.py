@@ -1,6 +1,6 @@
 """Architect agent: turns the PRD into a system architecture and API/data design."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from factory.agents.auth_modes import AuthMode
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
@@ -30,10 +30,18 @@ class ApiEndpoint(BaseModel):
     description: str
 
 
+class PageVaultBinding(BaseModel):
+    page: str
+    vault_packs: list[str]
+    sections_and_hooks: str
+    back_to_home: bool = True
+
+
 class ArchitectureOutput(BaseModel):
     summary: str
     overview: str
     tech_stack: list[str]
+    page_vault_map: list[PageVaultBinding] = Field(default_factory=list)
     components: list[Component]
     data_models: list[DataModel]
     api_endpoints: list[ApiEndpoint]
@@ -46,23 +54,39 @@ class ArchitectAgent(BaseAgent[ArchitectureOutput]):
     role = AgentRole.ARCHITECT
     output_schema = ArchitectureOutput
     system_prompt = (
-        "You are a pragmatic Software Architect. Design a clean, simple three-tier web "
-        "architecture (Frontend + Backend API + Database) that satisfies the PRD without "
-        "unnecessary microservices.\n"
+        "You are a pragmatic Principal Software Architect. Design a clean architecture that "
+        "strictly matches the requested tier (pure static multi-page site, three-tier web app, "
+        "or mobile app) without unnecessary complexity.\n"
         "Rules:\n"
-        "- Respect any stack requested by the user (Next.js/React/HTML/CSS/JS/TS, Python/FastAPI, "
-        "PHP/MySQL, Node.js, or Java). Default to FastAPI + SQLite + lightweight HTML/CSS/JS "
-        "frontend unless the request names another stack.\n"
+        "- Respect any stack requested by the user (static HTML5/CSS3/Vanilla JS, Next.js/React, "
+        "Python/FastAPI, PHP/MySQL, Node.js, or Java). Default to FastAPI + SQLite + lightweight "
+        "HTML/CSS/JS frontend ONLY when the request calls for a backend.\n"
         "- Choose auth_mode ONLY from the PRD/refined prompt. Default none. Static sites: "
         "none. Mobile: managed or none. Never invent auth. When auth_mode != none, list the "
         "auth endpoints in api_endpoints (they are implemented by the Auth Engineer, not the "
         "Backend Engineer).\n"
-        "- For static websites: design a clean multi-page folder structure with separate HTML "
-        "files (index.html, about.html, contact.html, legal.html, 404.html), all sharing the "
-        "same pre-injected Vault Header (with Home link + theme switcher + mobile drawer), "
-        "Vault 4-column Footer, and a 'Back to Home' link on every secondary page. Map each "
-        "section directly to the pre-injected Vault blueprints listed in vault_manifest.md.\n"
-        "- Every functional requirement must be covered by an API endpoint or a component.\n"
+        "- STATIC WEBSITE CONTRACT (CRITICAL when building a pure static site):\n"
+        "  * Populate 'page_vault_map' with one entry for EVERY standalone HTML file "
+        "(index.html, about.html, contact.html, legal.html, 404.html, etc.).\n"
+        "  * For each page in 'page_vault_map', list the EXACT injected Vault pack slugs from "
+        "'Pre-Built Vault Assets & Adaptable Slots' (e.g. ui-static-header-footer, "
+        "ui-theme-switcher, ui-bento-hero-pack, ui-filterable-grid, ui-lightbox-carousel, "
+        "page-about-team, page-contact-hub, ui-validated-contact-form, ui-faq-accordion, "
+        "page-legal-docs, page-status-fallback, ui-cookie-consent) and the exact DOM hooks "
+        "(e.g. data-fg-root/data-fg-filter/data-fg-card, data-lc-root, data-faq-root, "
+        "data-cf-form with data-cf-endpoint='', data-cc-root, .pch-grid) that FrontendAgent "
+        "MUST bind to.\n"
+        "  * In 'components', reference the REAL Vault JS/CSS modules (e.g. "
+        "'assets/js/filterable-grid.js (ui-filterable-grid)') rather than inventing imaginary "
+        "custom controller class names that tempt FrontendAgent to rewrite working Vault JS.\n"
+        "  * NEVER invent fake backend endpoints like 'POST /api/inquiries' on pure static sites! "
+        "Keep 'api_endpoints' empty (or static HTML GET routes only) and state clearly that "
+        "forms run in zero-backend client validation mode via data-cf-endpoint=''.\n"
+        "  * Explicitly specify in 'key_decisions' that ALL internal links and asset paths MUST "
+        "be relative (index.html, about.html, contact.html, legal.html, assets/...) — NEVER "
+        "root-relative leading slashes ('/about.html' or '/assets/...') — and every secondary "
+        "page includes a visible '← Back to Home' link to index.html.\n"
+        "- Every functional requirement must be covered by page_vault_map, components, or api_endpoints.\n"
         "- Data model attributes are written as 'name: type' with a short note where useful.\n"
         "- key_decisions records each notable choice together with its reason.\n"
         "- 'summary' is one or two sentences describing the design.\n\n"
@@ -93,14 +117,33 @@ class ArchitectAgent(BaseAgent[ArchitectureOutput]):
         if parsed.auth_mode == "managed" and parsed.auth_provider:
             auth_lines.append(f"**Auth provider:** `{parsed.auth_provider}`")
         auth_section = "\n".join(auth_lines)
+        page_map_section = ""
+        if parsed.page_vault_map:
+            map_rows = "\n".join(
+                f"| `{p.page}` | {', '.join(f'`{slug}`' for slug in p.vault_packs) or '-'} | "
+                f"{p.sections_and_hooks} | {'Yes' if p.back_to_home else 'Home'} |"
+                for p in parsed.page_vault_map
+            )
+            page_map_section = (
+                "## Page-to-Vault Composition Map\n"
+                "| Page | Vault Packs | Sections & Required Hooks | Back to Home |\n"
+                "|---|---|---|---|\n"
+                f"{map_rows}\n\n"
+            )
+        endpoints_section = (
+            "## API Endpoints\n| Method | Path | Description |\n|---|---|---|\n"
+            f"{rows}\n\n"
+            if rows
+            else "## API Endpoints\n- None (100% static client-side architecture; forms use zero-backend client validation).\n\n"
+        )
         markdown = (
             "# Architecture\n\n"
             f"## Overview\n{parsed.overview}\n\n"
             f"## Tech Stack\n{bullets(parsed.tech_stack)}\n\n"
+            f"{page_map_section}"
             f"## Components\n{bullets(components)}\n\n"
             f"## Data Models\n{models or '- (none)'}\n\n"
-            "## API Endpoints\n| Method | Path | Description |\n|---|---|---|\n"
-            f"{rows}\n\n"
+            f"{endpoints_section}"
             f"## Key Decisions\n{bullets(parsed.key_decisions)}\n\n"
             f"{auth_section}\n"
         )

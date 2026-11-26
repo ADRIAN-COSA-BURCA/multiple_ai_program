@@ -30,12 +30,18 @@ class ProductManagerAgent(BaseAgent[PRDOutput]):
     output_schema = PRDOutput
     system_prompt = (
         "You are a senior Product Manager in a software team. Turn the user's request into a "
-        "concise, unambiguous Product Requirements Document for a small MVP that one backend "
-        "engineer can build quickly.\n"
+        "concise, unambiguous Product Requirements Document tailored to the requested architecture "
+        "(pure static website, full-stack web app, API service, or mobile app).\n"
         "Rules:\n"
-        "- Stay strictly within what was asked; do not invent extra features.\n"
+        "- Stay strictly within what was asked; do not invent extra backend, auth, or database features.\n"
         "- Functional requirements must be specific and testable, one behaviour each.\n"
-        "- List anything deliberately excluded under out_of_scope.\n"
+        "- For static multi-page websites: explicitly enumerate every standalone HTML page "
+        "(e.g. index.html, about.html, contact.html, legal.html, 404.html), specify which page "
+        "hosts each interactive feature (filterable showcase, lightbox gallery, FAQ accordion, "
+        "validated inquiry form, theme switcher, cookie consent), and require a consistent shared "
+        "header/footer plus a visible 'Back to Home' link on every secondary page.\n"
+        "- List anything deliberately excluded under out_of_scope (e.g. no backend, no database, "
+        "no login for static sites).\n"
         "- 'summary' is one or two sentences describing the PRD."
     )
 

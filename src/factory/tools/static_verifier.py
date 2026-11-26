@@ -22,6 +22,10 @@ _ASSET_REF_RE = re.compile(
     re.IGNORECASE,
 )
 _INDEX_LINK_RE = re.compile(r"\bhref\s*=\s*['\"](?:\./|/)?index\.html(?:[#?][^'\"]*)?['\"]", re.IGNORECASE)
+_ROOT_REL_LINK_RE = re.compile(
+    r"\b(?:href|src)\s*=\s*['\"](/[a-zA-Z0-9._/-]*\.(?:html|css|js|svg|png|jpg|jpeg|webp)|/)['\"]",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +120,24 @@ def verify_static_site(workspace_root: Path) -> StaticCheckResult:
         if "data-lh-root" in content and 'data-day="' in content and "data-lh-day=" not in content:
             issues.append(
                 f"{rel}: Uses 'data-day=\"...\"' inside 'data-lh-root'; location-hours.js requires 'data-lh-day=\"...\" data-lh-open=\"HH:MM\" data-lh-close=\"HH:MM\"'."
+            )
+
+        if "data-fg-filter" in content and "data-fg-root" not in content:
+            issues.append(
+                f"{rel}: Uses 'data-fg-filter' without 'data-fg-root' on container (required by filterable-grid.js)."
+            )
+
+        if "data-fg-root" in content and "data-fg-card" not in content:
+            issues.append(
+                f"{rel}: Uses 'data-fg-root' without 'data-fg-card' / 'data-fg-category' on filterable cards (required by filterable-grid.js)."
+            )
+
+        root_rel_matches = _ROOT_REL_LINK_RE.findall(content)
+        if root_rel_matches:
+            sample = ", ".join(sorted(set(root_rel_matches))[:4])
+            issues.append(
+                f"{rel}: Uses root-relative leading-slash paths ({sample}) which break on file:// "
+                "and Live Preview. Replace with relative paths (e.g. 'index.html', 'about.html', 'assets/...')."
             )
 
     return StaticCheckResult(passed=len(issues) == 0, issues=issues)

@@ -173,15 +173,78 @@ def _score_entry(
         elif entry.slug == "universal-svg-media-pack":
             score += 35
         elif entry.slug == "ui-static-header-footer" and is_static_site:
-            score += 38
+            score += 42
         elif entry.slug == "ui-theme-switcher" and is_static_site:
-            score += 32
+            score += 36
         elif entry.slug == "vanilla-api-toast-suite" and (
             any(k in p_lower for k in ("vanilla", "javascript", "frontend", "ui", "api", "html5", "dashboard", "toast"))
             and "react" not in prompt_stacks
             and not is_static_site
         ):
             score += 35
+
+    # Intent-aware static page & component blueprint scoring so requested pages
+    # always get their dedicated Vault pack instead of unrelated restaurant/SaaS packs.
+    if is_static_site:
+        if entry.slug == "page-about-team" and any(
+            k in p_lower for k in ("about.html", "about ", "about &", "team", "story", "culture", "heritage", "chefs", "leadership")
+        ):
+            score += 34
+        elif entry.slug == "page-contact-hub" and any(
+            k in p_lower for k in ("contact.html", "contact", "inquir", "reservation", "booking", "reach us", "get in touch")
+        ):
+            score += 36
+        elif entry.slug == "page-legal-docs" and any(
+            k in p_lower for k in ("legal.html", "legal", "privacy", "terms", "disclaimer", "gdpr")
+        ):
+            score += 32
+        elif entry.slug == "page-status-fallback" and any(
+            k in p_lower for k in ("404.html", "404", "not found", "error page", "fallback")
+        ):
+            score += 30
+        elif entry.slug == "ui-bento-hero-pack" and any(
+            k in p_lower for k in ("hero", "bento", "index.html", "landing", "home", "showcase", "highlight")
+        ):
+            score += 30
+        elif entry.slug == "ui-filterable-grid" and any(
+            k in p_lower for k in ("filter", "filterable", "destination", "showcase", "portfolio", "catalog", "directory", "experiences")
+        ):
+            score += 32
+        elif entry.slug == "ui-lightbox-carousel" and any(
+            k in p_lower for k in ("gallery", "lightbox", "carousel", "photo", "photos", "imagery")
+        ):
+            score += 30
+        elif entry.slug == "ui-faq-accordion" and any(
+            k in p_lower for k in ("faq", "accordion", "questions")
+        ):
+            score += 28
+        elif entry.slug == "ui-cookie-consent" and any(
+            k in p_lower for k in ("cookie", "gdpr", "consent", "privacy")
+        ):
+            score += 28
+        elif entry.slug == "ui-validated-contact-form" and any(
+            k in p_lower for k in ("contact", "inquir", "form", "reservation", "message")
+        ):
+            score += 28
+        elif entry.slug == "ui-service-menu-list":
+            # Only boost for actual restaurant/cafe/salon/spa/food menu domains,
+            # NOT generic "navigation menu" or "travel" sites.
+            if any(
+                k in p_lower
+                for k in ("restaurant", "bistro", "cafe", "bakery", "izakaya", "bar ", "salon", "spa", "dishes", "starters", "cocktails", "food menu", "service menu")
+            ):
+                score += 30
+            else:
+                score -= 25
+        elif entry.slug == "ui-comparison-table":
+            # Only boost for SaaS/pricing/plan comparison requests
+            if any(
+                k in p_lower
+                for k in ("comparison", "compare", "pricing", "plans", "tiers", "subscription", "matrix")
+            ):
+                score += 28
+            else:
+                score -= 20
 
     if entry.slug == "fastapi-async-base-repository":
         if any(k in p_lower for k in ("fastapi", "python", "sqlalchemy", "sqlite", "sqlite3")):
@@ -283,6 +346,7 @@ def render_vault_manifest(
         "**Rules for Builder Agents:**",
         "- **Reuse** these files directly (import/link them with classic `<script src='...' defer></script>` — NEVER `type='module'` on static sites); do NOT rewrite or duplicate them from scratch.",
         "- **Match** the exact CSS classes and `data-*` attributes from the injected partials/pages so pre-built CSS & JS controllers bind automatically.",
+        "- **Relative Links Only:** Convert any leading-slash links from Vault partials (e.g. `href=\"/about.html\"`, `href=\"/\"`, `src=\"/assets/...\"`) into relative paths (`href=\"about.html\"`, `href=\"index.html\"`, `src=\"assets/...\"`) so every page works via both `file://` and Live Preview.",
         "- **Preserve** the listed `tokens_used` CSS variables so the active Theme Preset stays consistent.",
         "- **Adapt** ONLY the listed `adaptable_slots` to match this specific project's domain, brand, and routes.",
         "",

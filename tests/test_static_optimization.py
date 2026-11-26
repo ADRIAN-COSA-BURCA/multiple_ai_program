@@ -349,3 +349,105 @@ def test_iterate_prunes_untouched_vault_library_files_for_cheap_updates():
     )
     assert "frontend/assets/js/cookie-consent.js" in pruned_named
     assert "frontend/assets/css/master.css" not in pruned_named
+
+
+def test_architect_renders_page_to_vault_composition_map():
+    from factory.agents.architect import (
+        ArchitectAgent,
+        ArchitectureOutput,
+        Component,
+        PageVaultBinding,
+    )
+    from factory.llm.base import LLMUsage
+
+    agent = ArchitectAgent(llm=None)  # type: ignore[arg-type]
+    parsed = ArchitectureOutput(
+        summary="Pure static 5-page Brasil showcase.",
+        overview="Static HTML5/CSS3/Vanilla JS site.",
+        tech_stack=["HTML5", "CSS3", "Vanilla JS"],
+        page_vault_map=[
+            PageVaultBinding(
+                page="index.html",
+                vault_packs=["ui-static-header-footer", "ui-bento-hero-pack", "ui-filterable-grid"],
+                sections_and_hooks="Hero + Bento + Destinations filter (data-fg-root, data-fg-filter, data-fg-card)",
+                back_to_home=False,
+            ),
+            PageVaultBinding(
+                page="contact.html",
+                vault_packs=["ui-static-header-footer", "page-contact-hub", "ui-validated-contact-form"],
+                sections_and_hooks="Contact Hub (.pch-grid) + form (data-cf-form, data-cf-endpoint='')",
+                back_to_home=True,
+            ),
+        ],
+        components=[Component(name="assets/js/filterable-grid.js", responsibility="Filters destination cards.")],
+        data_models=[],
+        api_endpoints=[],
+        key_decisions=["Relative links only (index.html, contact.html)."],
+    )
+    res = agent.to_result(parsed, LLMUsage())
+    md = res.artifacts[0].content
+    assert "## Page-to-Vault Composition Map" in md
+    assert "`index.html`" in md
+    assert "`ui-filterable-grid`" in md
+    assert "`page-contact-hub`" in md
+    assert "100% static client-side architecture" in md
+
+
+def test_static_verifier_catches_root_relative_links_and_filterable_grid_hooks(tmp_path):
+    from factory.tools.static_verifier import verify_static_site
+
+    fe = tmp_path / "frontend"
+    fe.mkdir(parents=True)
+    (fe / "index.html").write_text(
+        '<!doctype html><html><body>'
+        '<a href="/about.html">About</a>'
+        '<button data-fg-filter="nature">Nature</button>'
+        '</body></html>',
+        encoding="utf-8",
+    )
+    res = verify_static_site(tmp_path)
+    assert not res.passed
+    joined = "\n".join(res.issues)
+    assert "root-relative leading-slash paths" in joined
+    assert "data-fg-root" in joined
+
+
+def test_vault_selector_prioritizes_page_blueprints_and_excludes_irrelevant_packs():
+    from types import SimpleNamespace
+
+    from factory.tools.vault import _score_entry, parse_entry_metadata
+
+    brasil_prompt = (
+        "build a vibrant pure static website promoting brasil (html5, css3, vanilla js; "
+        "no backend, no database, no login). separate pages: index.html, about.html, "
+        "contact.html, legal.html, 404.html. filterable destinations showcase, photo gallery "
+        "lightbox, faq accordion, light/dark theme toggle, cookie consent banner, validated inquiry form."
+    )
+    prompt_stacks = {"web", "html5", "css3", "vanilla-js"}
+
+    def _make_entry(slug: str, tags: list[str], slots: list[str] | None = None):
+        return SimpleNamespace(
+            slug=slug,
+            name=slug,
+            language="html",
+            tags=tags,
+            files={},
+            interface_contract="",
+            metadata_json={"tier": "static", "stack": ["html5", "css3", "vanilla-js"], "adaptable_slots": slots or []},
+        )
+
+    about_entry = _make_entry("page-about-team", ["about", "team", "story"])
+    contact_entry = _make_entry("page-contact-hub", ["contact", "hub"])
+    filter_entry = _make_entry("ui-filterable-grid", ["filter", "grid", "cards"])
+    menu_entry = _make_entry("ui-service-menu-list", ["menu", "services", "restaurant"])
+    compare_entry = _make_entry("ui-comparison-table", ["comparison", "table", "pricing"])
+
+    about_score = _score_entry(about_entry, parse_entry_metadata(about_entry), brasil_prompt, prompt_stacks)
+    contact_score = _score_entry(contact_entry, parse_entry_metadata(contact_entry), brasil_prompt, prompt_stacks)
+    filter_score = _score_entry(filter_entry, parse_entry_metadata(filter_entry), brasil_prompt, prompt_stacks)
+    menu_score = _score_entry(menu_entry, parse_entry_metadata(menu_entry), brasil_prompt, prompt_stacks)
+    compare_score = _score_entry(compare_entry, parse_entry_metadata(compare_entry), brasil_prompt, prompt_stacks)
+
+    assert about_score > menu_score + 20
+    assert contact_score > menu_score + 20
+    assert filter_score > compare_score + 20
