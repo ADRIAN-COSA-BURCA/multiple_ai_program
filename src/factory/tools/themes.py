@@ -650,6 +650,14 @@ def render_theme_preset_css(config: ThemeConfig, *, prompt: str = "") -> tuple[s
         "  border-color: color-mix(in srgb, var(--primary) 55%, var(--border)) !important;\n"
         "  box-shadow: 0 12px 28px -8px color-mix(in srgb, var(--primary) 26%, transparent), var(--shadow-md) !important;\n"
         "}\n"
+        "/* Defensive SVG icon sizing: prevent bare <svg> elements from expanding to 300x150px */\n"
+        ".ts-btn svg, .pld-print-btn svg, .shf-social-btn svg, .cc-close-btn svg, .bh-card-icon svg, .pch-copy-btn svg, .psf-recovery-icon svg, button svg {\n"
+        "  width: 18px;\n"
+        "  height: 18px;\n"
+        "  max-width: 24px;\n"
+        "  max-height: 24px;\n"
+        "  flex-shrink: 0;\n"
+        "}\n"
     )
 
     css = (

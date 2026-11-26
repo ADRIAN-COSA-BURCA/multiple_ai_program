@@ -27,6 +27,10 @@ _ROOT_REL_LINK_RE = re.compile(
     re.IGNORECASE,
 )
 _ARCH_PAGE_ROW_RE = re.compile(r"^\|\s*`?([a-zA-Z0-9_-]+\.html)`?\s*\|", re.MULTILINE)
+_EMPTY_SVG_RE = re.compile(r"<svg\b[^>]*/>|<svg\b[^>]*>\s*</svg>", re.IGNORECASE)
+_EMPTY_THEME_SLOT_RE = re.compile(
+    r"<div\b[^>]*data-theme-switcher-slot[^>]*>\s*</div>", re.IGNORECASE
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +167,22 @@ def verify_static_site(workspace_root: Path) -> StaticCheckResult:
             issues.append(
                 f"{rel}: Uses root-relative leading-slash paths ({sample}) which break on file:// "
                 "and Live Preview. Replace with relative paths (e.g. 'index.html', 'about.html', 'assets/...')."
+            )
+
+        empty_svgs = _EMPTY_SVG_RE.findall(content)
+        if empty_svgs:
+            issues.append(
+                f"{rel}: Contains {len(empty_svgs)} empty '<svg></svg>' or '<svg/>' tag(s) which expand "
+                "to 300x150px in browsers and create giant buttons or blank icon squares. Replace with "
+                "explicitly sized icons (width=\"18\" height=\"18\") using real paths or "
+                "'<use href=\"assets/images/icons.svg#icon-...\"></use>'."
+            )
+
+        if _EMPTY_THEME_SLOT_RE.search(content) and "data-theme-switcher" in content:
+            issues.append(
+                f"{rel}: '<div data-theme-switcher-slot></div>' is empty while 'data-theme-switcher' "
+                "is rendered outside the header. Move '<div class=\"ts-switcher\" data-theme-switcher>' "
+                "INSIDE '<div class=\"shf-theme-slot\" data-theme-switcher-slot>'."
             )
 
     return StaticCheckResult(passed=len(issues) == 0, issues=issues)

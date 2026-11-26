@@ -303,7 +303,11 @@ def _extract_html_skeleton(files: dict[str, str], *, max_chars: int = 2800) -> s
         if not path.lower().endswith(".html"):
             continue
         compact = _HTML_COMMENT_RE.sub("", content)
-        compact = _SVG_BLOCK_RE.sub("<svg/>", compact)
+        compact = _SVG_BLOCK_RE.sub(
+            '<svg class="icon" width="18" height="18" aria-hidden="true">'
+            '<use href="assets/images/icons.svg#icon-sparkles"></use></svg>',
+            compact,
+        )
         # Collapse multi-line opening tags into single compact lines
         compact = _MULTILINE_TAG_RE.sub(
             lambda m: f"<{m.group(1)}{re.sub(r'\s+', ' ', m.group(2)).rstrip()}>",

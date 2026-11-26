@@ -99,6 +99,8 @@ _STATIC_RULES = (
     "and 'data-*' attributes shown under 'Required HTML Structure' in 'Pre-Built Vault Assets & "
     "Adaptable Slots' verbatim — specifically:\n"
     "  * Header/Footer: .shf-header > .shf-container.shf-header-inner (NEVER .shf-inner!), ul.shf-nav-list, data-shf-trigger, data-shf-drawer\n"
+    "  * Theme Switcher Placement (CRITICAL): Place '<div class=\"ts-switcher\" data-theme-switcher>...</div>' DIRECTLY INSIDE '<div class=\"shf-theme-slot\" data-theme-switcher-slot>' inside <header> — NEVER render it as a standalone full-width bar below <header>!\n"
+    "  * Real Icons Only (CRITICAL): NEVER emit empty '<svg></svg>' or '<svg/>' tags! Empty SVGs expand to 300x150px in browsers and create giant buttons or blank icon squares. Always use explicit 'width=\"18\" height=\"18\"' with real SVG paths or '<svg class=\"icon\" width=\"18\" height=\"18\" aria-hidden=\"true\"><use href=\"assets/images/icons.svg#icon-sun\"></use></svg>' (icon-sun, icon-moon, icon-sparkles, icon-home, icon-download, icon-close, icon-heart, icon-star, icon-mail, icon-arrow-right).\n"
     "  * Bento Grid: .bh-bento-grid > article.bh-card with data-bh-span=\"2x2\" or \"2x1\" (NEVER col-2/col-1!)\n"
     "  * Filterable Grid: section.fg-section[data-fg-root] > .fg-pills > button.fg-pill[data-fg-filter] + .fg-grid > article.fg-card[data-fg-card][data-fg-category][data-fg-tags] (ALWAYS use assets/js/filterable-grid.js instead of custom filter JS!)\n"
     "  * Menu/Services: .sm-menu[data-sm-root] > .sm-controls + ul.sm-list > li.sm-item[data-sm-item][data-sm-tags]\n"
