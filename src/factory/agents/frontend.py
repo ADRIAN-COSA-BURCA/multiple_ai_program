@@ -250,12 +250,10 @@ def _extract_planned_static_pages(ctx: AgentContext) -> list[str]:
     """Return ordered standalone HTML pages when building a multi-page static site, else []."""
     if _is_android_project(ctx):
         return []
-    combined = f"{ctx.prompt}\n{_artifact_text(ctx, 'architecture')}"
-    if not is_static_website_prompt(combined):
-        return []
 
     arch = _artifact_text(ctx, "architecture")
     pages: list[str] = []
+    # 1. Primary signal: Architect's Page-to-Vault Composition Map (always authoritative)
     if "## Page-to-Vault Composition Map" in arch:
         section = arch.split("## Page-to-Vault Composition Map", 1)[1].split("\n## ", 1)[0]
         for pg in _ARCH_PAGE_RE.findall(section):
@@ -263,8 +261,9 @@ def _extract_planned_static_pages(ctx: AgentContext) -> list[str]:
             if low not in pages:
                 pages.append(low)
 
-    if len(pages) < 3:
-        for pg in _HTML_PAGE_MENTION_RE.findall(combined):
+    # 2. Fallback: static prompt mentioning 3+ standalone .html pages
+    if len(pages) < 3 and is_static_website_prompt(ctx.prompt):
+        for pg in _HTML_PAGE_MENTION_RE.findall(f"{ctx.prompt}\n{arch}"):
             low = pg.lower()
             if low not in pages:
                 pages.append(low)
