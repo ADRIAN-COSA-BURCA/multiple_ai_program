@@ -289,7 +289,7 @@ _LONG_TEXT_RE = re.compile(r">([^<]{55,})<")
 _MULTILINE_TAG_RE = re.compile(r"<([a-zA-Z0-9-]+)([^>]*\n[^>]*)>")
 
 
-def _extract_html_skeleton(files: dict[str, str], *, max_chars: int = 2800) -> str:
+def _extract_html_skeleton(files: dict[str, str], *, max_chars: int = 3800) -> str:
     """Build a compact, COMPLETE structural HTML skeleton from Vault partials/pages.
 
     Preserves all wrapper tags, prefixed CSS classes, and ``data-*`` attributes
