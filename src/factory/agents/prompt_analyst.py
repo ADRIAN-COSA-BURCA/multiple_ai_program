@@ -24,6 +24,7 @@ MAX_OPTIONS = 4
 
 class ClarifyingQuestion(BaseModel):
     id: str
+    key: str | None = None
     question: str
     why: str
     options: list[str] = Field(default_factory=list)

@@ -15,6 +15,7 @@ from factory.orchestrator import FactoryOrchestrator, OrchestratorState, TaskSte
 from factory.pipelines.build_new import BUILD_NEW_STEPS, STATIC_BUILD_STEPS, build_registry
 from factory.pipelines.ingest_existing import INGEST_EXISTING_STEPS
 from factory.schemas.common import ArtifactType, RunMode, RunStatus
+from factory.studio import load_run_studio_config
 from factory.tools import (
     ArtifactStore,
     GitError,
@@ -110,7 +111,21 @@ async def execute_run(
 
     # 2. Inject relevant pre-built Vault modules into workspace (Zero-Token boost)
     vault_tool = VaultTool(session)
-    matched_vault = await vault_tool.select_relevant_entries(run.prompt, mode=run.mode)
+    pinned_vault_slugs: list[str] | None = None
+    if run.mode == RunMode.BUILD_NEW.value:
+        studio_data = load_run_studio_config(ws_root)
+        if studio_data is not None:
+            _studio_cfg, studio_compiled = studio_data
+            if studio_compiled.vault.slugs:
+                pinned_vault_slugs = list(studio_compiled.vault.slugs)
+                logger.info(
+                    "Run %s: Using Project Studio pinned Vault slugs (%d packs).",
+                    run_id,
+                    len(pinned_vault_slugs),
+                )
+    matched_vault = await vault_tool.select_relevant_entries(
+        run.prompt, mode=run.mode, pinned_slugs=pinned_vault_slugs
+    )
     vault_manifest_md = ""
     if matched_vault:
         inj_summary = vault_tool.inject_entries_into_workspace(ws_root, matched_vault)

@@ -1,0 +1,398 @@
+{
+  "schema_version": 1,
+  "standard_pages": [
+    {"id": "home", "slug": "index", "file": "index.html", "default_title": "Home", "support": false},
+    {"id": "offerings", "slug": "offerings", "file": "offerings.html", "default_title": "Offerings", "support": false},
+    {"id": "gallery", "slug": "gallery", "file": "gallery.html", "default_title": "Gallery", "support": false},
+    {"id": "pricing", "slug": "pricing", "file": "pricing.html", "default_title": "Pricing", "support": false},
+    {"id": "articles", "slug": "articles", "file": "articles.html", "default_title": "Articles", "support": false},
+    {"id": "about", "slug": "about", "file": "about.html", "default_title": "About", "support": false},
+    {"id": "team", "slug": "team", "file": "team.html", "default_title": "Team", "support": false},
+    {"id": "faq", "slug": "faq", "file": "faq.html", "default_title": "FAQ", "support": false},
+    {"id": "contact", "slug": "contact", "file": "contact.html", "default_title": "Contact", "support": false},
+    {"id": "legal", "slug": "legal", "file": "legal.html", "default_title": "Legal", "support": true},
+    {"id": "not_found", "slug": "404", "file": "404.html", "default_title": "Not found", "support": true}
+  ],
+  "section_catalog": {
+    "hero_bento": {"vault_slug": "ui-bento-hero-pack", "rank": 10, "allowed_pages": ["home"]},
+    "intro": {"vault_slug": null, "rank": 15, "allowed_pages": ["any"]},
+    "stats": {"vault_slug": "ui-stats-counter", "rank": 20, "allowed_pages": ["home", "about", "pricing", "custom"]},
+    "feature_cards": {"vault_slug": null, "rank": 25, "allowed_pages": ["any"]},
+    "service_menu": {"vault_slug": "ui-service-menu-list", "rank": 30, "allowed_pages": ["home", "offerings", "custom"]},
+    "filterable_grid": {"vault_slug": "ui-filterable-grid", "rank": 35, "allowed_pages": ["home", "offerings", "articles", "custom"]},
+    "comparison_table": {"vault_slug": "ui-comparison-table", "rank": 40, "allowed_pages": ["home", "pricing", "offerings", "custom"]},
+    "timeline": {"vault_slug": "ui-timeline-process", "rank": 45, "allowed_pages": ["home", "about", "offerings", "custom"]},
+    "gallery": {"vault_slug": "ui-lightbox-carousel", "rank": 50, "allowed_pages": ["any_except_support"]},
+    "team_cards": {"vault_slug": "page-about-team", "rank": 55, "allowed_pages": ["any_except_support"]},
+    "testimonials": {"vault_slug": null, "rank": 60, "allowed_pages": ["any_except_support"]},
+    "countdown_waitlist": {"vault_slug": "ui-countdown-waitlist", "rank": 65, "allowed_pages": ["home", "custom"]},
+    "faq": {"vault_slug": "ui-faq-accordion", "rank": 70, "allowed_pages": ["any_except_support"]},
+    "article_toc": {"vault_slug": "ui-article-toc", "rank": 75, "allowed_pages": ["articles", "custom"]},
+    "contact_form": {"vault_slug": "ui-validated-contact-form", "rank": 80, "allowed_pages": ["any_except_support"]},
+    "cta_band": {"vault_slug": null, "rank": 85, "allowed_pages": ["any_except_support"]},
+    "location_hours": {"vault_slug": "ui-location-hours", "rank": 90, "allowed_pages": ["home", "contact", "about", "custom"]}
+  },
+  "vault_precedence": {
+    "core_shell": [
+      "master-universal-design-system",
+      "ui-static-header-footer",
+      "ui-scroll-utilities"
+    ],
+    "page_packs": {
+      "about": "page-about-team",
+      "team": "page-about-team",
+      "contact": "page-contact-hub",
+      "legal": "page-legal-docs",
+      "articles": "page-article-detail",
+      "not_found": "page-status-fallback"
+    },
+    "embeds": {
+      "page-about-team": ["team_cards", "intro"],
+      "page-contact-hub": [],
+      "page-legal-docs": [],
+      "page-article-detail": ["article_toc"],
+      "page-status-fallback": []
+    },
+    "exclusive": []
+  },
+  "readiness": {
+    "caps": {
+      "purpose_and_users": 12,
+      "exact_scope": 12,
+      "stack_and_tier": 0,
+      "data_auth_and_nfr": 10,
+      "hosting_and_runtime": 0
+    },
+    "delegated_factor": 0.5,
+    "non_studio_keys": [
+      "q.stack.tier",
+      "q.stack.backend",
+      "q.stack.database",
+      "q.hosting.target",
+      "q.nfr.accessibility",
+      "q.nfr.security"
+    ],
+    "weights": {
+      "identity.audience": {"dim": "purpose_and_users", "weight": 5, "key": "q.identity.audience"},
+      "identity.brand_name": {"dim": "purpose_and_users", "weight": 4, "key": "q.identity.brand_name"},
+      "domain.selection.id": {"dim": "purpose_and_users", "weight": 3, "key": "q.domain.id"},
+      "identity.tagline": {"dim": "purpose_and_users", "weight": 2, "key": "q.identity.tagline"},
+      "identity.tone": {"dim": "purpose_and_users", "weight": 2, "key": "q.identity.tone"},
+      "identity.locale": {"dim": "purpose_and_users", "weight": 1, "key": "q.identity.locale"},
+      "pages.items[*].enabled": {"dim": "exact_scope", "weight": 6, "key": "q.pages.plan"},
+      "pages.items[*].sections": {"dim": "exact_scope", "weight": 4, "key": "q.pages.sections"},
+      "identity.site_size": {"dim": "exact_scope", "weight": 2, "key": "q.identity.site_size"},
+      "layout.gallery_style": {"dim": "exact_scope", "weight": 1, "key": "q.layout.gallery_style"},
+      "layout.kpi_cards": {"dim": "exact_scope", "weight": 1, "key": "q.layout.kpi_cards"},
+      "header.cta": {"dim": "exact_scope", "weight": 1, "key": "q.header.cta"},
+      "theme.cookie_banner": {"dim": "data_auth_and_nfr", "weight": 3, "key": "q.theme.cookie_banner"},
+      "theme.seo_og": {"dim": "data_auth_and_nfr", "weight": 2, "key": "q.theme.seo_og"},
+      "footer.legal_links": {"dim": "data_auth_and_nfr", "weight": 2, "key": "q.footer.legal_links"},
+      "header.nav_style": {"dim": "data_auth_and_nfr", "weight": 1, "key": "q.header.nav_style"},
+      "layout.hover_glow": {"dim": "data_auth_and_nfr", "weight": 1, "key": "q.layout.hover_glow"},
+      "header.theme_switcher": {"dim": "data_auth_and_nfr", "weight": 1, "key": "q.header.theme_switcher"},
+      "theme.color_mode": {"dim": "data_auth_and_nfr", "weight": 1, "key": "q.theme.color_mode"}
+    }
+  },
+  "domains": {
+    "restaurant": {
+      "id": "restaurant",
+      "label": "Restaurant / Café / Bar",
+      "detect": {
+        "strong": ["restaurant", "cafe", "café", "bistro", "bar", "pub", "menu", "reservation", "tasting menu", "brunch", "pizzeria", "bakery", "tapas", "seafood", "osteria"],
+        "weak": ["chef", "dine", "table", "cocktail", "coffee", "kitchen", "takeaway", "wine", "paella"],
+        "negative": ["recipe blog", "food blog", "meal kit", "delivery app"]
+      },
+      "defaults": {
+        "site_size": "standard",
+        "tone": "editorial",
+        "preset": "warm-editorial",
+        "enabled_pages": ["home", "offerings", "gallery", "about", "contact", "legal", "not_found"],
+        "page_titles": {"offerings": "Menu"},
+        "page_slugs": {"offerings": "menu"},
+        "page_sections": {
+          "home": ["hero_bento", "service_menu", "gallery", "location_hours"],
+          "offerings": ["service_menu"],
+          "gallery": ["gallery"],
+          "about": ["intro", "team_cards"],
+          "contact": ["contact_form", "location_hours"]
+        },
+        "gallery_style": "carousel_lightbox",
+        "footer_layout": "four_col",
+        "legal_links": ["privacy", "terms"],
+        "header_cta": {"enabled": true, "label": "Reserve a table", "target_page_id": "contact", "target_section": "contact_form"}
+      },
+      "vault_defaults": [
+        "master-universal-design-system", "ui-static-header-footer", "ui-scroll-utilities",
+        "ui-bento-hero-pack", "ui-service-menu-list", "ui-lightbox-carousel",
+        "ui-location-hours", "ui-validated-contact-form",
+        "page-about-team", "page-contact-hub", "page-legal-docs", "page-status-fallback"
+      ],
+      "fields": [
+        {
+          "key": "menu_categories", "label": "Menu categories", "control": "chips", "allow_custom": true,
+          "options": ["Starters", "Mains", "Desserts", "Drinks", "Sides", "Brunch", "Kids"],
+          "default": ["Starters", "Mains", "Desserts", "Drinks"],
+          "brief": "menu categories {value}",
+          "binds": [{"slug": "ui-service-menu-list", "param": "categories"}]
+        },
+        {
+          "key": "currency", "label": "Currency", "control": "segmented",
+          "options": ["£", "€", "$"], "default": "£",
+          "default_by_locale": {"en-US": "$", "de": "€", "fr": "€", "es": "€", "it": "€"},
+          "brief": "currency {value}",
+          "binds": [{"slug": "ui-service-menu-list", "param": "currency"}]
+        },
+        {
+          "key": "dietary_badges", "label": "Dietary badges", "control": "chips",
+          "options": ["vegan", "vegetarian", "gluten_free", "popular", "spicy"],
+          "default": ["vegan", "gluten_free", "popular", "spicy"],
+          "brief": "badges {value}",
+          "binds": [{"slug": "ui-service-menu-list", "param": "badges"}]
+        },
+        {
+          "key": "dish_captions_prices", "label": "Dish captions & prices in gallery", "control": "toggle",
+          "default": false, "brief": "gallery shows dish captions+prices",
+          "implies": [{"when": true, "set": {"layout.gallery_style": "captioned_priced"}}]
+        },
+        {
+          "key": "hours_map_card", "label": "Opening hours & map card", "control": "toggle",
+          "default": true, "brief": "hours+map card {value}",
+          "implies": [{"when": true, "add_sections": [{"page": "home", "section": "location_hours"}]}]
+        },
+        {
+          "key": "booking_mode", "label": "Bookings", "control": "segmented",
+          "options": ["reservation", "private_dining", "both", "none"], "default": "reservation",
+          "brief": "booking {value}",
+          "implies": [{"when": {"not_equals": "none"}, "add_sections": [{"page": "contact", "section": "contact_form", "fallback_page": "home"}]}]
+        },
+        {
+          "key": "allergen_notice", "label": "Allergen notice tab", "control": "toggle",
+          "default": true, "brief": "allergen notice {value}",
+          "implies": [{"when": true, "ensure_pages": ["legal"], "add_legal_links": ["allergen"]}]
+        }
+      ]
+    },
+    "travel": {
+      "id": "travel",
+      "label": "Travel / Country / Destination",
+      "detect": {
+        "strong": ["country", "travel", "tourism", "destination", "holiday", "tour", "itinerary", "region", "guide to", "discover", "visit"],
+        "weak": ["culture", "heritage", "nature", "beach", "mountains", "castle", "food"],
+        "negative": ["flight booking", "visa application"]
+      },
+      "defaults": {
+        "site_size": "standard",
+        "tone": "editorial",
+        "preset": "ocean-enterprise",
+        "enabled_pages": ["home", "offerings", "gallery", "faq", "about", "legal", "not_found"],
+        "page_titles": {"offerings": "Destinations", "faq": "Travel Tips"},
+        "page_slugs": {"offerings": "destinations"},
+        "page_sections": {
+          "home": ["hero_bento", "filterable_grid", "gallery", "cta_band"],
+          "offerings": ["filterable_grid"],
+          "gallery": ["gallery"],
+          "faq": ["faq"],
+          "about": ["intro", "team_cards"]
+        },
+        "gallery_style": "masonry_lightbox",
+        "footer_layout": "four_col",
+        "legal_links": ["privacy", "terms"],
+        "header_cta": {"enabled": true, "label": "Explore destinations", "target_page_id": "offerings", "target_section": "filterable_grid"}
+      },
+      "vault_defaults": [
+        "master-universal-design-system", "ui-static-header-footer", "ui-scroll-utilities",
+        "ui-bento-hero-pack", "ui-filterable-grid", "ui-lightbox-carousel", "ui-faq-accordion",
+        "page-about-team", "page-legal-docs", "page-status-fallback"
+      ],
+      "fields": [
+        {
+          "key": "region_count", "label": "Featured regions", "control": "number",
+          "min": 3, "max": 12, "default": 6, "brief": "{value} regions"
+        },
+        {
+          "key": "destination_categories", "label": "Destination categories", "control": "chips", "allow_custom": true,
+          "options": ["Nature", "Culture", "Cities", "Coast", "Food & Drink", "Adventure", "Heritage"],
+          "default": ["Nature", "Culture", "Cities", "Coast"],
+          "brief": "categories {value}",
+          "binds": [{"slug": "ui-filterable-grid", "param": "categories"}]
+        },
+        {
+          "key": "seasons_faq", "label": "Seasons & travel logistics FAQ", "control": "toggle",
+          "default": true, "brief": "seasons FAQ {value}",
+          "implies": [{"when": true, "ensure_pages": ["faq"], "add_sections": [{"page": "faq", "section": "faq", "fallback_page": "home"}]}]
+        },
+        {
+          "key": "cultural_gallery", "label": "Masonry cultural gallery", "control": "toggle",
+          "default": true, "brief": "cultural gallery {value}",
+          "implies": [{"when": true, "set": {"layout.gallery_style": "masonry_lightbox"}}]
+        },
+        {
+          "key": "travel_tips", "label": "Essential travel tips cards", "control": "toggle",
+          "default": true, "brief": "travel tips {value}",
+          "implies": [{"when": true, "add_sections": [{"page": "home", "section": "feature_cards"}]}]
+        },
+        {
+          "key": "itinerary_inquiry", "label": "Itinerary inquiry", "control": "segmented",
+          "options": ["none", "form"], "default": "none", "brief": "itinerary inquiry {value}",
+          "implies": [{"when": {"equals": "form"}, "add_sections": [{"page": "contact", "section": "contact_form", "fallback_page": "home"}]}]
+        }
+      ]
+    },
+    "fitness": {
+      "id": "fitness",
+      "label": "Fitness / Wellness / Gym",
+      "detect": {
+        "strong": ["gym", "fitness", "yoga", "pilates", "crossfit", "personal trainer", "boxing", "membership", "workout"],
+        "weak": ["studio", "coach", "training", "classes", "wellness"],
+        "negative": ["workout app", "calorie tracker", "fitness tracker app"]
+      },
+      "defaults": {
+        "site_size": "standard",
+        "tone": "playful",
+        "preset": "emerald-studio",
+        "enabled_pages": ["home", "offerings", "pricing", "team", "contact", "legal", "not_found"],
+        "page_titles": {"offerings": "Classes", "pricing": "Membership", "team": "Trainers"},
+        "page_slugs": {"offerings": "classes", "pricing": "membership", "team": "trainers"},
+        "page_sections": {
+          "home": ["hero_bento", "stats", "filterable_grid", "location_hours"],
+          "offerings": ["filterable_grid"],
+          "pricing": ["comparison_table", "faq"],
+          "team": ["team_cards"],
+          "contact": ["contact_form", "location_hours"]
+        },
+        "gallery_style": "carousel_lightbox",
+        "footer_layout": "four_col",
+        "legal_links": ["privacy", "terms"],
+        "header_cta": {"enabled": true, "label": "Book a free trial", "target_page_id": "contact", "target_section": "contact_form"}
+      },
+      "vault_defaults": [
+        "master-universal-design-system", "ui-static-header-footer", "ui-scroll-utilities",
+        "ui-bento-hero-pack", "ui-stats-counter", "ui-filterable-grid", "ui-comparison-table",
+        "ui-faq-accordion", "ui-location-hours", "ui-validated-contact-form",
+        "page-about-team", "page-contact-hub", "page-legal-docs", "page-status-fallback"
+      ],
+      "fields": [
+        {
+          "key": "currency", "label": "Currency", "control": "segmented",
+          "options": ["£", "€", "$"], "default": "£",
+          "default_by_locale": {"en-US": "$", "de": "€", "fr": "€", "es": "€"},
+          "brief": "currency {value}"
+        },
+        {
+          "key": "class_timetable", "label": "Filterable class timetable", "control": "toggle",
+          "default": true, "brief": "class timetable {value}",
+          "implies": [{"when": true, "add_sections": [{"page": "offerings", "section": "filterable_grid", "fallback_page": "home"}], "directives": [{"slug": "ui-filterable-grid", "page": "offerings", "param": "variant", "value": "timetable"}]}]
+        },
+        {
+          "key": "trainer_cards", "label": "Trainer profile cards", "control": "toggle",
+          "default": true, "brief": "trainers {value}",
+          "implies": [{"when": true, "ensure_pages": ["team"], "add_sections": [{"page": "team", "section": "team_cards", "fallback_page": "home"}]}]
+        },
+        {
+          "key": "free_trial_cta", "label": "Free trial booking CTA", "control": "toggle",
+          "default": true, "brief": "free trial CTA {value}",
+          "implies": [{"when": true, "add_sections": [{"page": "contact", "section": "contact_form", "fallback_page": "home"}]}]
+        },
+        {
+          "key": "hours_map_card", "label": "Opening hours & studio map", "control": "toggle",
+          "default": true, "brief": "hours+map card {value}",
+          "implies": [{"when": true, "add_sections": [{"page": "home", "section": "location_hours"}]}]
+        }
+      ]
+    },
+    "saas": {
+      "id": "saas",
+      "label": "SaaS / Digital Product",
+      "detect": {
+        "strong": ["saas", "software", "platform", "dashboard", "api", "startup", "waitlist", "integrations", "per month"],
+        "weak": ["pricing", "enterprise", "analytics", "workflow", "cloud"],
+        "negative": []
+      },
+      "defaults": {
+        "site_size": "standard",
+        "tone": "corporate",
+        "preset": "arctic-saas",
+        "enabled_pages": ["home", "offerings", "pricing", "about", "contact", "legal", "not_found"],
+        "page_titles": {"offerings": "Features"},
+        "page_slugs": {"offerings": "features"},
+        "page_sections": {
+          "home": ["hero_bento", "stats", "feature_cards", "faq", "cta_band"],
+          "offerings": ["feature_cards", "timeline"],
+          "pricing": ["comparison_table", "faq"],
+          "about": ["intro", "team_cards"],
+          "contact": ["contact_form"]
+        },
+        "gallery_style": "none",
+        "footer_layout": "four_col",
+        "legal_links": ["privacy", "terms"],
+        "header_cta": {"enabled": true, "label": "Get started", "target_page_id": "pricing", "target_section": "comparison_table"}
+      },
+      "vault_defaults": [
+        "master-universal-design-system", "ui-static-header-footer", "ui-scroll-utilities",
+        "ui-bento-hero-pack", "ui-stats-counter", "ui-comparison-table", "ui-faq-accordion",
+        "ui-validated-contact-form",
+        "page-about-team", "page-contact-hub", "page-legal-docs", "page-status-fallback"
+      ],
+      "fields": [
+        {
+          "key": "pricing_matrix", "label": "Pricing comparison table", "control": "toggle",
+          "default": true, "brief": "pricing matrix {value}",
+          "implies": [{"when": true, "ensure_pages": ["pricing"], "add_sections": [{"page": "pricing", "section": "comparison_table", "fallback_page": "home"}]}]
+        },
+        {
+          "key": "pricing_tier_count", "label": "Pricing tiers", "control": "number",
+          "min": 2, "max": 4, "default": 3, "brief": "{value} pricing tiers"
+        },
+        {
+          "key": "stats_counter", "label": "Animated metrics / stats counter", "control": "toggle",
+          "default": true, "brief": "stats counter {value}",
+          "implies": [{"when": true, "add_sections": [{"page": "home", "section": "stats"}]}]
+        },
+        {
+          "key": "waitlist_mode", "label": "Launch waitlist / countdown", "control": "segmented",
+          "options": ["off", "waitlist", "countdown"], "default": "off", "brief": "waitlist {value}",
+          "implies": [{"when": {"not_equals": "off"}, "add_sections": [{"page": "home", "section": "countdown_waitlist"}]}]
+        },
+        {
+          "key": "docs_page", "label": "Documentation / Articles page", "control": "toggle",
+          "default": false, "brief": "docs page {value}",
+          "implies": [{"when": true, "ensure_pages": ["articles"], "add_sections": [{"page": "articles", "section": "article_toc"}]}]
+        }
+      ]
+    },
+    "custom": {
+      "id": "custom",
+      "label": "Custom / General Website",
+      "detect": {"strong": [], "weak": [], "negative": []},
+      "defaults": {
+        "site_size": "standard",
+        "tone": "minimal",
+        "preset": "minimal-mono",
+        "enabled_pages": ["home", "about", "contact", "legal", "not_found"],
+        "page_titles": {},
+        "page_slugs": {},
+        "page_sections": {
+          "home": ["hero_bento", "feature_cards", "cta_band"],
+          "about": ["intro", "team_cards"],
+          "contact": ["contact_form", "location_hours"]
+        },
+        "gallery_style": "carousel_lightbox",
+        "footer_layout": "four_col",
+        "legal_links": ["privacy", "terms"],
+        "header_cta": {"enabled": true, "label": "Get in touch", "target_page_id": "contact", "target_section": "contact_form"}
+      },
+      "vault_defaults": [
+        "master-universal-design-system", "ui-static-header-footer", "ui-scroll-utilities",
+        "ui-bento-hero-pack", "ui-validated-contact-form", "ui-location-hours",
+        "page-about-team", "page-contact-hub", "page-legal-docs", "page-status-fallback"
+      ],
+      "fields": [
+        {
+          "key": "custom_notes", "label": "Additional structural notes", "control": "textarea",
+          "default": "", "brief": "notes \"{value}\""
+        }
+      ]
+    }
+  }
+}

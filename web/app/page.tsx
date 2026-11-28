@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { MarkdownView } from "@/components/MarkdownView";
 import { LivePreview } from "@/components/LivePreview";
 import CodeInspectorPanel from "@/components/CodeInspectorPanel";
 import DockerDesktopPanel from "@/components/DockerDesktopPanel";
 import ThemePicker from "@/components/ThemePicker";
 import { VaultPanel } from "@/components/VaultPanel";
+import { ProjectStudio } from "@/components/studio/ProjectStudio";
+import { createInitialStudioState, studioReducer } from "@/lib/studio-reducer";
 import {
   API_BASE,
   ArtifactContent,
@@ -76,6 +78,11 @@ export default function DashboardPage() {
   const [projectName, setProjectName] = useState("todo-api");
   const [targetDir, setTargetDir] = useState("");
   const [themeConfig, setThemeConfig] = useState<ThemeConfig>({ preset: "auto" });
+  const [studioState, studioDispatch] = useReducer(
+    studioReducer,
+    undefined,
+    () => createInitialStudioState("custom")
+  );
   const [mode, setMode] = useState<RunMode>("build_new");
   const [provider, setProvider] = useState<LlmProviderOption>("");
   const [apiKey, setApiKey] = useState("");
@@ -316,11 +323,15 @@ export default function DashboardPage() {
           mode,
           source_path: mode === "ingest_existing" ? sourcePath.trim() : null,
           answers: useAnswers ? answers : {},
+          studio_config: mode === "build_new" ? studioState.config : null,
         },
         provider,
         llmOverrides
       );
       setAnalysis(res);
+      if (res.studio) {
+        studioDispatch({ type: "APPLY_ANALYSIS", studio: res.studio });
+      }
       if (!useAnswers) {
         const defaults: Record<string, string> = {};
         for (const q of res.questions) {
@@ -537,22 +548,26 @@ export default function DashboardPage() {
 
 
 
-  async function handleCreateAndStart(e: React.FormEvent) {
-    e.preventDefault();
-    if (!analysis?.is_sufficient) {
+  async function launchBuildRun(bypassAnalysisGate = false) {
+    if (!bypassAnalysisGate && !analysis?.is_sufficient) {
       await handleAnalyze(false);
+      return;
+    }
+    if (!prompt.trim()) {
+      setError("Please enter a prompt describing what you want to build.");
       return;
     }
     setError(null);
     setBusy(true);
     try {
       const created = await createRun({
-        project_name: projectName.trim(),
-        prompt: (analysis.refined_prompt || prompt).trim(),
+        project_name: projectName.trim() || "my-project",
+        prompt: (analysis?.refined_prompt || prompt).trim(),
         mode,
         source_path: mode === "ingest_existing" ? sourcePath.trim() : null,
         target_dir: targetDir.trim() ? targetDir.trim() : null,
         theme_config: mode === "build_new" ? themeConfig : null,
+        studio_config: mode === "build_new" ? studioState.config : null,
       });
       await startRun(created.id, provider, llmOverrides);
       setPrompt("");
@@ -560,6 +575,12 @@ export default function DashboardPage() {
       setAnalysis(null);
       setAnswers({});
       setUploadStatus(null);
+      studioDispatch({ type: "RESET" });
+      try {
+        localStorage.removeItem("factory_studio_draft_v1");
+      } catch {
+        // ignore storage errors
+      }
       setSelectedId(created.id);
       await refreshRuns();
       await refreshDetail(created.id);
@@ -568,6 +589,11 @@ export default function DashboardPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleCreateAndStart(e: React.FormEvent) {
+    e.preventDefault();
+    await launchBuildRun(false);
   }
 
   async function handleStartOrResume(action: "start" | "resume") {
@@ -716,6 +742,12 @@ export default function DashboardPage() {
       setAnalysis(null);
       setAnswers({});
       setUploadStatus(null);
+      studioDispatch({ type: "RESET" });
+      try {
+        localStorage.removeItem("factory_studio_draft_v1");
+      } catch {
+        // ignore storage errors
+      }
     }
   }
 
@@ -1365,7 +1397,27 @@ export default function DashboardPage() {
           {error && <div className="error-box">{error}</div>}
 
           {!detail ? (
-            analyzing ? (
+            mode === "build_new" ? (
+              <ProjectStudio
+                state={studioState}
+                dispatch={studioDispatch}
+                prompt={prompt}
+                onPromptChange={(next) => {
+                  setPrompt(next);
+                  setAnalysis(null);
+                }}
+                analysis={analysis}
+                analyzing={analyzing}
+                answers={answers}
+                onAnswerChange={(qid, val) =>
+                  setAnswers((prev) => ({ ...prev, [qid]: val }))
+                }
+                onAnalyze={() => void handleAnalyze(Object.keys(answers).length > 0)}
+                onLaunch={() => void launchBuildRun(true)}
+                busy={busy}
+                onResetAll={() => handleClearView(true)}
+              />
+            ) : analyzing ? (
               <div className="card stack">
                 <div className="row" style={{ alignItems: "center", gap: 10 }}>
                   <span className="health-dot ok" style={{ background: "var(--accent)" }} />

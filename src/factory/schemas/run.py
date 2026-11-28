@@ -2,12 +2,14 @@
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from pydantic import Field, model_validator
 
 from factory.schemas.artifact import ArtifactRead
 from factory.schemas.common import FactoryModel, GateDecisionType, ReadModel, RunMode, RunStatus
+from factory.schemas.studio import StudioAnalysis
 from factory.schemas.task import TaskRead
 from factory.tools.themes import ThemeConfig
 
@@ -31,6 +33,10 @@ class RunCreate(FactoryModel):
     theme_config: ThemeConfig | None = Field(
         default=None,
         description="Optional visual theme preset, surface style, corner style, and custom hex colors.",
+    )
+    studio_config: dict[str, Any] | None = Field(
+        default=None,
+        description="Optional Project Studio configuration (build_new mode only).",
     )
 
     @model_validator(mode="after")
@@ -170,10 +176,15 @@ class PromptAnalyzeRequest(FactoryModel):
     mode: RunMode = RunMode.BUILD_NEW
     source_path: str | None = Field(default=None, max_length=500)
     answers: dict[str, str] = Field(default_factory=dict)
+    studio_config: dict[str, Any] | None = Field(
+        default=None,
+        description="Optional Project Studio configuration (build_new mode only).",
+    )
 
 
 class ClarifyingQuestionRead(FactoryModel):
     id: str
+    key: str | None = None
     question: str
     why: str
     options: list[str] = Field(default_factory=list)
@@ -199,6 +210,7 @@ class PromptAnalyzeResponse(FactoryModel):
     questions: list[ClarifyingQuestionRead] = Field(default_factory=list)
     refined_prompt: str
     repo_scanned: bool = False
+    studio: StudioAnalysis | None = None
 
 
 class UploadedFileItem(FactoryModel):

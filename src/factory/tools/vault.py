@@ -464,9 +464,19 @@ class VaultTool:
         mode: str = "build_new",
         *,
         max_packs: int | None = None,
+        pinned_slugs: Sequence[str] | None = None,
     ) -> Sequence[VaultEntry]:
-        """Match active vault packs using stack-aware scored metadata filtering (0 LLM tokens)."""
+        """Match active vault packs using stack-aware scored metadata filtering (0 LLM tokens).
+
+        When ``pinned_slugs`` is provided (e.g. from Project Studio), returns the matching
+        active entries in the exact pinned order without heuristic scoring.
+        """
         all_active = await self.list_active_entries()
+        if pinned_slugs:
+            by_slug = {entry.slug: entry for entry in all_active}
+            pinned = [by_slug[slug] for slug in pinned_slugs if slug in by_slug]
+            if pinned:
+                return pinned
         p_lower = prompt.lower()
         prompt_stacks = infer_prompt_stacks(prompt)
         effective_max = max_packs if max_packs is not None else (

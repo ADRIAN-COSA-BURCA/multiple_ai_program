@@ -63,8 +63,17 @@ from factory.schemas import (
     UploadSourceResponse,
     WorkspaceFileEntry,
 )
+from factory.schemas.studio import StudioAnalysis
+from factory.studio import (
+    compile_studio_config_to_brief,
+    compute_studio_readiness,
+    filter_studio_questions,
+    normalize_partial_config,
+    resolve_studio_config,
+    save_run_studio_config,
+)
 from factory.tools import GitError, GitTool, WorkspaceBoundaryError, WorkspaceTool
-from factory.tools.themes import save_run_theme_config
+from factory.tools.themes import ThemeConfig, save_run_theme_config
 from factory.tools.workspace import resolve_run_workspace_path
 
 router = APIRouter(prefix="/runs", tags=["runs"])
@@ -85,9 +94,43 @@ async def create_run(
     session: SessionDep,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> Run:
+    prompt_to_save = payload.prompt
+    resolved_studio = None
+    compiled_studio = None
+
+    if payload.studio_config is not None:
+        if payload.mode == RunMode.INGEST_EXISTING:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": "studio_config_unsupported_mode",
+                    "message": "studio_config is only supported for build_new mode.",
+                },
+            )
+        try:
+            normalized = normalize_partial_config(payload.studio_config, prompt=payload.prompt)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"code": "studio_config_invalid", "message": str(exc)},
+            ) from exc
+        resolved_studio, issues = resolve_studio_config(normalized)
+        blockers = [i for i in issues if i.severity == "block"]
+        if blockers:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": "studio_config_blocked",
+                    "issues": [i.model_dump() for i in blockers],
+                },
+            )
+        compiled_studio = compile_studio_config_to_brief(resolved_studio, issues)
+        if "# Project Studio" not in prompt_to_save:
+            prompt_to_save = f"{prompt_to_save.rstrip()}\n\n{compiled_studio.markdown}"
+
     run = Run(
         project_name=payload.project_name,
-        prompt=payload.prompt,
+        prompt=prompt_to_save,
         mode=payload.mode.value,
         source_path=payload.source_path,
         target_dir=payload.target_dir,
@@ -97,11 +140,38 @@ async def create_run(
     await session.commit()
     await session.refresh(run)
 
+    ws_root = resolve_run_workspace_path(
+        Path(settings.workspaces_dir), run.id, target_dir=run.target_dir
+    )
+
+    if resolved_studio is not None and compiled_studio is not None:
+        save_run_studio_config(ws_root, resolved_studio, compiled_studio)
+
     if payload.theme_config is not None:
-        ws_root = resolve_run_workspace_path(
-            Path(settings.workspaces_dir), run.id, target_dir=run.target_dir
-        )
         save_run_theme_config(ws_root, payload.theme_config)
+    elif (
+        resolved_studio is not None
+        and resolved_studio.theme.preset.mode == "locked"
+    ):
+        card_to_surface = {
+            "glass": "glass",
+            "elevated": "elevated",
+            "bordered": "flat",
+            "minimal": "flat",
+            "auto": "flat",
+        }
+        radius_to_corner = {
+            "sharp": "sharp",
+            "rounded": "rounded",
+            "pill": "pill",
+            "auto": "rounded",
+        }
+        seeded_theme = ThemeConfig(
+            preset=resolved_studio.theme.preset.value,
+            surface_style=card_to_surface.get(resolved_studio.layout.card_style.value, "flat"),
+            corner_style=radius_to_corner.get(resolved_studio.layout.corner_radius.value, "rounded"),
+        )
+        save_run_theme_config(ws_root, seeded_theme)
 
     return run
 
@@ -139,12 +209,47 @@ async def analyze_prompt(
             repo_scanned = True
 
     prompt_text = payload.prompt
+    studio_analysis: StudioAnalysis | None = None
+    studio_answered_keys: set[str] = set()
+    studio_has_blockers = False
+
+    if payload.studio_config is not None:
+        if payload.mode == RunMode.INGEST_EXISTING:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": "studio_config_unsupported_mode",
+                    "message": "studio_config is only supported for build_new mode.",
+                },
+            )
+        try:
+            normalized = normalize_partial_config(payload.studio_config, prompt=payload.prompt)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"code": "studio_config_invalid", "message": str(exc)},
+            ) from exc
+        resolved, issues = resolve_studio_config(normalized)
+        compiled = compile_studio_config_to_brief(resolved, issues)
+        credit_by_dim, answered_keys = compute_studio_readiness(resolved)
+        studio_answered_keys = answered_keys
+        studio_has_blockers = any(i.severity == "block" for i in issues)
+        studio_analysis = StudioAnalysis(
+            config=resolved,
+            issues=issues,
+            answered_question_keys=sorted(answered_keys),
+            studio_credit_by_dim=credit_by_dim,
+            studio_total_credit=sum(credit_by_dim.values()),
+        )
+        if "# Project Studio" not in prompt_text:
+            prompt_text = f"{prompt_text.rstrip()}\n\n{compiled.markdown}"
+
     if payload.answers:
         answer_lines = "\n".join(
             f"- {k}: {v}" for k, v in payload.answers.items() if v.strip()
         )
         if answer_lines:
-            prompt_text = f"{payload.prompt}\n\n## Clarified Specifications\n{answer_lines}"
+            prompt_text = f"{prompt_text}\n\n## Clarified Specifications\n{answer_lines}"
 
     ctx = AgentContext(
         run_id="preflight",
@@ -157,6 +262,20 @@ async def analyze_prompt(
     res = await PromptAnalystAgent(llm).run(ctx)
     data = dict(res.raw_output)
     data["repo_scanned"] = repo_scanned
+
+    if studio_analysis is not None:
+        if data.get("questions"):
+            data["questions"] = filter_studio_questions(
+                data["questions"], studio_answered_keys
+            )
+        base_score = int(data.get("readiness_score", 0))
+        # Blend Studio readiness credit gently without double-counting past 100
+        boosted = min(100, max(base_score, base_score + studio_analysis.studio_total_credit // 2))
+        data["readiness_score"] = boosted
+        if studio_has_blockers:
+            data["is_sufficient"] = False
+        data["studio"] = studio_analysis.model_dump()
+
     return PromptAnalyzeResponse.model_validate(data)
 
 

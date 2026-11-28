@@ -1,3 +1,5 @@
+import type { StudioAnalysis, WebsiteStudioConfig } from "./studio-types";
+
 export type RunMode = "build_new" | "ingest_existing";
 export type LlmProviderOption = "" | "gemini" | "openai" | "anthropic" | "ollama" | "fake";
 
@@ -163,6 +165,7 @@ export interface RunDiff {
 
 export interface ClarifyingQuestion {
   id: string;
+  key?: string | null;
   question: string;
   why: string;
   options: string[];
@@ -188,6 +191,7 @@ export interface PromptAnalysis {
   questions: ClarifyingQuestion[];
   refined_prompt: string;
   repo_scanned: boolean;
+  studio?: StudioAnalysis | null;
 }
 
 export interface BrowseSourceEntry {
@@ -276,6 +280,7 @@ export function createRun(payload: {
   source_path?: string | null;
   target_dir?: string | null;
   theme_config?: ThemeConfig | null;
+  studio_config?: WebsiteStudioConfig | null;
 }): Promise<RunSummary> {
   return request<RunSummary>("/runs", {
     method: "POST",
@@ -363,6 +368,7 @@ export function analyzePrompt(
     mode: RunMode;
     source_path?: string | null;
     answers?: Record<string, string>;
+    studio_config?: WebsiteStudioConfig | null;
   },
   provider?: LlmProviderOption,
   overrides?: LlmOverrides
