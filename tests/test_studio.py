@@ -243,3 +243,34 @@ class TestPersistence:
         loaded_cfg, loaded_compiled = loaded
         assert loaded_cfg.model_dump() == resolved.model_dump()
         assert loaded_compiled.markdown == compiled.markdown
+
+
+class TestRegistryParityAndGuards:
+    def test_backend_and_frontend_registry_files_are_identical(self) -> None:
+        repo_root = Path(__file__).resolve().parents[1]
+        py_reg = (repo_root / "src" / "factory" / "schemas" / "studio_registry.json").read_text(
+            encoding="utf-8"
+        )
+        web_reg_path = repo_root / "web" / "lib" / "studio-registry.json"
+        if web_reg_path.is_file():
+            assert web_reg_path.read_text(encoding="utf-8") == py_reg
+
+    def test_studio_config_rejected_for_ingest_existing_mode(self) -> None:
+        from fastapi import HTTPException
+        from factory.api.routers.runs import create_run
+        from factory.schemas.common import RunMode
+        from factory.schemas.run import RunCreate
+        import asyncio
+
+        payload = RunCreate(
+            project_name="demo-ingest",
+            prompt="Fix bug in existing repo",
+            mode=RunMode.INGEST_EXISTING,
+            source_path="/tmp/fake-repo",
+            studio_config={},
+        )
+        with pytest.raises(HTTPException) as exc_info:
+            asyncio.run(create_run(payload, session=None, settings=None))  # type: ignore[arg-type]
+        assert exc_info.value.status_code == 422
+        assert exc_info.value.detail["code"] == "studio_config_unsupported_mode"
+

@@ -83,7 +83,33 @@ export default function DashboardPage() {
     undefined,
     () => createInitialStudioState("custom")
   );
+  const studioHydratedRef = useRef(false);
   const [mode, setMode] = useState<RunMode>("build_new");
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("factory_studio_draft_v1");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.schema_version === 1) {
+          studioDispatch({ type: "LOAD_SAVED", config: parsed });
+        }
+      }
+    } catch {
+      // ignore corrupted localStorage draft
+    } finally {
+      studioHydratedRef.current = true;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!studioHydratedRef.current) return;
+    try {
+      localStorage.setItem("factory_studio_draft_v1", JSON.stringify(studioState.config));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [studioState.config]);
   const [provider, setProvider] = useState<LlmProviderOption>("");
   const [apiKey, setApiKey] = useState("");
   const [llmModel, setLlmModel] = useState("");
@@ -998,7 +1024,7 @@ export default function DashboardPage() {
                 </div>
               )}
 
-              {mode === "build_new" && (
+              {mode === "build_new" && detail && (
                 <ThemePicker value={themeConfig} onChange={setThemeConfig} />
               )}
 
@@ -1158,6 +1184,18 @@ export default function DashboardPage() {
                 </div>
               )}
 
+              {mode === "build_new" && !detail ? (
+                <div
+                  className="verification-box stack"
+                  style={{ gap: 6, fontSize: 12, color: "var(--muted)" }}
+                >
+                  <strong style={{ color: "var(--text)" }}>Project Studio Active →</strong>
+                  <span>
+                    Configure your prompt, archetype, pages, header/footer, theme, and domain
+                    extras in the full-width <strong>Project Studio</strong> on the right.
+                  </span>
+                </div>
+              ) : (
               <div>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
                   <label htmlFor="prompt" style={{ marginBottom: 0 }}>
@@ -1294,6 +1332,7 @@ export default function DashboardPage() {
                   {prompt.length > 0 && <span>{prompt.length.toLocaleString()} / 500,000 characters</span>}
                 </div>
               </div>
+              )}
 
               <div className="row">
                 <button
