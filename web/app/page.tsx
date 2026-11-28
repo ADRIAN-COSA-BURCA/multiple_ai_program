@@ -302,6 +302,12 @@ export default function DashboardPage() {
     }
     setError(null);
     setAnalyzing(true);
+    // Switch right workspace into full-width Project Studio so analysis & questions are spacious
+    setSelectedId(null);
+    setDetail(null);
+    setSelectedArtifact(null);
+    setDiffData(null);
+    setShowIterateBox(false);
     try {
       const res = await analyzePrompt(
         {
@@ -692,6 +698,27 @@ export default function DashboardPage() {
     }
   }
 
+  function handleClearView(resetForm = false) {
+    setSelectedId(null);
+    setDetail(null);
+    setSelectedArtifact(null);
+    setDiffData(null);
+    setSelectedDiffPath(null);
+    setShowIterateBox(false);
+    setIterateInstruction("");
+    setIterateScreenshots([]);
+    setExportStatus(null);
+    setError(null);
+    setAppView("factory");
+    if (resetForm) {
+      setPrompt("");
+      setPromptFileMeta(null);
+      setAnalysis(null);
+      setAnswers({});
+      setUploadStatus(null);
+    }
+  }
+
   async function handleDeleteRun() {
     if (!detail) return;
     const confirmed = window.confirm(
@@ -824,6 +851,14 @@ export default function DashboardPage() {
             />
             {health ? `API ${health.status.toUpperCase()} · DB ${health.db.toUpperCase()}` : "Checking..."}
           </div>
+          <button
+            type="button"
+            className="approve"
+            onClick={() => handleClearView(true)}
+            title="Clear current run from view and start a fresh project (keeps previous runs in history)"
+          >
+            + New Project
+          </button>
           <a className="btn-link secondary" href={`${API_BASE}/docs`} target="_blank" rel="noreferrer">
             API Docs
           </a>
@@ -1252,7 +1287,7 @@ export default function DashboardPage() {
               </div>
 
               {analysis && (
-                <div className="verification-box stack" style={{ gap: 10 }}>
+                <div className="verification-box stack" style={{ gap: 8 }}>
                   <div className="space-between">
                     <strong>Requirement Readiness</strong>
                     <span className={`badge ${analysis.is_sufficient ? "passed" : "not_run"}`}>
@@ -1261,59 +1296,19 @@ export default function DashboardPage() {
                         : `NEEDS CLARIFICATION (${analysis.readiness_score}%)`}
                     </span>
                   </div>
-                  <div className="muted">{analysis.understanding}</div>
-                  <div className="muted">
-                    <strong>Recommended ({analysis.stack.architecture_tier}):</strong>{" "}
-                    {analysis.stack.frontend} · {analysis.stack.backend} ·{" "}
-                    {analysis.stack.database}
-                    {analysis.stack.auth_mode && analysis.stack.auth_mode !== "none" && (
-                      <> · Auth: {analysis.stack.auth_mode}</>
-                    )}
+                  <div className="muted" style={{ fontSize: 12 }}>
+                    {analysis.questions.length > 0
+                      ? `${analysis.questions.length} clarification question(s) open in the full-width Project Studio on the right →`
+                      : "All requirements verified in Project Studio. Click Create & Start Run."}
                   </div>
-                  {analysis.missing_details.length > 0 && (
-                    <div className="muted">
-                      <strong>Missing details:</strong> {analysis.missing_details.join("; ")}
-                    </div>
-                  )}
-                  {analysis.questions.length > 0 && (
-                    <div className="stack" style={{ gap: 10 }}>
-                      {analysis.questions.map((q) => (
-                        <div key={q.id} className="stack" style={{ gap: 6 }}>
-                          <div style={{ fontSize: 13, fontWeight: 600 }}>{q.question}</div>
-                          <div className="muted">{q.why}</div>
-                          {q.options.length > 0 && (
-                            <div className="row">
-                              {q.options.map((opt) => (
-                                <button
-                                  key={opt}
-                                  type="button"
-                                  className={`chip ${answers[q.id] === opt ? "active" : ""}`}
-                                  onClick={() =>
-                                    setAnswers((prev) => ({ ...prev, [q.id]: opt }))
-                                  }
-                                >
-                                  {opt}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                          <input
-                            value={answers[q.id] || ""}
-                            onChange={(e) =>
-                              setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
-                            }
-                            placeholder="Or type your custom answer..."
-                          />
-                        </div>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() => void handleAnalyze(true)}
-                        disabled={analyzing || busy}
-                      >
-                        {analyzing ? "Re-analyzing..." : "Apply Answers & Re-Analyze"}
-                      </button>
-                    </div>
+                  {detail && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => handleClearView(false)}
+                    >
+                      Open Project Studio →
+                    </button>
                   )}
                 </div>
               )}
@@ -1370,9 +1365,166 @@ export default function DashboardPage() {
           {error && <div className="error-box">{error}</div>}
 
           {!detail ? (
-            <div className="card">
-              <div className="muted">Select a run on the left or create a new one.</div>
-            </div>
+            analyzing ? (
+              <div className="card stack">
+                <div className="row" style={{ alignItems: "center", gap: 10 }}>
+                  <span className="health-dot ok" style={{ background: "var(--accent)" }} />
+                  <h2 style={{ margin: 0 }}>Project Studio — Analyzing Requirements...</h2>
+                </div>
+                <div className="muted">
+                  Reviewing your prompt, detecting architecture tier &amp; Vault blueprints, and
+                  preparing clarifying questions.
+                </div>
+              </div>
+            ) : analysis ? (
+              <div className="card stack" style={{ gap: 16 }}>
+                <div className="space-between">
+                  <div>
+                    <div className="row" style={{ alignItems: "center", gap: 10 }}>
+                      <h2 style={{ margin: 0 }}>Project Studio — Requirement Readiness</h2>
+                      <span className={`badge ${analysis.is_sufficient ? "passed" : "not_run"}`}>
+                        {analysis.is_sufficient
+                          ? `READY (${analysis.readiness_score}%)`
+                          : `NEEDS CLARIFICATION (${analysis.readiness_score}%)`}
+                      </span>
+                    </div>
+                    <div className="muted" style={{ marginTop: 6 }}>
+                      {analysis.understanding}
+                    </div>
+                  </div>
+                  <div className="row">
+                    {analysis.is_sufficient && (
+                      <button
+                        type="button"
+                        className="approve"
+                        disabled={busy || analyzing}
+                        onClick={(e) => void handleCreateAndStart(e as unknown as React.FormEvent)}
+                      >
+                        {busy ? "Starting..." : "Create & Start Run"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => handleClearView(true)}
+                      disabled={busy || analyzing}
+                    >
+                      Reset Studio
+                    </button>
+                  </div>
+                </div>
+
+                <div className="verification-box stack" style={{ gap: 8 }}>
+                  <div style={{ fontSize: 13 }}>
+                    <strong>Recommended Stack ({analysis.stack.architecture_tier}):</strong>{" "}
+                    {analysis.stack.frontend} · {analysis.stack.backend} · {analysis.stack.database}
+                    {analysis.stack.auth_mode && analysis.stack.auth_mode !== "none" && (
+                      <> · Auth: {analysis.stack.auth_mode}</>
+                    )}
+                  </div>
+                  {analysis.missing_details.length > 0 && (
+                    <div className="muted">
+                      <strong>Missing details to clarify:</strong> {analysis.missing_details.join("; ")}
+                    </div>
+                  )}
+                </div>
+
+                {analysis.questions.length > 0 && (
+                  <div className="stack" style={{ gap: 12 }}>
+                    <div className="space-between">
+                      <h3 style={{ margin: 0 }}>
+                        Clarifying Questions ({analysis.questions.length})
+                      </h3>
+                      <span className="muted">
+                        Pick an option or type your own answer, then click Apply Answers &amp; Re-Analyze
+                      </span>
+                    </div>
+                    <div className="studio-questions-grid">
+                      {analysis.questions.map((q, idx) => (
+                        <div key={q.id} className="studio-question-card">
+                          <div style={{ fontSize: 13.5, fontWeight: 600 }}>
+                            {idx + 1}. {q.question}
+                          </div>
+                          <div className="muted" style={{ fontSize: 12 }}>
+                            {q.why}
+                          </div>
+                          {q.options.length > 0 && (
+                            <div className="row" style={{ gap: 6 }}>
+                              {q.options.map((opt) => (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  className={`chip ${answers[q.id] === opt ? "active" : ""}`}
+                                  onClick={() =>
+                                    setAnswers((prev) => ({ ...prev, [q.id]: opt }))
+                                  }
+                                >
+                                  {opt}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          <input
+                            value={answers[q.id] || ""}
+                            onChange={(e) =>
+                              setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
+                            }
+                            placeholder="Or type your custom answer..."
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <div className="row">
+                      <button
+                        type="button"
+                        className="approve"
+                        onClick={() => void handleAnalyze(true)}
+                        disabled={analyzing || busy}
+                      >
+                        {analyzing ? "Re-analyzing..." : "Apply Answers & Re-Analyze"}
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => void handleAnalyze(false)}
+                        disabled={analyzing || busy}
+                      >
+                        Re-run Fresh Analysis
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {analysis.is_sufficient && analysis.refined_prompt && (
+                  <div className="stack" style={{ gap: 8 }}>
+                    <h3 style={{ margin: 0 }}>Compiled Build Specification (Ready to Launch)</h3>
+                    <pre className="code-viewer" style={{ maxHeight: 260 }}>
+                      {analysis.refined_prompt}
+                    </pre>
+                    <div className="row">
+                      <button
+                        type="button"
+                        className="approve"
+                        disabled={busy || analyzing}
+                        onClick={(e) => void handleCreateAndStart(e as unknown as React.FormEvent)}
+                      >
+                        {busy ? "Starting Pipeline..." : "2. Create & Start Run"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="card stack" style={{ gap: 10 }}>
+                <h2 style={{ margin: 0 }}>Project Studio — Ready for a New Build</h2>
+                <div className="muted">
+                  Enter your project slug, theme, and prompt in the left panel, then click{" "}
+                  <strong>1. Analyze Requirements</strong> to open the full-width specification &amp;
+                  clarification studio here — or click any previous run in the left sidebar to
+                  inspect its artifacts, Git diff, and Live Preview.
+                </div>
+              </div>
+            )
           ) : (
             <>
               <div className="card stack">
@@ -1460,9 +1612,20 @@ export default function DashboardPage() {
                       </>
                     )}
                     {detail.status !== "running" && (
-                      <button className="danger" onClick={handleDeleteRun} disabled={busy}>
-                        Delete
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => handleClearView(false)}
+                          disabled={busy}
+                          title="Clear this run from the screen without deleting it"
+                        >
+                          Clear View
+                        </button>
+                        <button className="danger" onClick={handleDeleteRun} disabled={busy}>
+                          Delete
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
