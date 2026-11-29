@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     mysql_port: int = 3307
     mysql_user: str = "factory"
     mysql_password: str = "change_me"
+    mysql_root_password: str = "change_me_root"
     mysql_database: str = "factory"
 
     # Full SQLAlchemy URL; overrides the MYSQL_* fields when set.
