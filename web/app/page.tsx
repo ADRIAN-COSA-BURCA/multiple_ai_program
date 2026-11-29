@@ -7,6 +7,7 @@ import CodeInspectorPanel from "@/components/CodeInspectorPanel";
 import DockerDesktopPanel from "@/components/DockerDesktopPanel";
 import ThemePicker from "@/components/ThemePicker";
 import { VaultPanel } from "@/components/VaultPanel";
+import { DatabaseStudio } from "@/components/database/DatabaseStudio";
 import { ProjectStudio } from "@/components/studio/ProjectStudio";
 import { createInitialStudioState, studioReducer } from "@/lib/studio-reducer";
 import {
@@ -48,7 +49,7 @@ import {
 
 type RunFilter = "all" | "build_new" | "ingest_existing" | "awaiting_approval" | "failed";
 type DetailTab = "artifacts" | "preview" | "git_diff";
-type AppView = "factory" | "inspector" | "docker" | "vault";
+type AppView = "factory" | "database" | "inspector" | "docker" | "vault";
 
 export default function DashboardPage() {
   const [appView, setAppView] = useState<AppView>("factory");
@@ -883,6 +884,13 @@ export default function DashboardPage() {
             </button>
             <button
               type="button"
+              className={appView === "database" ? "approve" : "secondary"}
+              onClick={() => setAppView("database")}
+            >
+              Database Studio
+            </button>
+            <button
+              type="button"
               className={appView === "inspector" ? "approve" : "secondary"}
               onClick={() => setAppView("inspector")}
             >
@@ -933,7 +941,9 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      {appView === "inspector" ? (
+      {appView === "database" ? (
+        <DatabaseStudio provider={provider} llmOverrides={llmOverrides} />
+      ) : appView === "inspector" ? (
         <CodeInspectorPanel
           provider={provider}
           onProviderChange={setProvider}
