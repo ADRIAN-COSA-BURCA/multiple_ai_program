@@ -19,7 +19,17 @@ export const lockedVal = <T>(value: T): FieldValue<T> => ({
   source: "user",
 });
 
-export type DomainId = "restaurant" | "travel" | "fitness" | "saas" | "custom";
+export type DomainId =
+  | "restaurant"
+  | "travel"
+  | "fitness"
+  | "saas"
+  | "portfolio"
+  | "local_service"
+  | "ecommerce"
+  | "event"
+  | "education"
+  | "custom";
 export type SiteSize = "single" | "standard" | "extended";
 export type Tone = "editorial" | "friendly" | "technical" | "energetic" | "minimal";
 export type NavStyle = "topbar_drawer" | "topbar_only" | "hamburger_always";
@@ -243,10 +253,17 @@ export interface StudioAnalysis {
   studio_total_credit: number;
 }
 
+export interface FullstackUpgradeMeta {
+  recommended_entities: string[];
+  recommended_endpoints: string[];
+  auth_mode_suggestion: "none" | "admin_only" | "builtin";
+  upgrade_notes: string;
+}
+
 export interface RegistryFieldDef {
   key: string;
   label: string;
-  control: "toggle" | "select" | "chips" | "number" | "text" | "tags";
+  control: "toggle" | "select" | "segmented" | "chips" | "number" | "text" | "textarea" | "tags";
   options?: string[];
   min?: number;
   max?: number;

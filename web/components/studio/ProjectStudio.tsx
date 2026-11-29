@@ -50,7 +50,12 @@ const DOMAIN_META: Array<{ id: DomainId; icon: string; blurb: string }> = [
   { id: "travel", icon: "🗺️", blurb: "Destinations, regions, itineraries, tips & photo stories" },
   { id: "fitness", icon: "🏋️", blurb: "Class schedule, trainers, membership tiers & trial CTA" },
   { id: "saas", icon: "⚡", blurb: "Feature grid, pricing matrix, KPIs, waitlist & docs" },
-  { id: "custom", icon: "✨", blurb: "Clean flexible blueprint for any brand or portfolio" },
+  { id: "portfolio", icon: "🎨", blurb: "Case studies, creative process, gallery & client inquiries" },
+  { id: "local_service", icon: "🏥", blurb: "Services & prices, specialists, booking & opening hours" },
+  { id: "ecommerce", icon: "🛍️", blurb: "Filterable product catalog, prices, lookbook & checkout mode" },
+  { id: "event", icon: "🎟️", blurb: "Countdown, multi-track agenda, speakers, tickets & venue" },
+  { id: "education", icon: "🎓", blurb: "Course curriculum, articles with TOC, instructors & enrollment" },
+  { id: "custom", icon: "✨", blurb: "Clean flexible blueprint for any brand or custom project" },
 ];
 
 const THEME_PRESETS: Array<{
@@ -245,6 +250,32 @@ export function ProjectStudio({
               Off
             </button>
           </div>
+        )}
+
+        {fdef.control === "segmented" && fdef.options && (
+          <div className="studio-chip-row">
+            {fdef.options.map((opt) => (
+              <button
+                key={opt}
+                type="button"
+                className={`studio-chip ${String(fv.value) === opt ? "active" : ""}`}
+                onClick={() => dispatch({ type: "SET_EXTRA", key: fdef.key, value: opt })}
+              >
+                {opt.replace(/_/g, " ")}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {fdef.control === "textarea" && (
+          <textarea
+            className="input"
+            rows={3}
+            value={String(fv.value ?? "")}
+            onChange={(e) =>
+              dispatch({ type: "SET_EXTRA", key: fdef.key, value: e.target.value })
+            }
+          />
         )}
 
         {fdef.control === "select" && fdef.options && (
@@ -1634,6 +1665,40 @@ export function ProjectStudio({
                   </p>
                 ) : (
                   <div className="studio-field-grid">{domFields.map(renderDomainExtraField)}</div>
+                )}
+
+                {domDef.fullstack_upgrade && (
+                  <div
+                    style={{
+                      marginTop: 14,
+                      padding: 12,
+                      borderRadius: 10,
+                      background: "var(--panel-2)",
+                      border: "1px solid var(--border)",
+                      fontSize: 12,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 5,
+                    }}
+                  >
+                    <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+                      <strong>Full-Stack Upgrade Blueprint (Backend-Ready)</strong>
+                      <span className="studio-pill">
+                        Suggested Auth: {domDef.fullstack_upgrade.auth_mode_suggestion}
+                      </span>
+                    </div>
+                    <div style={{ color: "var(--muted)" }}>
+                      {domDef.fullstack_upgrade.upgrade_notes}
+                    </div>
+                    <div style={{ color: "var(--muted)" }}>
+                      <strong>Entities:</strong>{" "}
+                      {(domDef.fullstack_upgrade.recommended_entities as string[]).join(", ")} ·{" "}
+                      <strong>API Routes:</strong>{" "}
+                      <code>
+                        {(domDef.fullstack_upgrade.recommended_endpoints as string[]).join(" | ")}
+                      </code>
+                    </div>
+                  </div>
                 )}
               </div>
             </>

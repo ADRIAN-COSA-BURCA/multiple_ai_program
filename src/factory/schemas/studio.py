@@ -9,7 +9,18 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 STUDIO_SCHEMA_VERSION = 1
 T = TypeVar("T")
 
-DomainId = Literal["restaurant", "travel", "fitness", "saas", "custom"]
+DomainId = Literal[
+    "restaurant",
+    "travel",
+    "fitness",
+    "saas",
+    "portfolio",
+    "local_service",
+    "ecommerce",
+    "event",
+    "education",
+    "custom",
+]
 Tone = Literal["editorial", "playful", "luxury", "minimal", "corporate"]
 SiteSize = Literal["single", "standard", "extended"]
 NavStyle = Literal["topbar_drawer", "hamburger_only", "centered_split"]

@@ -60,7 +60,12 @@ class TestDomainDetectionAndDefaults:
         assert detect_domain_from_prompt("A travel and tourism destination guide promoting Romania castles")[0] == "travel"
         assert detect_domain_from_prompt("Modern yoga and pilates fitness studio with trainers")[0] == "fitness"
         assert detect_domain_from_prompt("B2B SaaS analytics platform with pricing tiers and API docs")[0] == "saas"
-        assert detect_domain_from_prompt("Personal portfolio for a ceramicist")[0] == "custom"
+        assert detect_domain_from_prompt("Creative agency portfolio showcasing branding case studies")[0] == "portfolio"
+        assert detect_domain_from_prompt("Local dental clinic with appointment booking and specialists")[0] == "local_service"
+        assert detect_domain_from_prompt("Online boutique store and ecommerce product catalog")[0] == "ecommerce"
+        assert detect_domain_from_prompt("Annual tech conference festival with keynote speakers and tickets")[0] == "event"
+        assert detect_domain_from_prompt("Online academy bootcamp course curriculum with lessons")[0] == "education"
+        assert detect_domain_from_prompt("Personal website for a ceramicist")[0] == "custom"
 
     def test_normalize_partial_config_from_empty_dict(self) -> None:
         cfg = normalize_partial_config({}, prompt="Spanish tapas restaurant with paella")
@@ -70,14 +75,45 @@ class TestDomainDetectionAndDefaults:
         assert _page(cfg, "offerings").enabled.value is True
         assert _page(cfg, "offerings").slug == "menu"
 
-    def test_registry_loads_all_five_domains(self) -> None:
+    def test_registry_loads_all_ten_fullstack_ready_domains(self) -> None:
         reg = load_registry()
-        assert set(reg["domains"].keys()) == {"restaurant", "travel", "fitness", "saas", "custom"}
+        expected = {
+            "restaurant",
+            "travel",
+            "fitness",
+            "saas",
+            "portfolio",
+            "local_service",
+            "ecommerce",
+            "event",
+            "education",
+            "custom",
+        }
+        assert set(reg["domains"].keys()) == expected
         assert len(reg["section_catalog"]) == 17
+        for dom_id, dom in reg["domains"].items():
+            fs = dom.get("fullstack_upgrade")
+            assert fs is not None, f"{dom_id} missing fullstack_upgrade metadata"
+            assert fs["recommended_entities"]
+            assert fs["recommended_endpoints"]
 
 
 class TestResolverRulesAndIdempotence:
-    @pytest.mark.parametrize("domain_id", ["restaurant", "travel", "fitness", "saas", "custom"])
+    @pytest.mark.parametrize(
+        "domain_id",
+        [
+            "restaurant",
+            "travel",
+            "fitness",
+            "saas",
+            "portfolio",
+            "local_service",
+            "ecommerce",
+            "event",
+            "education",
+            "custom",
+        ],
+    )
     def test_idempotence_and_determinism(self, domain_id: str) -> None:
         cfg = build_default_config(domain_id)
         r1, i1 = resolve_studio_config(cfg)

@@ -66,7 +66,10 @@ export function detectDomainFromPrompt(prompt: string): {
   let bestId: DomainId = "custom";
   let bestScore = 0;
 
-  for (const domId of ["restaurant", "travel", "fitness", "saas"] as DomainId[]) {
+  const domainIds = (Object.keys(STUDIO_REGISTRY.domains) as DomainId[]).filter(
+    (id) => id !== "custom"
+  );
+  for (const domId of domainIds) {
     const det = STUDIO_REGISTRY.domains[domId]?.detect;
     if (!det) continue;
     let score = 0;

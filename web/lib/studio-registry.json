@@ -171,7 +171,13 @@
           "default": true, "brief": "allergen notice {value}",
           "implies": [{"when": true, "ensure_pages": ["legal"], "add_legal_links": ["allergen"]}]
         }
-      ]
+      ],
+      "fullstack_upgrade": {
+        "recommended_entities": ["MenuItem", "Category", "Reservation", "OpeningHour"],
+        "recommended_endpoints": ["GET /api/menu", "POST /api/reservations", "GET /api/hours"],
+        "auth_mode_suggestion": "admin_only",
+        "upgrade_notes": "Upgrade static menu & reservation form into live DB-backed menu CMS + table booking."
+      }
     },
     "travel": {
       "id": "travel",
@@ -237,7 +243,13 @@
           "options": ["none", "form"], "default": "none", "brief": "itinerary inquiry {value}",
           "implies": [{"when": {"equals": "form"}, "add_sections": [{"page": "contact", "section": "contact_form", "fallback_page": "home"}]}]
         }
-      ]
+      ],
+      "fullstack_upgrade": {
+        "recommended_entities": ["Destination", "Region", "Itinerary", "TravelInquiry"],
+        "recommended_endpoints": ["GET /api/destinations", "GET /api/regions", "POST /api/inquiries"],
+        "auth_mode_suggestion": "admin_only",
+        "upgrade_notes": "Upgrade destination cards into searchable DB catalog + user-saved itineraries."
+      }
     },
     "fitness": {
       "id": "fitness",
@@ -299,7 +311,13 @@
           "default": true, "brief": "hours+map card {value}",
           "implies": [{"when": true, "add_sections": [{"page": "home", "section": "location_hours"}]}]
         }
-      ]
+      ],
+      "fullstack_upgrade": {
+        "recommended_entities": ["ClassSession", "Trainer", "MembershipPlan", "Booking"],
+        "recommended_endpoints": ["GET /api/classes", "POST /api/bookings", "GET /api/plans"],
+        "auth_mode_suggestion": "builtin",
+        "upgrade_notes": "Upgrade class timetable & membership cards into live member portal & class booking."
+      }
     },
     "saas": {
       "id": "saas",
@@ -359,7 +377,291 @@
           "default": false, "brief": "docs page {value}",
           "implies": [{"when": true, "ensure_pages": ["articles"], "add_sections": [{"page": "articles", "section": "article_toc"}]}]
         }
-      ]
+      ],
+      "fullstack_upgrade": {
+        "recommended_entities": ["User", "Workspace", "Subscription", "WaitlistLead"],
+        "recommended_endpoints": ["POST /api/auth/register", "POST /api/waitlist", "GET /api/plans"],
+        "auth_mode_suggestion": "builtin",
+        "upgrade_notes": "Upgrade marketing landing & pricing matrix into full multi-tenant SaaS app with auth & billing."
+      }
+    },
+    "portfolio": {
+      "id": "portfolio",
+      "label": "Portfolio / Creative Agency",
+      "detect": {
+        "strong": ["portfolio", "agency", "creative studio", "case studies", "freelancer", "designer", "photographer", "architect", "branding studio"],
+        "weak": ["projects", "clients", "showcase", "behance", "dribbble", "studio"],
+        "negative": ["job board", "social network"]
+      },
+      "defaults": {
+        "site_size": "standard",
+        "tone": "editorial",
+        "preset": "nebula-glass",
+        "enabled_pages": ["home", "offerings", "gallery", "about", "contact", "legal", "not_found"],
+        "page_titles": {"offerings": "Work", "gallery": "Showcase"},
+        "page_slugs": {"offerings": "work", "gallery": "showcase"},
+        "page_sections": {
+          "home": ["hero_bento", "filterable_grid", "timeline", "testimonials", "cta_band"],
+          "offerings": ["filterable_grid", "timeline"],
+          "gallery": ["gallery"],
+          "about": ["intro", "team_cards"],
+          "contact": ["contact_form"]
+        },
+        "gallery_style": "masonry_lightbox",
+        "footer_layout": "three_col",
+        "legal_links": ["privacy", "terms"],
+        "header_cta": {"enabled": true, "label": "Start a project", "target_page_id": "contact", "target_section": "contact_form"}
+      },
+      "vault_defaults": [
+        "master-universal-design-system", "ui-static-header-footer", "ui-scroll-utilities",
+        "ui-bento-hero-pack", "ui-filterable-grid", "ui-timeline-process", "ui-lightbox-carousel",
+        "ui-validated-contact-form",
+        "page-about-team", "page-contact-hub", "page-legal-docs", "page-status-fallback"
+      ],
+      "fields": [
+        {
+          "key": "disciplines", "label": "Project disciplines", "control": "chips", "allow_custom": true,
+          "options": ["Branding", "Web Design", "Product UI", "Photography", "Motion", "Architecture"],
+          "default": ["Branding", "Web Design", "Product UI"],
+          "brief": "disciplines {value}"
+        },
+        {
+          "key": "process_timeline", "label": "Creative process timeline", "control": "toggle",
+          "default": true, "brief": "process timeline {value}",
+          "implies": [{"when": true, "add_sections": [{"page": "home", "section": "timeline"}]}]
+        },
+        {
+          "key": "availability_status", "label": "Client availability badge", "control": "segmented",
+          "options": ["open", "booked", "hidden"], "default": "open", "brief": "availability {value}"
+        }
+      ],
+      "fullstack_upgrade": {
+        "recommended_entities": ["Project", "CaseStudy", "ClientInquiry", "Testimonial"],
+        "recommended_endpoints": ["GET /api/projects", "POST /api/inquiries"],
+        "auth_mode_suggestion": "admin_only",
+        "upgrade_notes": "Upgrade static case studies into CMS-managed portfolio + project inquiry tracker."
+      }
+    },
+    "local_service": {
+      "id": "local_service",
+      "label": "Local Business / Clinic / Salon",
+      "detect": {
+        "strong": ["clinic", "dental", "dentist", "salon", "barbershop", "plumber", "electrician", "law firm", "accounting", "repair", "veterinary", "spa", "massage"],
+        "weak": ["appointment", "local", "licensed", "insured", "consultation", "practitioner"],
+        "negative": ["marketplace", "telehealth app"]
+      },
+      "defaults": {
+        "site_size": "standard",
+        "tone": "minimal",
+        "preset": "ocean-enterprise",
+        "enabled_pages": ["home", "offerings", "team", "faq", "contact", "legal", "not_found"],
+        "page_titles": {"offerings": "Services", "team": "Our Specialists"},
+        "page_slugs": {"offerings": "services", "team": "specialists"},
+        "page_sections": {
+          "home": ["hero_bento", "service_menu", "testimonials", "location_hours"],
+          "offerings": ["service_menu", "faq"],
+          "team": ["team_cards"],
+          "faq": ["faq"],
+          "contact": ["contact_form", "location_hours"]
+        },
+        "gallery_style": "carousel_lightbox",
+        "footer_layout": "four_col",
+        "legal_links": ["privacy", "terms", "disclaimer"],
+        "header_cta": {"enabled": true, "label": "Book appointment", "target_page_id": "contact", "target_section": "contact_form"}
+      },
+      "vault_defaults": [
+        "master-universal-design-system", "ui-static-header-footer", "ui-scroll-utilities",
+        "ui-bento-hero-pack", "ui-service-menu-list", "ui-faq-accordion", "ui-location-hours",
+        "ui-validated-contact-form",
+        "page-about-team", "page-contact-hub", "page-legal-docs", "page-status-fallback"
+      ],
+      "fields": [
+        {
+          "key": "booking_mode", "label": "Appointment booking mode", "control": "segmented",
+          "options": ["form", "phone", "external_link"], "default": "form", "brief": "booking {value}",
+          "implies": [{"when": {"equals": "form"}, "ensure_pages": ["contact"], "add_sections": [{"page": "contact", "section": "contact_form", "fallback_page": "home"}]}]
+        },
+        {
+          "key": "show_prices", "label": "Show service prices", "control": "toggle",
+          "default": true, "brief": "service prices {value}"
+        },
+        {
+          "key": "accreditations", "label": "Accreditations / trust badges", "control": "text",
+          "default": "", "brief": "accreditations \"{value}\""
+        }
+      ],
+      "fullstack_upgrade": {
+        "recommended_entities": ["Service", "Practitioner", "Appointment", "Customer"],
+        "recommended_endpoints": ["GET /api/services", "POST /api/appointments", "GET /api/availability"],
+        "auth_mode_suggestion": "admin_only",
+        "upgrade_notes": "Upgrade service menu & booking form into real-time appointment scheduler + admin calendar."
+      }
+    },
+    "ecommerce": {
+      "id": "ecommerce",
+      "label": "E-Commerce / Product Catalog",
+      "detect": {
+        "strong": ["shop", "store", "ecommerce", "e-commerce", "catalog", "products", "boutique", "merch", "online store", "add to cart", "collection"],
+        "weak": ["shipping", "returns", "sku", "price", "inventory", "handmade"],
+        "negative": []
+      },
+      "defaults": {
+        "site_size": "standard",
+        "tone": "editorial",
+        "preset": "warm-editorial",
+        "enabled_pages": ["home", "offerings", "gallery", "faq", "contact", "legal", "not_found"],
+        "page_titles": {"offerings": "Catalog", "gallery": "Lookbook", "faq": "Shipping & FAQ"},
+        "page_slugs": {"offerings": "catalog", "gallery": "lookbook", "faq": "shipping-faq"},
+        "page_sections": {
+          "home": ["hero_bento", "filterable_grid", "comparison_table", "cta_band"],
+          "offerings": ["filterable_grid"],
+          "gallery": ["gallery"],
+          "faq": ["faq"],
+          "contact": ["contact_form"]
+        },
+        "gallery_style": "captioned_priced",
+        "footer_layout": "four_col",
+        "legal_links": ["privacy", "terms"],
+        "header_cta": {"enabled": true, "label": "Shop catalog", "target_page_id": "offerings", "target_section": "filterable_grid"}
+      },
+      "vault_defaults": [
+        "master-universal-design-system", "ui-static-header-footer", "ui-scroll-utilities",
+        "ui-bento-hero-pack", "ui-filterable-grid", "ui-comparison-table", "ui-lightbox-carousel",
+        "ui-faq-accordion", "ui-validated-contact-form",
+        "page-contact-hub", "page-legal-docs", "page-status-fallback"
+      ],
+      "fields": [
+        {
+          "key": "currency", "label": "Currency", "control": "segmented",
+          "options": ["GBP", "EUR", "USD"], "default": "GBP", "brief": "currency {value}"
+        },
+        {
+          "key": "product_categories", "label": "Product categories", "control": "chips", "allow_custom": true,
+          "options": ["New Arrivals", "Bestsellers", "Accessories", "Bundles", "Sale"],
+          "default": ["New Arrivals", "Bestsellers", "Bundles"],
+          "brief": "categories {value}"
+        },
+        {
+          "key": "checkout_mode", "label": "Order / checkout mode", "control": "segmented",
+          "options": ["inquiry_form", "external_checkout", "cart_ready"], "default": "inquiry_form", "brief": "checkout {value}"
+        }
+      ],
+      "fullstack_upgrade": {
+        "recommended_entities": ["Product", "Category", "CartItem", "Order", "Customer"],
+        "recommended_endpoints": ["GET /api/products", "POST /api/cart", "POST /api/orders"],
+        "auth_mode_suggestion": "builtin",
+        "upgrade_notes": "Upgrade filterable product catalog into full DB inventory, shopping cart, and order management."
+      }
+    },
+    "event": {
+      "id": "event",
+      "label": "Event / Conference / Festival",
+      "detect": {
+        "strong": ["conference", "festival", "summit", "event", "meetup", "concert", "hackathon", "symposium", "keynote", "tickets"],
+        "weak": ["speakers", "schedule", "agenda", "venue", "sponsors", "register"],
+        "negative": []
+      },
+      "defaults": {
+        "site_size": "standard",
+        "tone": "playful",
+        "preset": "sunset-coral",
+        "enabled_pages": ["home", "offerings", "team", "pricing", "faq", "legal", "not_found"],
+        "page_titles": {"offerings": "Schedule", "team": "Speakers", "pricing": "Tickets"},
+        "page_slugs": {"offerings": "schedule", "team": "speakers", "pricing": "tickets"},
+        "page_sections": {
+          "home": ["hero_bento", "countdown_waitlist", "stats", "location_hours"],
+          "offerings": ["timeline", "filterable_grid"],
+          "team": ["team_cards"],
+          "pricing": ["comparison_table", "faq"],
+          "faq": ["faq"]
+        },
+        "gallery_style": "carousel_lightbox",
+        "footer_layout": "four_col",
+        "legal_links": ["privacy", "terms"],
+        "header_cta": {"enabled": true, "label": "Get tickets", "target_page_id": "pricing", "target_section": "comparison_table"}
+      },
+      "vault_defaults": [
+        "master-universal-design-system", "ui-static-header-footer", "ui-scroll-utilities",
+        "ui-bento-hero-pack", "ui-countdown-waitlist", "ui-stats-counter", "ui-timeline-process",
+        "ui-comparison-table", "ui-faq-accordion", "ui-location-hours",
+        "page-about-team", "page-legal-docs", "page-status-fallback"
+      ],
+      "fields": [
+        {
+          "key": "event_date", "label": "Event date / window", "control": "text",
+          "default": "", "brief": "event date \"{value}\""
+        },
+        {
+          "key": "countdown_enabled", "label": "Live countdown & registration waitlist", "control": "toggle",
+          "default": true, "brief": "countdown {value}",
+          "implies": [{"when": true, "add_sections": [{"page": "home", "section": "countdown_waitlist"}]}]
+        },
+        {
+          "key": "multi_track", "label": "Multi-track agenda filter", "control": "toggle",
+          "default": true, "brief": "multi-track {value}"
+        }
+      ],
+      "fullstack_upgrade": {
+        "recommended_entities": ["Event", "Session", "Speaker", "TicketTier", "Registration"],
+        "recommended_endpoints": ["GET /api/sessions", "GET /api/speakers", "POST /api/registrations"],
+        "auth_mode_suggestion": "admin_only",
+        "upgrade_notes": "Upgrade static schedule & tickets into live attendee registration, QR check-in, and agenda CMS."
+      }
+    },
+    "education": {
+      "id": "education",
+      "label": "Education / Course / Blog Hub",
+      "detect": {
+        "strong": ["course", "academy", "bootcamp", "school", "university", "tutorial", "editorial blog", "magazine", "newsletter hub", "learning", "curriculum"],
+        "weak": ["lessons", "modules", "instructor", "students", "articles", "guides", "syllabus"],
+        "negative": []
+      },
+      "defaults": {
+        "site_size": "standard",
+        "tone": "editorial",
+        "preset": "emerald-studio",
+        "enabled_pages": ["home", "offerings", "articles", "pricing", "faq", "about", "legal", "not_found"],
+        "page_titles": {"offerings": "Curriculum", "articles": "Lessons & Guides", "pricing": "Enroll"},
+        "page_slugs": {"offerings": "curriculum", "articles": "guides", "pricing": "enroll"},
+        "page_sections": {
+          "home": ["hero_bento", "stats", "timeline", "testimonials", "cta_band"],
+          "offerings": ["timeline", "feature_cards"],
+          "articles": ["article_toc", "filterable_grid"],
+          "pricing": ["comparison_table", "faq"],
+          "faq": ["faq"],
+          "about": ["intro", "team_cards"]
+        },
+        "gallery_style": "none",
+        "footer_layout": "four_col",
+        "legal_links": ["privacy", "terms"],
+        "header_cta": {"enabled": true, "label": "Enroll now", "target_page_id": "pricing", "target_section": "comparison_table"}
+      },
+      "vault_defaults": [
+        "master-universal-design-system", "ui-static-header-footer", "ui-scroll-utilities",
+        "ui-bento-hero-pack", "ui-stats-counter", "ui-timeline-process", "ui-article-toc",
+        "ui-filterable-grid", "ui-comparison-table", "ui-faq-accordion",
+        "page-article-detail", "page-about-team", "page-legal-docs", "page-status-fallback"
+      ],
+      "fields": [
+        {
+          "key": "course_format", "label": "Delivery format", "control": "segmented",
+          "options": ["self_paced", "live_cohort", "editorial_blog"], "default": "self_paced", "brief": "format {value}"
+        },
+        {
+          "key": "certificate_badge", "label": "Completion certificate highlight", "control": "toggle",
+          "default": true, "brief": "certificate {value}"
+        },
+        {
+          "key": "module_count", "label": "Number of modules / topics", "control": "number",
+          "min": 3, "max": 20, "default": 6, "brief": "{value} modules"
+        }
+      ],
+      "fullstack_upgrade": {
+        "recommended_entities": ["Course", "Lesson", "Article", "Enrollment", "StudentProgress"],
+        "recommended_endpoints": ["GET /api/articles", "GET /api/lessons", "POST /api/enrollments"],
+        "auth_mode_suggestion": "builtin",
+        "upgrade_notes": "Upgrade curriculum & article reader into full LMS/CMS with student login & progress tracking."
+      }
     },
     "custom": {
       "id": "custom",
@@ -392,7 +694,13 @@
           "key": "custom_notes", "label": "Additional structural notes", "control": "textarea",
           "default": "", "brief": "notes \"{value}\""
         }
-      ]
+      ],
+      "fullstack_upgrade": {
+        "recommended_entities": ["Page", "ContactSubmission", "User"],
+        "recommended_endpoints": ["POST /api/contact", "GET /api/health"],
+        "auth_mode_suggestion": "admin_only",
+        "upgrade_notes": "Ready to attach any custom backend (FastAPI, Node, PHP, Java) and database."
+      }
     }
   }
 }
