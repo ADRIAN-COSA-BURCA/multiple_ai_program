@@ -13,7 +13,11 @@ priority: 78
 
 # Contact Hub Page
 
-A production-grade, zero-dependency Contact Hub `<main>` page engineered to sit cleanly between `ui-static-header-footer` landmarks. It pairs a hero header and response-time status pill with a 2-column layout: direct contact channel cards (Email, Phone, Office Address, Business Hours) featuring one-click clipboard copy with ARIA live feedback, a privacy-first static location card with zero third-party map tracking, a dedicated `[data-contact-form-slot]` ready for `ui-validated-contact-form`, and a closing FAQ quick-link strip.
+A production-grade, zero-dependency Contact Hub `<main>` page engineered to sit cleanly between `ui-static-header-footer` landmarks. It uses a **centered, equal-width stacked card layout** (`max-width: 54rem` / ~864px centered inside the 1200px container, zero empty half-screen voids):
+- **Hero Header:** Centered response-time status pill, page title, and concise subtitle.
+- **Card 1 — Direct Contact & Key Info:** One unified card with a balanced 2×2 grid of contact details (Email, Phone, Address, Business Hours) with one-click clipboard copy and ARIA live feedback.
+- **Card 2 — Main Inquiry / Booking Form (`[data-contact-form-slot]`):** Exact same centered width, styled to seamlessly host `ui-validated-contact-form` (with zero nested double-box padding) or the lightweight fallback form.
+- **Card 3 — Visit Us / Location & Directions Card:** Exact same centered width, privacy-first location & transit details with a direct directions link, followed by an optional matching-width FAQ strip.
 
 ## Contact Hub Styles (`frontend/assets/css/page-contact-hub.css`)
 
@@ -26,6 +30,7 @@ A production-grade, zero-dependency Contact Hub `<main>` page engineered to sit 
 
 :root {
   --pch-max-width: 75rem;
+  --pch-stack-width: 54rem;
   --pch-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --pch-status-text: #6ee7b7;
   --pch-status-bg: rgba(16, 185, 129, 0.14);
@@ -62,13 +67,15 @@ A production-grade, zero-dependency Contact Hub `<main>` page engineered to sit 
   box-sizing: border-box;
 }
 
-/* Hero Section */
+/* Hero Section (Centered above the stacked cards) */
 .pch-hero {
-  padding-block: clamp(3.5rem, 6vw, 5.5rem) clamp(2rem, 4vw, 3rem);
+  padding-block: clamp(3rem, 5vw, 4.5rem) clamp(1.75rem, 3.5vw, 2.5rem);
 }
 
 .pch-hero-inner {
-  max-width: 44rem;
+  max-width: var(--pch-stack-width);
+  margin-inline: auto;
+  text-align: center;
 }
 
 .pch-status-pill {
@@ -111,51 +118,79 @@ A production-grade, zero-dependency Contact Hub `<main>` page engineered to sit 
   color: var(--text-muted);
 }
 
-/* Main 2-Column Hub Grid */
+/* Main Centered Stacked Cards Layout (Equal-Width Cards, Zero Empty Voids) */
 .pch-hub {
-  padding-bottom: clamp(3rem, 6vw, 5rem);
+  padding-bottom: clamp(2.5rem, 5vw, 4rem);
 }
 
-.pch-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
-  gap: clamp(1.5rem, 3.5vw, 2.5rem);
-  align-items: stretch;
+.pch-grid,
+.pch-stack {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(1.5rem, 3vw, 2rem);
+  width: 100%;
+  max-width: var(--pch-stack-width);
+  margin-inline: auto;
+  box-sizing: border-box;
 }
 
-/* Left Column: Direct Channels & Static Location Card */
+/* Card 1: Direct Channels Container Card */
 .pch-channels-col {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
-  height: 100%;
+  gap: 1.5rem;
+  width: 100%;
+  box-sizing: border-box;
 }
 
-.pch-map-card {
-  margin-top: auto;
+.pch-info-card {
+  width: 100%;
+  padding: clamp(1.5rem, 3vw, 2rem);
+  border-radius: 1.25rem;
+  background-color: var(--card-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-md);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-sizing: border-box;
+}
+
+.pch-card-heading {
+  margin: 0 0 0.375rem;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.pch-card-sub {
+  margin: 0 0 1.25rem;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  color: var(--text-muted);
 }
 
 .pch-channel-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.875rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: stretch;
 }
 
 .pch-channel-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  padding: 1.125rem 1.25rem;
-  border-radius: 1rem;
-  background-color: var(--card-bg);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--shadow-sm);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  gap: 0.875rem;
+  padding: 1rem 1.125rem;
+  border-radius: 0.875rem;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  box-sizing: border-box;
+  min-width: 0;
+  height: 100%;
   transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms var(--pch-ease);
 }
 
@@ -372,8 +407,9 @@ a.pch-channel-value:focus-visible {
   border-color: var(--border-focus);
 }
 
-/* Right Column: Form Slot & Lightweight Fallback Form */
+/* Card 2: Form Slot & Seamless ui-validated-contact-form Hosting */
 .pch-form-panel {
+  width: 100%;
   padding: clamp(1.5rem, 3.5vw, 2.25rem);
   border-radius: 1.25rem;
   background-color: var(--card-bg);
@@ -381,6 +417,26 @@ a.pch-channel-value:focus-visible {
   box-shadow: var(--shadow-lg);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
+  box-sizing: border-box;
+}
+
+/* Flatten inner ui-validated-contact-form wrapper so it fills Card 2 cleanly without double boxes */
+.pch-form-panel .cf-section,
+.pch-form-panel .cf-container {
+  max-width: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.pch-form-panel .cf-card {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
 }
 
 .pch-form-heading {
@@ -469,7 +525,7 @@ a.pch-channel-value:focus-visible {
   color: var(--pch-error-text);
 }
 
-/* Bottom FAQ Mini-Strip */
+/* Bottom FAQ Mini-Strip (Matches exact centered card width) */
 .pch-faq-strip {
   padding-bottom: clamp(3.5rem, 6vw, 5.5rem);
 }
@@ -480,11 +536,15 @@ a.pch-channel-value:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 1.25rem;
+  width: 100%;
+  max-width: var(--pch-stack-width);
+  margin-inline: auto;
   padding: 1.5rem clamp(1.25rem, 3vw, 2rem);
-  border-radius: 1rem;
-  background-color: var(--surface);
-  border: 1px solid var(--border);
+  border-radius: 1.25rem;
+  background-color: var(--card-bg);
+  border: 1px solid var(--glass-border);
   box-shadow: var(--shadow-sm);
+  box-sizing: border-box;
 }
 
 .pch-faq-title {
@@ -512,9 +572,9 @@ a.pch-channel-value:focus-visible {
   border: 0;
 }
 
-/* Tablet Breakpoint (<= 900px) */
-@media (max-width: 900px) {
-  .pch-grid {
+/* Tablet Breakpoint (<= 760px) */
+@media (max-width: 760px) {
+  .pch-channel-list {
     grid-template-columns: 1fr;
   }
 }
@@ -710,12 +770,16 @@ a.pch-channel-value:focus-visible {
     </div>
   </section>
 
-  <!-- 2-Column Contact Hub -->
-  <section class="pch-hub" aria-label="Contact channels and inquiry form">
+  <!-- Centered Equal-Width Stacked Cards -->
+  <section class="pch-hub" aria-label="Contact details, inquiry form, and location">
     <div class="pch-container">
-      <div class="pch-grid">
-        <!-- Left Column: Direct Channels & Privacy-First Location Card -->
-        <div class="pch-channels-col">
+      <div class="pch-grid pch-stack">
+        <!-- Card 1: Direct Contact & Key Info (2x2 Grid Inside Unified Card) -->
+        <div class="pch-info-card">
+          <h2 class="pch-card-heading">Direct Contact</h2>
+          <p class="pch-card-sub">
+            Reach {{BRAND_NAME}} directly using any of the details below, or copy them in one click.
+          </p>
           <ul class="pch-channel-list" aria-label="Direct contact methods">
             <li class="pch-channel-card">
               <div class="pch-channel-body">
@@ -803,37 +867,9 @@ a.pch-channel-value:focus-visible {
               </div>
             </li>
           </ul>
-
-          <!-- Privacy-First Static Location Card (Zero Third-Party Map Tracking) -->
-          <div class="pch-map-card">
-            <div class="pch-map-head">
-              <span class="pch-map-pin" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
-                  <circle cx="12" cy="10" r="3"></circle>
-                </svg>
-              </span>
-              <div>
-                <h2 class="pch-map-title">Visit Our Office</h2>
-                <p class="pch-map-note">
-                  {{OFFICE_ADDRESS}} &mdash; No embedded third-party map trackers are loaded on this page.
-                </p>
-              </div>
-            </div>
-            <div class="pch-map-actions">
-              <a
-                href="{{DIRECTIONS_URL}}"
-                class="pch-btn pch-btn--secondary"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Get Directions
-              </a>
-            </div>
-          </div>
         </div>
 
-        <!-- Right Column: Dedicated Drop-In Slot for ui-validated-contact-form -->
+        <!-- Card 2: Main Inquiry / Booking Form (Exact Same Centered Width) -->
         <div class="pch-form-panel" data-contact-form-slot>
           <!--
             DROP-IN SLOT: Replace the lightweight fallback form below with
@@ -887,6 +923,34 @@ a.pch-channel-value:focus-visible {
 
             <button type="submit" class="pch-btn pch-btn--primary">Send Message</button>
           </form>
+        </div>
+
+        <!-- Card 3: Visit Us / Privacy-First Location & Directions (Exact Same Centered Width) -->
+        <div class="pch-map-card">
+          <div class="pch-map-head">
+            <span class="pch-map-pin" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                <circle cx="12" cy="10" r="3"></circle>
+              </svg>
+            </span>
+            <div>
+              <h2 class="pch-map-title">Visit {{BRAND_NAME}}</h2>
+              <p class="pch-map-note">
+                {{OFFICE_ADDRESS}} &mdash; {{BUSINESS_HOURS}}. No third-party map trackers are loaded on this page.
+              </p>
+            </div>
+          </div>
+          <div class="pch-map-actions">
+            <a
+              href="{{DIRECTIONS_URL}}"
+              class="pch-btn pch-btn--secondary"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Get Directions
+            </a>
+          </div>
         </div>
       </div>
     </div>
