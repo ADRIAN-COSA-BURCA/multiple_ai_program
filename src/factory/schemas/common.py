@@ -40,6 +40,8 @@ class AgentRole(StrEnum):
     QA = "qa"
     SECURITY = "security"
     AUTH = "auth"
+    DATABASE_ANALYST = "database_analyst"
+    DATABASE_ARCHITECT = "database_architect"
 
 
 class ArtifactType(StrEnum):

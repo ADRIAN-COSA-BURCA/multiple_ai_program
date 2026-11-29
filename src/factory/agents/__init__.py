@@ -6,6 +6,8 @@ from factory.agents.backend import BackendAgent
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
 from factory.agents.blueprint import ENGINEERING_BLUEPRINT, STATIC_SITE_BLUEPRINT
 from factory.agents.code_analyst import CodeAnalystAgent
+from factory.agents.db_analyst import DatabaseAnalystAgent
+from factory.agents.db_architect import DatabaseArchitectAgent
 from factory.agents.frontend import FrontendAgent
 from factory.agents.product_manager import ProductManagerAgent
 from factory.agents.prompt_analyst import PromptAnalysisOutput, PromptAnalystAgent
@@ -26,6 +28,8 @@ __all__ = [
     "BackendAgent",
     "BaseAgent",
     "CodeAnalystAgent",
+    "DatabaseAnalystAgent",
+    "DatabaseArchitectAgent",
     "FrontendAgent",
     "ProductManagerAgent",
     "PromptAnalysisOutput",

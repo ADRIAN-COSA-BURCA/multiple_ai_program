@@ -1,0 +1,205 @@
+{
+  "schema_version": 1,
+  "engines": {
+    "mysql": {
+      "label": "MySQL 8.4",
+      "dialect_notes": "InnoDB, utf8mb4_0900_ai_ci, BIGINT UNSIGNED AUTO_INCREMENT or CHAR(36) UUID, JSON, CHECK constraints, FULLTEXT indexes.",
+      "supports_live_verification": true,
+      "docker_image": "mysql:8.4",
+      "default_port": 3306
+    },
+    "postgresql": {
+      "label": "PostgreSQL 16",
+      "dialect_notes": "GENERATED ALWAYS AS IDENTITY or UUID (gen_random_uuid()), TIMESTAMPTZ, JSONB, GIN full-text indexes, partial unique indexes.",
+      "supports_live_verification": false,
+      "docker_image": "postgres:16-alpine",
+      "default_port": 5432
+    },
+    "sqlite": {
+      "label": "SQLite 3",
+      "dialect_notes": "PRAGMA foreign_keys = ON, INTEGER PRIMARY KEY AUTOINCREMENT or TEXT UUID, STRICT tables where appropriate, ISO-8601 UTC TEXT timestamps.",
+      "supports_live_verification": true,
+      "docker_image": null,
+      "default_port": null
+    },
+    "mariadb": {
+      "label": "MariaDB 11",
+      "dialect_notes": "InnoDB, utf8mb4_unicode_ci, native UUID type or BIGINT UNSIGNED AUTO_INCREMENT, CHECK constraints, sequence/trigger support.",
+      "supports_live_verification": true,
+      "docker_image": "mariadb:11",
+      "default_port": 3306
+    },
+    "sqlserver": {
+      "label": "SQL Server 2022",
+      "dialect_notes": "T-SQL, IDENTITY(1,1) or UNIQUEIDENTIFIER, DATETIME2, NVARCHAR, filtered indexes, GO batch separators.",
+      "supports_live_verification": false,
+      "docker_image": "mcr.microsoft.com/mssql/server:2022-latest",
+      "default_port": 1433
+    },
+    "mongodb": {
+      "label": "MongoDB 7",
+      "dialect_notes": "JSON Schema $jsonSchema validators, compound & text indexes, embedded subdocuments vs normalized ObjectId references, mongosh init script.",
+      "supports_live_verification": false,
+      "docker_image": "mongo:7",
+      "default_port": 27017
+    }
+  },
+  "presets": {
+    "car_dealership": {
+      "id": "car_dealership",
+      "label": "Car Dealership / Auto Marketplace",
+      "icon": "🚗",
+      "blurb": "Vehicles, VIN specs, trim/features, photos, test drives, trade-ins & sales",
+      "detect": {
+        "strong": ["car", "cars", "dealership", "vehicle", "vehicles", "auto", "automotive", "vin", "mileage", "test drive", "used cars", "motors"],
+        "weak": ["showroom", "financing", "trade-in", "make", "model", "listings"],
+        "negative": []
+      },
+      "default_auth": "rbac_full",
+      "default_features": {
+        "timestamps": true,
+        "soft_deletes": true,
+        "audit_logs": true,
+        "fulltext_indexes": true,
+        "strict_constraints": true
+      },
+      "recommended_entities": ["makes", "models", "vehicles", "vehicle_media", "vehicle_features", "customers", "test_drives", "inquiries", "sales_orders"]
+    },
+    "ecommerce": {
+      "id": "ecommerce",
+      "label": "E-Commerce / Online Store",
+      "icon": "🛍️",
+      "blurb": "Products, SKU variants, categories, inventory, carts, orders & payments",
+      "detect": {
+        "strong": ["ecommerce", "e-commerce", "shop", "store", "products", "sku", "cart", "checkout", "orders", "payments"],
+        "weak": ["shipping", "coupons", "reviews", "catalog", "variants"],
+        "negative": []
+      },
+      "default_auth": "rbac_full",
+      "default_features": {
+        "timestamps": true,
+        "soft_deletes": true,
+        "audit_logs": true,
+        "fulltext_indexes": true,
+        "strict_constraints": true
+      },
+      "recommended_entities": ["categories", "products", "product_variants", "inventory", "customers", "carts", "orders", "order_items", "payments"]
+    },
+    "saas_multitenant": {
+      "id": "saas_multitenant",
+      "label": "SaaS Multi-Tenant Platform",
+      "icon": "⚡",
+      "blurb": "Organizations, workspaces, RBAC members, API keys, subscriptions & usage logs",
+      "detect": {
+        "strong": ["saas", "multi-tenant", "multitenant", "tenant", "organizations", "workspaces", "subscriptions", "billing", "api keys"],
+        "weak": ["plans", "invoices", "webhooks", "teams", "seats"],
+        "negative": []
+      },
+      "default_auth": "multi_tenant",
+      "default_features": {
+        "timestamps": true,
+        "soft_deletes": true,
+        "audit_logs": true,
+        "fulltext_indexes": false,
+        "strict_constraints": true
+      },
+      "recommended_entities": ["organizations", "users", "memberships", "plans", "subscriptions", "invoices", "api_keys", "audit_logs"]
+    },
+    "booking_clinic": {
+      "id": "booking_clinic",
+      "label": "Booking / Clinic / Gym Studio",
+      "icon": "📅",
+      "blurb": "Services, practitioners/trainers, schedules, appointments, clients & billing",
+      "detect": {
+        "strong": ["booking", "appointments", "clinic", "hospital", "patients", "doctors", "salon", "gym", "classes", "memberships"],
+        "weak": ["schedule", "calendar", "slots", "trainers", "treatments"],
+        "negative": []
+      },
+      "default_auth": "rbac_full",
+      "default_features": {
+        "timestamps": true,
+        "soft_deletes": true,
+        "audit_logs": true,
+        "fulltext_indexes": false,
+        "strict_constraints": true
+      },
+      "recommended_entities": ["locations", "services", "staff", "availability_slots", "clients", "appointments", "payments"]
+    },
+    "restaurant_pos": {
+      "id": "restaurant_pos",
+      "label": "Restaurant / Hospitality & POS",
+      "icon": "🍽️",
+      "blurb": "Menus, allergens, tables, reservations, kitchen orders & staff shifts",
+      "detect": {
+        "strong": ["restaurant", "cafe", "bistro", "menu", "allergens", "table reservation", "pos", "kitchen", "dining"],
+        "weak": ["dishes", "courses", "waitlist", "tips", "orders"],
+        "negative": []
+      },
+      "default_auth": "admin_only",
+      "default_features": {
+        "timestamps": true,
+        "soft_deletes": true,
+        "audit_logs": false,
+        "fulltext_indexes": true,
+        "strict_constraints": true
+      },
+      "recommended_entities": ["menu_categories", "menu_items", "allergens", "dining_tables", "reservations", "orders", "order_items"]
+    },
+    "education_lms": {
+      "id": "education_lms",
+      "label": "Education / Courses & LMS",
+      "icon": "🎓",
+      "blurb": "Courses, modules, lessons, enrollments, quizzes, progress & certificates",
+      "detect": {
+        "strong": ["course", "courses", "lms", "school", "university", "students", "teachers", "lessons", "enrollments", "quizzes"],
+        "weak": ["curriculum", "grades", "certificates", "modules"],
+        "negative": []
+      },
+      "default_auth": "rbac_full",
+      "default_features": {
+        "timestamps": true,
+        "soft_deletes": true,
+        "audit_logs": false,
+        "fulltext_indexes": true,
+        "strict_constraints": true
+      },
+      "recommended_entities": ["courses", "modules", "lessons", "instructors", "students", "enrollments", "lesson_progress", "certificates"]
+    },
+    "inventory_warehouse": {
+      "id": "inventory_warehouse",
+      "label": "Inventory / Warehouse & Logistics",
+      "icon": "📦",
+      "blurb": "Warehouses, bins, suppliers, purchase orders, stock movements & shipments",
+      "detect": {
+        "strong": ["inventory", "warehouse", "logistics", "suppliers", "purchase orders", "stock", "shipments", "erp", "supply chain"],
+        "weak": ["barcode", "sku", "bins", "dispatch", "tracking"],
+        "negative": []
+      },
+      "default_auth": "rbac_full",
+      "default_features": {
+        "timestamps": true,
+        "soft_deletes": true,
+        "audit_logs": true,
+        "fulltext_indexes": true,
+        "strict_constraints": true
+      },
+      "recommended_entities": ["warehouses", "suppliers", "items", "stock_levels", "stock_movements", "purchase_orders", "shipments"]
+    },
+    "custom": {
+      "id": "custom",
+      "label": "Custom Database",
+      "icon": "🗄️",
+      "blurb": "Tailored relational or document schema designed purely from your prompt",
+      "detect": {"strong": [], "weak": [], "negative": []},
+      "default_auth": "none",
+      "default_features": {
+        "timestamps": true,
+        "soft_deletes": false,
+        "audit_logs": false,
+        "fulltext_indexes": false,
+        "strict_constraints": true
+      },
+      "recommended_entities": []
+    }
+  }
+}
