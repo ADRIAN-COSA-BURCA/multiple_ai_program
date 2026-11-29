@@ -344,10 +344,17 @@ A production-grade, zero-dependency Legal & Compliance `<main>` page designed to
   border-radius: 0 0.375rem 0.375rem 0;
 }
 
-/* Right Prose Column (68ch Optimal Measure) */
+/* Full-Width Prose Column (Matches 1200px Meta Bar Width Above) */
 .pld-prose-col {
   min-width: 0;
-  max-width: 68ch;
+  width: 100%;
+  max-width: 100%;
+}
+
+.pld-doc-panel {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 /* Counsel Review Notice */

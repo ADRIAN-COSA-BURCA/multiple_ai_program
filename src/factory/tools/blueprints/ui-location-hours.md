@@ -622,7 +622,7 @@ a.lh-contact-value:focus-visible {
     const rows = Array.from(root.querySelectorAll('[data-lh-day]'));
     const copyBtns = Array.from(root.querySelectorAll('[data-lh-copy]'));
     const liveRegion = root.querySelector('[data-lh-live]');
-    const mapCard = root.querySelector('[data-lh-map]');
+    const mapCard = root.querySelector('[data-lh-map], .lh-map-card');
 
     // 1. Parse weekly schedule & compute live open/closed status
     const schedule = new Map();
@@ -751,7 +751,7 @@ a.lh-contact-value:focus-visible {
     if (mapCard) {
       const explicitUrl = (mapCard.dataset.lhMapSrc || '').trim();
       const addrNode =
-        mapCard.querySelector('.lh-map-address') ||
+        mapCard.querySelector('.lh-map-address, .lh-map-facade-title') ||
         root.querySelector('[data-lh-copy-label="Address"]') ||
         root.querySelector('.lh-contact-value');
       const fallbackAddress = (
