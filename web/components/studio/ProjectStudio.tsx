@@ -637,7 +637,7 @@ export function ProjectStudio({
                       />
                     </div>
                     <div className="studio-chip-row">
-                      {(["editorial", "friendly", "technical", "energetic", "minimal"] as Tone[]).map(
+                      {(["editorial", "playful", "luxury", "minimal", "corporate"] as Tone[]).map(
                         (t) => (
                           <button
                             key={t}
@@ -891,8 +891,8 @@ export function ProjectStudio({
                       {(
                         [
                           { id: "topbar_drawer", label: "Regular + Mobile Hamburger" },
-                          { id: "topbar_only", label: "Regular Topbar Only" },
-                          { id: "hamburger_always", label: "Hamburger Always" },
+                          { id: "centered_split", label: "Centered Brand Split" },
+                          { id: "hamburger_only", label: "Hamburger Only" },
                         ] as Array<{ id: NavStyle; label: string }>
                       ).map((opt) => (
                         <button
@@ -927,8 +927,8 @@ export function ProjectStudio({
                       {(
                         [
                           { id: "three_state", label: "Light / Dark / System" },
-                          { id: "toggle", label: "Simple Toggle" },
-                          { id: "off", label: "Off" },
+                          { id: "two_state", label: "Light / Dark Toggle" },
+                          { id: "disabled", label: "Disabled" },
                         ] as Array<{ id: ThemeSwitcher; label: string }>
                       ).map((opt) => (
                         <button
@@ -1067,16 +1067,22 @@ export function ProjectStudio({
                       />
                     </div>
                     <div className="studio-chip-row">
-                      {(["glass", "elevated", "bordered", "minimal"] as CardStyle[]).map((cs) => (
+                      {(
+                        [
+                          { id: "glass", label: "Glass" },
+                          { id: "elevated", label: "Elevated" },
+                          { id: "outlined_flat", label: "Outlined Flat" },
+                        ] as Array<{ id: CardStyle; label: string }>
+                      ).map((cs) => (
                         <button
-                          key={cs}
+                          key={cs.id}
                           type="button"
-                          className={`studio-chip ${resolved.layout.card_style.value === cs ? "active" : ""}`}
+                          className={`studio-chip ${resolved.layout.card_style.value === cs.id ? "active" : ""}`}
                           onClick={() =>
-                            dispatch({ type: "SET_FIELD", path: "layout.card_style", value: cs })
+                            dispatch({ type: "SET_FIELD", path: "layout.card_style", value: cs.id })
                           }
                         >
-                          {cs}
+                          {cs.label}
                         </button>
                       ))}
                     </div>
@@ -1123,9 +1129,9 @@ export function ProjectStudio({
                     <div className="studio-chip-row">
                       {(
                         [
-                          { id: "compact_1040", label: "Compact 1040px" },
+                          { id: "editorial_1080", label: "Editorial 1080px" },
                           { id: "standard_1200", label: "Standard 1200px" },
-                          { id: "wide_1400", label: "Wide 1400px" },
+                          { id: "wide_1360", label: "Wide 1360px" },
                         ] as Array<{ id: ContainerWidth; label: string }>
                       ).map((cw) => (
                         <button
@@ -1169,7 +1175,7 @@ export function ProjectStudio({
                     >
                       <option value="carousel_lightbox">Carousel + Lightbox</option>
                       <option value="masonry_lightbox">Masonry + Lightbox</option>
-                      <option value="simple_grid">Simple Grid</option>
+                      <option value="captioned_priced">Captioned / Priced Grid</option>
                       <option value="none">None</option>
                     </select>
                   </div>
@@ -1194,9 +1200,8 @@ export function ProjectStudio({
                       }
                     >
                       <option value="balanced">Balanced</option>
-                      <option value="editorial_asymmetric">Editorial Asymmetric</option>
-                      <option value="dense_grid">Dense Grid</option>
-                      <option value="none">None</option>
+                      <option value="feature_left">Feature Left</option>
+                      <option value="feature_top">Feature Top</option>
                     </select>
                   </div>
 

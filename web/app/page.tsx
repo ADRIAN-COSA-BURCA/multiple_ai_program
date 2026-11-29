@@ -88,7 +88,7 @@ export default function DashboardPage() {
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("factory_studio_draft_v1");
+      const saved = localStorage.getItem("factory_studio_draft_v2");
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed && parsed.schema_version === 1) {
@@ -105,7 +105,7 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!studioHydratedRef.current) return;
     try {
-      localStorage.setItem("factory_studio_draft_v1", JSON.stringify(studioState.config));
+      localStorage.setItem("factory_studio_draft_v2", JSON.stringify(studioState.config));
     } catch {
       // ignore storage quota errors
     }
@@ -603,7 +603,7 @@ export default function DashboardPage() {
       setUploadStatus(null);
       studioDispatch({ type: "RESET" });
       try {
-        localStorage.removeItem("factory_studio_draft_v1");
+        localStorage.removeItem("factory_studio_draft_v2");
       } catch {
         // ignore storage errors
       }
@@ -770,7 +770,7 @@ export default function DashboardPage() {
       setUploadStatus(null);
       studioDispatch({ type: "RESET" });
       try {
-        localStorage.removeItem("factory_studio_draft_v1");
+        localStorage.removeItem("factory_studio_draft_v2");
       } catch {
         // ignore storage errors
       }

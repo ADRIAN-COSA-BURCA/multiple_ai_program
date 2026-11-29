@@ -225,6 +225,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       if (typeof body?.detail === "string") detail = body.detail;
       else if (Array.isArray(body?.detail)) {
         detail = body.detail.map((d: { msg?: string }) => d.msg).join("; ");
+      } else if (body?.detail && typeof body.detail === "object") {
+        const d = body.detail as { message?: string; code?: string; issues?: Array<{ message?: string }> };
+        if (d.message) detail = d.message;
+        else if (Array.isArray(d.issues) && d.issues.length > 0) {
+          detail = d.issues.map((i) => i.message || "").filter(Boolean).join("; ");
+        } else if (d.code) detail = d.code;
       }
     } catch {
       // ignore non-JSON error body

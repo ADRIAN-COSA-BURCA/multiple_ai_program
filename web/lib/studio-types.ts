@@ -31,16 +31,16 @@ export type DomainId =
   | "education"
   | "custom";
 export type SiteSize = "single" | "standard" | "extended";
-export type Tone = "editorial" | "friendly" | "technical" | "energetic" | "minimal";
-export type NavStyle = "topbar_drawer" | "topbar_only" | "hamburger_always";
-export type ThemeSwitcher = "three_state" | "toggle" | "off";
-export type ContainerWidth = "standard_1200" | "wide_1400" | "compact_1040";
-export type CardStyle = "glass" | "elevated" | "bordered" | "minimal";
+export type Tone = "editorial" | "playful" | "luxury" | "minimal" | "corporate";
+export type NavStyle = "topbar_drawer" | "hamburger_only" | "centered_split";
+export type ThemeSwitcher = "three_state" | "two_state" | "disabled";
+export type ContainerWidth = "standard_1200" | "editorial_1080" | "wide_1360";
+export type CardStyle = "glass" | "elevated" | "outlined_flat";
 export type CornerRadius = "sharp" | "rounded" | "pill";
-export type BentoLayout = "balanced" | "editorial_asymmetric" | "dense_grid" | "none";
-export type GalleryStyle = "carousel_lightbox" | "masonry_lightbox" | "simple_grid" | "none";
+export type BentoLayout = "balanced" | "feature_left" | "feature_top";
+export type GalleryStyle = "carousel_lightbox" | "masonry_lightbox" | "captioned_priced" | "none";
 export type FooterLayout = "four_col" | "three_col" | "minimal_row";
-export type SocialNetwork = "instagram" | "facebook" | "x" | "linkedin" | "youtube" | "tiktok";
+export type SocialNetwork = "instagram" | "facebook" | "x" | "linkedin" | "youtube" | "github" | "tiktok";
 export type LegalLinkId = "privacy" | "terms" | "cookie_settings" | "disclaimer" | "allergen";
 export type ThemePresetId =
   | "nebula-glass"
