@@ -747,9 +747,43 @@ a.lh-contact-value:focus-visible {
       });
     });
 
-    // 3. Privacy-first map facade loader
+    // 3. Privacy-first map facade loader (auto-falls back to Google Maps embed from displayed address)
     if (mapCard) {
-      const embedUrl = (mapCard.dataset.lhMapSrc || '').trim();
+      const explicitUrl = (mapCard.dataset.lhMapSrc || '').trim();
+      const addrNode =
+        mapCard.querySelector('.lh-map-address') ||
+        root.querySelector('[data-lh-copy-label="Address"]') ||
+        root.querySelector('.lh-contact-value');
+      const fallbackAddress = (
+        mapCard.dataset.lhMapAddress ||
+        (addrNode && (addrNode.dataset?.lhCopy || addrNode.textContent)) ||
+        ''
+      ).trim();
+      const isValidEmbed =
+        explicitUrl &&
+        /^https?:\/\//i.test(explicitUrl) &&
+        !explicitUrl.includes('{{') &&
+        !explicitUrl.includes('example.com');
+      const embedUrl = isValidEmbed
+        ? explicitUrl
+        : fallbackAddress
+          ? `https://maps.google.com/maps?q=${encodeURIComponent(fallbackAddress)}&t=&z=15&ie=UTF8&iwloc=&output=embed`
+          : '';
+
+      // Also repair Open Directions link if href is '#' or placeholder
+      const dirLink = mapCard.querySelector('a.lh-btn');
+      if (dirLink && fallbackAddress) {
+        const href = (dirLink.getAttribute('href') || '').trim();
+        if (!href || href === '#' || href.includes('{{')) {
+          dirLink.setAttribute(
+            'href',
+            `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fallbackAddress)}`
+          );
+          dirLink.setAttribute('target', '_blank');
+          dirLink.setAttribute('rel', 'noopener noreferrer');
+        }
+      }
+
       const useFacade = mapCard.dataset.lhMapFacade !== 'false';
       const loadBtn = mapCard.querySelector('[data-lh-load-map]');
 
@@ -760,9 +794,10 @@ a.lh-contact-value:focus-visible {
         const iframe = document.createElement('iframe');
         iframe.className = 'lh-map-frame';
         iframe.src = embedUrl;
-        iframe.title = mapCard.dataset.lhMapTitle || 'Interactive location map';
+        iframe.title = mapCard.dataset.lhMapTitle || `Interactive map for ${fallbackAddress || 'location'}`;
         iframe.loading = 'lazy';
         iframe.referrerPolicy = 'no-referrer-when-downgrade';
+        iframe.allowFullscreen = true;
 
         mapCard.innerHTML = '';
         mapCard.appendChild(iframe);

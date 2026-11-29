@@ -267,7 +267,7 @@
         "page_titles": {"offerings": "Classes", "pricing": "Membership", "team": "Trainers"},
         "page_slugs": {"offerings": "classes", "pricing": "membership", "team": "trainers"},
         "page_sections": {
-          "home": ["hero_bento", "stats", "filterable_grid", "location_hours"],
+          "home": ["hero_bento", "stats", "feature_cards", "filterable_grid", "location_hours"],
           "offerings": ["filterable_grid"],
           "pricing": ["comparison_table", "faq"],
           "team": ["team_cards"],

@@ -952,13 +952,15 @@ html.shf-scroll-lock {
 ## Static Footer Markup Partial (`frontend/partials/static-footer.html`)
 
 ```html
+<!-- Clean, Non-Redundant Footer: Brand + Socials | Essential Contact/Hours | Bottom Legal Bar.
+     NEVER duplicate top header links or in-page category filter pills in the footer. -->
 <footer class="shf-footer" data-shf-footer>
   <div class="shf-footer-glow" aria-hidden="true"></div>
 
   <div class="shf-container shf-footer-inner">
-    <div class="shf-footer-grid">
+    <div class="shf-footer-grid" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));">
       <div>
-        <a href="/" class="shf-brand">
+        <a href="index.html" class="shf-brand">
           <span class="shf-brand-mark" aria-hidden="true"></span>
           <span>NovaSite</span>
         </a>
@@ -967,9 +969,11 @@ html.shf-scroll-lock {
         </p>
 
         <div class="shf-socials" aria-label="Social media links">
-          <a href="https://github.com" class="shf-social-btn" target="_blank" rel="noopener noreferrer" aria-label="GitHub">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
-              <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.15-1.11-1.46-1.11-1.46-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02A9.56 9.56 0 0 1 12 6.84c.85 0 1.71.11 2.51.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/>
+          <a href="https://instagram.com" class="shf-social-btn" target="_blank" rel="noopener noreferrer" aria-label="Instagram">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect>
+              <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
+              <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
             </svg>
           </a>
           <a href="https://x.com" class="shf-social-btn" target="_blank" rel="noopener noreferrer" aria-label="X">
@@ -985,50 +989,14 @@ html.shf-scroll-lock {
         </div>
       </div>
 
-      <nav aria-label="Product links">
-        <h3 class="shf-footer-heading">Product</h3>
-        <ul class="shf-footer-list">
-          <li><a href="/features.html" class="shf-footer-link">Features</a></li>
-          <li><a href="/pricing.html" class="shf-footer-link">Pricing</a></li>
-          <li><a href="/changelog.html" class="shf-footer-link">Changelog</a></li>
-          <li><a href="/docs.html" class="shf-footer-link">Documentation</a></li>
-        </ul>
-      </nav>
-
-      <nav aria-label="Company links">
-        <h3 class="shf-footer-heading">Company</h3>
-        <ul class="shf-footer-list">
-          <li><a href="/about.html" class="shf-footer-link">About</a></li>
-          <li><a href="/blog.html" class="shf-footer-link">Blog</a></li>
-          <li><a href="/contact.html" class="shf-footer-link">Contact</a></li>
-          <li><a href="/privacy.html" class="shf-footer-link">Privacy Policy</a></li>
-        </ul>
-      </nav>
-
       <div>
-        <h3 class="shf-footer-heading">Stay Updated</h3>
-        <p class="shf-newsletter-copy">
-          Product releases and engineering notes—no spam, unsubscribe anytime.
-        </p>
-        <form
-          class="shf-newsletter-form"
-          data-shf-newsletter
-          data-shf-newsletter-endpoint=""
-          novalidate
-        >
-          <label for="shf-newsletter-email" class="shf-sr-only">Email address</label>
-          <input
-            id="shf-newsletter-email"
-            type="email"
-            name="email"
-            class="shf-newsletter-input"
-            placeholder="you@example.com"
-            autocomplete="email"
-            required
-          />
-          <button type="submit" class="shf-newsletter-btn">Join</button>
-        </form>
-        <p class="shf-newsletter-status" data-shf-newsletter-status role="status" aria-live="polite"></p>
+        <h3 class="shf-footer-heading">Direct Info</h3>
+        <ul class="shf-footer-list">
+          <li class="shf-footer-link">{{OFFICE_ADDRESS}}</li>
+          <li><a href="tel:{{CONTACT_PHONE}}" class="shf-footer-link">{{CONTACT_PHONE}}</a></li>
+          <li><a href="mailto:{{CONTACT_EMAIL}}" class="shf-footer-link">{{CONTACT_EMAIL}}</a></li>
+          <li class="shf-footer-link">{{BUSINESS_HOURS}}</li>
+        </ul>
       </div>
     </div>
 
@@ -1038,8 +1006,8 @@ html.shf-scroll-lock {
       </p>
 
       <div class="shf-legal-links">
-        <a href="/terms.html" class="shf-legal-link">Terms</a>
-        <a href="/privacy.html" class="shf-legal-link">Privacy</a>
+        <a href="legal.html#terms" class="shf-legal-link">Terms</a>
+        <a href="legal.html#privacy" class="shf-legal-link">Privacy</a>
         <button type="button" class="shf-cookie-btn" data-cc-open>Cookie Settings</button>
       </div>
     </div>
