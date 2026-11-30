@@ -8,6 +8,7 @@ import DockerDesktopPanel from "@/components/DockerDesktopPanel";
 import ThemePicker from "@/components/ThemePicker";
 import { VaultPanel } from "@/components/VaultPanel";
 import { DatabaseStudio } from "@/components/database/DatabaseStudio";
+import { FullStackStudio } from "@/components/fullstack/FullStackStudio";
 import { ProjectStudio } from "@/components/studio/ProjectStudio";
 import { createInitialStudioState, studioReducer } from "@/lib/studio-reducer";
 import {
@@ -49,7 +50,7 @@ import {
 
 type RunFilter = "all" | "build_new" | "ingest_existing" | "awaiting_approval" | "failed";
 type DetailTab = "artifacts" | "preview" | "git_diff";
-type AppView = "factory" | "database" | "inspector" | "docker" | "vault";
+type AppView = "factory" | "fullstack" | "database" | "inspector" | "docker" | "vault";
 
 export default function DashboardPage() {
   const [appView, setAppView] = useState<AppView>("factory");
@@ -884,6 +885,13 @@ export default function DashboardPage() {
             </button>
             <button
               type="button"
+              className={appView === "fullstack" ? "approve" : "secondary"}
+              onClick={() => setAppView("fullstack")}
+            >
+              Full-Stack Studio
+            </button>
+            <button
+              type="button"
               className={appView === "database" ? "approve" : "secondary"}
               onClick={() => setAppView("database")}
             >
@@ -941,7 +949,19 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      {appView === "database" ? (
+      {appView === "fullstack" ? (
+        <FullStackStudio
+          provider={provider}
+          llmOverrides={llmOverrides}
+          onOpenDatabaseStudio={() => setAppView("database")}
+          onRunCreated={(runId) => {
+            setSelectedId(runId);
+            setAppView("factory");
+            void refreshRuns();
+            void refreshDetail(runId);
+          }}
+        />
+      ) : appView === "database" ? (
         <DatabaseStudio provider={provider} llmOverrides={llmOverrides} />
       ) : appView === "inspector" ? (
         <CodeInspectorPanel

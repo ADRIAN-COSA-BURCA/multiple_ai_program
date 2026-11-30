@@ -1,0 +1,432 @@
+/* Full-Stack Studio — Dedicated 6-Step Configurator (Zero Horizontal Overflow) */
+
+.fs-root {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.fs-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+  border-radius: 14px;
+  border: 1px solid var(--border, #253047);
+  background: var(--panel, #111827);
+}
+
+.fs-header-title {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.fs-header-title h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+.fs-header-title p {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted, #94a3b8);
+}
+
+.fs-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.fs-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border: 1px solid var(--border, #253047);
+  background: rgba(59, 130, 246, 0.12);
+  color: #93c5fd;
+}
+
+.fs-pill.ok {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #6ee7b7;
+}
+
+.fs-pill.warn {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.35);
+  color: #fcd34d;
+}
+
+.fs-pill.err {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #fca5a5;
+}
+
+.fs-stepper {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.fs-step-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid var(--border, #253047);
+  background: var(--panel, #111827);
+  color: var(--muted, #94a3b8);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: left;
+  min-width: 0;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.fs-step-btn:hover {
+  border-color: #3b82f6;
+  color: var(--text, #f1f5f9);
+}
+
+.fs-step-btn.active {
+  border-color: #3b82f6;
+  background: rgba(59, 130, 246, 0.16);
+  color: #ffffff;
+}
+
+.fs-step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  background: rgba(148, 163, 184, 0.16);
+  flex-shrink: 0;
+}
+
+.fs-step-btn.active .fs-step-num {
+  background: #3b82f6;
+  color: #ffffff;
+}
+
+.fs-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 350px;
+  gap: 1rem;
+  align-items: start;
+  width: 100%;
+  min-width: 0;
+}
+
+.fs-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.fs-card {
+  padding: 1.25rem;
+  border-radius: 14px;
+  border: 1px solid var(--border, #253047);
+  background: var(--panel, #111827);
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.fs-card h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1.05rem;
+}
+
+.fs-card-sub {
+  margin: 0 0 1rem;
+  font-size: 0.84rem;
+  color: var(--muted, #94a3b8);
+}
+
+.fs-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.fs-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.fs-archetype-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.fs-choice-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem;
+  border-radius: 10px;
+  border: 1px solid var(--border, #253047);
+  background: rgba(15, 23, 42, 0.55);
+  color: var(--text, #f1f5f9);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  min-width: 0;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.fs-choice-card:hover {
+  border-color: #60a5fa;
+}
+
+.fs-choice-card.selected {
+  border-color: #3b82f6;
+  background: rgba(59, 130, 246, 0.16);
+}
+
+.fs-choice-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.fs-choice-desc {
+  font-size: 0.75rem;
+  color: var(--muted, #94a3b8);
+  line-height: 1.35;
+}
+
+.fs-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-bottom: 0.85rem;
+  min-width: 0;
+}
+
+.fs-field label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted, #94a3b8);
+}
+
+.fs-input,
+.fs-select,
+.fs-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border, #253047);
+  background: #0b1220;
+  color: var(--text, #f1f5f9);
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.fs-textarea {
+  min-height: 135px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.fs-toggle-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 0.55rem;
+}
+
+.fs-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: 8px;
+  border: 1px solid var(--border, #253047);
+  background: rgba(15, 23, 42, 0.55);
+  font-size: 0.83rem;
+  cursor: pointer;
+}
+
+.fs-roles-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.65rem;
+}
+
+.fs-role-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  background: rgba(59, 130, 246, 0.16);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  color: #dbeafe;
+}
+
+.fs-role-chip button {
+  background: transparent;
+  border: 0;
+  color: #93c5fd;
+  cursor: pointer;
+  padding: 0;
+  font-weight: 700;
+}
+
+.fs-entity-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+  margin-top: 0.65rem;
+}
+
+.fs-entity-table th,
+.fs-entity-table td {
+  padding: 0.5rem 0.65rem;
+  border-bottom: 1px solid var(--border, #253047);
+  text-align: left;
+}
+
+.fs-rail {
+  position: sticky;
+  top: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1.15rem;
+  border-radius: 14px;
+  border: 1px solid var(--border, #253047);
+  background: var(--panel, #111827);
+  min-width: 0;
+}
+
+.fs-rail h3 {
+  margin: 0;
+  font-size: 0.98rem;
+}
+
+.fs-rail-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+.fs-rail-row span:first-child {
+  color: var(--muted, #94a3b8);
+}
+
+.fs-rail-row span:last-child {
+  font-weight: 600;
+  text-align: right;
+  word-break: break-word;
+}
+
+.fs-footer-nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding-top: 0.5rem;
+}
+
+.fs-qa-card {
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  border: 1px solid var(--border, #253047);
+  background: rgba(15, 23, 42, 0.65);
+  margin-bottom: 0.75rem;
+}
+
+.fs-qa-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0.5rem 0;
+}
+
+.fs-opt-btn {
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--border, #253047);
+  background: #0b1220;
+  color: var(--text, #f1f5f9);
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+
+.fs-opt-btn.selected {
+  border-color: #3b82f6;
+  background: rgba(59, 130, 246, 0.22);
+  color: #ffffff;
+}
+
+.fs-meter {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  overflow: hidden;
+  margin: 0.5rem 0;
+}
+
+.fs-meter-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #3b82f6, #10b981);
+  transition: width 0.25s ease;
+}
+
+@media (max-width: 1120px) {
+  .fs-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fs-rail {
+    position: static;
+  }
+  .fs-archetype-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fs-stepper {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .fs-grid-2,
+  .fs-grid-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fs-stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
