@@ -33,6 +33,13 @@ A local-first, autonomous multi-agent software engineering platform built as a m
 - [x] **Adversarial Code & Security Review with Auto-Fix** — Completed (3-lens review: Security/OWASP, Frontend↔Backend API contracts, Logic & Edge Cases; configurable `quick | standard | deep` depth; strict separation-of-duties auto-fix via `BackendAgent.repair` & `FrontendAgent.repair`; **183 tests**)
 - [x] **Policy-as-Code Smart Approval Gates (`.factory/approvals.yml`)** — Completed (Zero-token deterministic Python gate evaluator: auto-approves low-risk runs with full `GateDecision` audit trail while enforcing human approval on auth, migrations, billing, sensitive paths, excess files, or verified CRITICAL/HIGH review blockers; **188 tests**)
 - [x] **Theme & Style Preset Engine + UI Swatch Picker** — Completed (8 WCAG 2.1 AA presets: `nebula-glass`, `arctic-saas`, `warm-editorial`, `emerald-studio`, `sunset-coral`, `ocean-enterprise`, `cyber-neon`, `minimal-mono`; 4 surface styles, 3 corner profiles, optional custom brand hex colors, `GET /vault/themes`, automatic `theme-preset.css` injection + Batch 1 `ui-theme-switcher` sync, and interactive Next.js color-swatch picker; **197 tests**)
+- [x] **Studio S1/S2: Dashboard Layout Overhaul & No-Overflow Polish** — Completed (Zero horizontal scroll, flexible layout, + New Project / Clear View, full-width readiness & clarification cards)
+- [x] **Studio S3: Dynamic, Domain-Aware Project Studio** — Completed (5-step visual configurator, 10 full-stack-ready archetypes in 5×2 grid, 18+ Vault blueprints, deterministic resolver, Auto/Locked controls, live compilation rail, draft autosave; **227 tests**)
+- [x] **Blueprint & UI Design Overhauls (Contact Hub, Map Loader, Legal Reader, Clean Footer)** — Completed (Stacked centered cards for `page-contact-hub`, direct Google Maps fallback embed on click for `ui-location-hours`, clean non-redundant footer in `ui-static-header-footer`, full-width 1200px reader for `page-legal-docs`)
+- [x] **Dedicated Database Studio: Phase DB-1 (Engine Schemas, Presets & AI DBA Agents)** — Completed (6 SQL/NoSQL engines, 8 domain presets, 7 DBA feature flags, `DatabaseAnalystAgent` & `DatabaseArchitectAgent`; **233 tests**)
+- [x] **Dedicated Database Studio: Phase DB-2 (Live MySQL/SQLite Verifier, Self-Healing & API)** — Completed (Automated execution against live disposable MySQL 8.4 temp DB & SQLite in-memory, syntax linter, up to 2 self-healing auto-repair cycles, `/databases` REST API; **243 tests**)
+- [x] **Dedicated Database Studio: Phase DB-3 (Database Studio Dashboard, Tabs & Contracts)** — Completed (Dedicated top-level dashboard tab, live prompt analyzer, schema customizer, engine selector, syntax-highlighted editor, `.zip` exporter, and canonical `db_contract.json` ready for Full-Stack Dynamic Web App Mode)
+- [ ] **Full-Stack Dynamic Web App Mode** — Upcoming Phase in Project Studio (PHP / FastAPI / Node / Java + MySQL / PostgreSQL + Auth, seamlessly powered by the Database Studio contract engine)
 - [ ] **Phase 6D: Redis Job Queue & Qdrant Semantic Search** — Optional scale-up
 
 ---
@@ -71,7 +78,7 @@ The Personal AI Software Factory functions as a complete software engineering de
 +----------------------------------------+
 ```
 
-### The 9 Specialized Agents
+### The 11 Specialized Domain Agents
 
 | Agent | Role | Input Sources | Primary Output Artifacts |
 |---|---|---|---|
@@ -84,6 +91,8 @@ The Personal AI Software Factory functions as a complete software engineering de
 | **QA Verifier** | Automated Test & Repair Loop | Workspace files, test suites, isolated runner | `docs/test_report.md`, multi-cycle self-healing code repair patches (`v2`, `v3`). |
 | **Security Reviewer** | Adversarial Code & Security Auditor | Complete workspace source files | `docs/security_review.md` (3-lens OWASP, Frontend↔Backend contracts, logic edge cases; `quick/standard/deep` depth; routes verified CRITICAL/HIGH blockers to specialist auto-fix). |
 | **Code Analyst** | Legacy Codebase Forensic Auditor | `docs/repo_map.md` (AST & symbol trees), user goal | `docs/gap_analysis.md` (code defects, missing tests, refactoring roadmap). |
+| **Database Analyst** | Database Pre-Flight & Schema Advisor | Natural language database prompt, domain presets, DBA feature toggles | 0–100 sufficiency score, clarifying DBA questions, recommended engine, entity list, 3NF schema strategy. |
+| **Database Architect** | Production DDL & Data Architect | Approved schema specification, engine target (MySQL, Postgres, SQLite, MariaDB, SQL Server, Mongo), DBA flags | Production DDL (`schema.sql` / Mongoose models), rich seed data (`seed.sql`), `db_contract.json` canonical contract, and `docs/db_design.md`. |
 
 ---
 
@@ -644,6 +653,137 @@ Autonomous generation of OWASP Top 10-compliant Authentication & Authorization t
 
 ---
 
+## Dynamic, Domain-Aware Project Studio (Studio S1–S3)
+
+The **Project Studio** transforms requirement gathering and project creation into a 5-step interactive visual wizard backed by deterministic contracts and the Universal Code & Asset Vault:
+
+### 1. 5-Step Guided Configuration Wizard
+- **Step 1: Identity & Purpose**: Project name, slug auto-generation, high-level intent, and comprehensive requirements prompt (supporting direct drag-and-drop file ingestion up to 500,000 characters).
+- **Step 2: Archetypes & Pages**: Selection from 10 production-ready domain archetypes in a balanced 5×2 responsive grid, with dynamic multi-page selection (Home, About, Services/Menu/Classes, Pricing, Contact Hub, Legal Docs).
+- **Step 3: Visual Design & Tone**: WCAG 2.1 AA theme preset selection (8 curated swatches), typography pairing, corner profiles (`sharp`, `subtle_rounded`, `pill`), surface styling (`flat`, `subtle_glass`, `elevated_card`), and color accents.
+- **Step 4: Technical Stack & Capabilities**: Architecture tier (`static_frontend`, `spa_frontend`, `fullstack`), backend engine, database provider, authentication tier (`none`, `admin_only`, `builtin`, `api_key`), and testing preferences.
+- **Step 5: Blueprint Review & Live Compilation Rail**: Live pre-flight compilation rail displaying exactly which Vault blueprints match each page and slot, token estimation, and manual Auto/Locked overrides.
+
+### 2. 10 Full-Stack-Ready Archetypes
+Organized in a balanced 5×2 grid with domain-tailored default pages, Vault blueprint recommendations, and `fullstack_upgrade` metadata:
+1. **Restaurant & Dining**: Menu showcasers, table reservation flow, hours & location cards, dietary tags.
+2. **Travel & Hospitality**: Destination guides, room/booking previews, itinerary lists, interactive map triggers.
+3. **Fitness & Wellness**: Class schedules, trainer bios, membership tiers, booking modal triggers.
+4. **SaaS & Digital Products**: Feature matrix, tiered pricing switcher, interactive FAQ accordion, waitlist/signup.
+5. **Portfolio & Creative Studio**: Filterable project gallery, case study layouts, client testimonials, direct contact hub.
+6. **Local Business & Services**: Service catalog, quotation calculator, customer trust badges, Google Maps location card.
+7. **E-Commerce & Retail**: Product catalogs, variant pickers, customer reviews, promotional announcement bars.
+8. **Event & Conference**: Speaker line-up, agenda timeline, ticket tiers, sponsor showcase.
+9. **Education & Courses**: Curriculum breakdown, instructor credentials, enrollment CTAs, student testimonials.
+10. **Custom / General Purpose**: Flexible modular layout adaptable to bespoke or unconstrained software briefs.
+
+### 3. Deterministic Blueprint Resolver & Vault Integration
+- **Zero-Token Scored Mapping (`resolve_studio_blueprints`)**: Automatically maps pages and components to high-fidelity Vault blueprints (`page-contact-hub`, `page-legal-docs`, `ui-pricing-table`, `ui-faq-accordion`, `ui-location-hours`, `ui-static-header-footer`, etc.).
+- **Auto vs. Locked Controls**: Blueprint selections default to deterministic `auto` mapping based on archetype and requirements, while allowing users to lock specific custom blueprints for fine-grained control.
+- **Form State Autosave (`factory_studio_draft_v2`)**: Automatically serializes form inputs to `localStorage`, preventing data loss on accidental navigation or refresh.
+
+---
+
+## Dedicated Database Studio (Phases DB-1, DB-2, DB-3)
+
+A standalone, dedicated engineering studio for database architecture, schema normalization, and production SQL generation—completely independent of website creation.
+
+```
++-------------------------------------------------------------------------------------------------+
+|                                     Dedicated Database Studio                                    |
+|                                                                                                 |
+|   +------------------------------------+          +-----------------------------------------+   |
+|   |         DatabaseAnalystAgent       |          |         DatabaseArchitectAgent          |   |
+|   |  - Pre-flight prompt analysis      |  ----->  |  - Production DDL generation            |   |
+|   |  - 0-100 sufficiency rubric        |          |  - Realistic seed fixtures              |   |
+|   |  - 3NF strategy & DBA questions    |          |  - Standardized db_contract.json        |   |
+|   +------------------------------------+          +--------------------+--------------------+   |
+|                                                                        |                        |
+|                                                                        v                        |
+|   +-----------------------------------------------------------------------------------------+   |
+|   |                      Real-Execution DatabaseVerifier Engine                             |   |
+|   |  - Live MySQL 8.4 verification (_test_verification_* disposable temp DB in Docker)      |   |
+|   |  - SQLite in-memory execution & syntax verification                                     |   |
+|   |  - Multi-dialect syntax linter (Postgres, MariaDB, SQL Server) & Mongo JSON validator   |   |
+|   |  - Up to 2 self-healing auto-repair cycles on syntax or foreign key errors               |   |
+|   +-----------------------------------------------------------------------------------------+   |
++-------------------------------------------------------------------------------------------------+
+```
+
+### 1. 6 Supported Database Engines
+1. **MySQL 8.4**: InnoDB, strict SQL mode, `utf8mb4_0900_ai_ci`, foreign key cascades, generated columns.
+2. **PostgreSQL 16**: Strict types, `TIMESTAMPTZ`, JSONB indexes, UUID v4 primary keys, check constraints.
+3. **SQLite 3**: WAL mode, foreign key PRAGMA, in-memory validation, strict typing.
+4. **MariaDB 11**: Aria / InnoDB engines, JSON functions, temporal tables, UUID data types.
+5. **Microsoft SQL Server**: T-SQL syntax, `DATETIMEOFFSET`, clustered/non-clustered indexes, schemas.
+6. **MongoDB 7.0**: Mongoose / JSON schema models, compound indexes, BSON validations, embed/reference strategy.
+
+### 2. 8 Production Domain Presets
+- **E-Commerce & Retail**: Products, Variants, SKUs, Inventory, Orders, Line Items, Customers, Addresses, Payments.
+- **SaaS & Multi-Tenancy**: Tenants, Users, Roles, Permissions, Subscriptions, Invoices, Usage Metering, Audit Logs.
+- **Healthcare & Medical**: Patients, Providers, Appointments, Medical Records, Prescriptions, HIPAA Compliance Logs.
+- **Logistics & Supply Chain**: Warehouses, Carriers, Shipments, Packages, Tracking Events, Route Waypoints.
+- **Social & Community**: User Profiles, Friendships/Follows, Posts, Comments, Reactions, Messages, Notifications.
+- **FinTech & Banking**: Accounts, Double-Entry Ledgers, Transactions, KYC Verification, Audit Trail, Balance Holds.
+- **Real Estate & Booking**: Properties, Units, Amenities, Bookings, Guests, Reviews, Host Payouts.
+- **Education & LMS**: Courses, Modules, Lessons, Enrollments, Submissions, Grades, Certificates.
+
+### 3. 7 Enterprise DBA Feature Flags
+- **Ready for Logs / Audit Trail**: Dedicated `audit_logs` table tracking user ID, IP address, action, old/new payload JSON, and timestamp.
+- **Normalized to 3NF**: Strict Third Normal Form schema design eliminating data redundancy and transitive dependencies.
+- **Ready for Auth**: Core user entity with hashed passwords (Argon2id/bcrypt), user roles, and granular RBAC permissions.
+- **Soft Deletes**: `deleted_at` timestamp column and filtered indexes across all major mutable entities.
+- **Automatic Timestamps**: Standardized `created_at` and `updated_at` timestamps on all tables.
+- **Strict Foreign Keys**: Cascading deletes/updates and `ON DELETE RESTRICT` integrity rules.
+- **Performance Indexes**: Strategic composite indexes on foreign keys, search predicates, and status columns.
+
+### 4. Real-Execution Verification & Self-Healing Loop
+- **Live MySQL 8.4 Execution**: Validates generated DDL and seed files against the real Docker MySQL instance by spinning up a disposable `_test_verification_<uuid>` database, verifying table creation and row insertion, and automatically dropping the temporary database in a safe `finally` block.
+- **In-Memory SQLite Verification**: Executes DDL and seed SQL inside an in-memory SQLite database to confirm syntax, foreign keys, and constraint validity.
+- **Automated Self-Repair**: If verification fails due to SQL syntax or constraint violations, the error traceback is captured and passed back to `DatabaseArchitectAgent.repair()`, which generates a corrected patch (up to 2 repair attempts).
+
+### 5. `db_contract.json` & Full-Stack Web App Integration
+Every database generated by Database Studio produces a standardized `db_contract.json` manifest specifying:
+- Database engine, version, and dialect configuration.
+- Complete entity definitions, column data types, nullable rules, and default values.
+- Primary keys, foreign key relationships (1:1, 1:N, N:M), and composite indexes.
+- Enabled DBA features and sample seed fixtures.
+
+This contract provides the seamless architectural bridge for the upcoming **Full-Stack Dynamic Web App Mode** (PHP / FastAPI / Node / Java + MySQL / PostgreSQL + Auth) in Project Studio.
+
+### 6. REST API Endpoints (`/databases`)
+- `POST /databases/analyze`: Evaluates prompt sufficiency, asks clarifying questions, and suggests entities and engine.
+- `POST /databases/generate`: Runs architect, executes verification, applies self-repair, and outputs full artifacts.
+- `GET /databases/{db_id}`: Retrieves database schema, seed data, contract, and verification status.
+- `GET /databases/{db_id}/download`: Downloads a clean `.zip` containing `schema.sql`, `seed.sql`, `db_contract.json`, and `docs/db_design.md`.
+- `GET /databases/presets`: Returns available domain presets and supported engine matrices.
+
+---
+
+## Blueprint & UI Design System Overhauls
+
+Recent updates include major visual polish and component architecture refactorings:
+
+1. **Dashboard Zero-Overflow Layout**:
+   - Replaced fixed horizontal constraints with responsive CSS grid and flex layouts, eliminating horizontal scrollbars across all screen widths.
+   - Added **"+ New Project / Clear View"** button to toggle between project creation and active run inspection without state loss.
+   - Expanded prompt analysis readiness and clarification cards to full container width with high contrast badges.
+
+2. **Centered Equal-Width Contact Hub (`page-contact-hub`)**:
+   - Redesigned from an asymmetrical grid into an elegant, centered, equal-width stacked card hierarchy.
+   - Cleanly groups Contact Info, Direct Inquiry Form, and Department Directory with responsive spacing.
+
+3. **Auto-Fallback Google Maps Embed (`ui-location-hours`)**:
+   - Upgraded the "Load Interactive Map" action to instantly render a secure Google Maps iframe embed based on the displayed address or coordinates, with no API key requirement.
+
+4. **Streamlined Non-Redundant Footer (`ui-static-header-footer`)**:
+   - Removed bloated duplicate navigation links from the footer while maintaining legal links, copyright, and social icons.
+
+5. **Full-Width Legal Reader (`page-legal-docs`)**:
+   - Eliminated narrow prose constraints (`68ch`), allowing Privacy Policy, Terms of Service, and Disclaimer cards to expand to the standard 1200px max-width container matching header metadata.
+
+---
+
 ## Later Roadmap
 
 - **Phase 6D: Optional Scale-Up**: Redis job queue and Qdrant semantic codebase search for massive multi-million LOC enterprise repositories.
@@ -671,18 +811,18 @@ docker compose exec api alembic upgrade head
 docker compose exec mysql mysql -ufactory -pchange_me factory -e "SHOW TABLES;"
 Invoke-RestMethod http://localhost:8000/health      # status=ok, db=ok
 docker compose exec api ruff check .
-docker compose exec api pytest -v                   # 192 passed
-docker compose exec web npm run typecheck           # tsc --noEmit
+docker compose exec api pytest -v                   # 250+ passed across all suites
+docker compose exec web npm run typecheck           # tsc --noEmit (0 errors)
 ```
 
 ## Running Container Services & Ports
 
 | Service | Container Name | Host Port / URL | Internal Port | Description |
 |---|---|---|---|---|
-| **Web UI** | `ai-factory-web-1` | http://localhost:3000 | `3000` | Next.js 15 dashboard, Live Preview, Diff Viewer |
-| **API Gateway** | `ai-factory-api-1` | http://localhost:8000 (docs: `/docs`) | `8000` | FastAPI modular monolith, LangGraph orchestrator |
+| **Web UI** | `ai-factory-web-1` | http://localhost:3000 | `3000` | Next.js 15 dashboard, Project Studio, Database Studio, Live Preview, Diff Viewer |
+| **API Gateway** | `ai-factory-api-1` | http://localhost:8000 (docs: `/docs`) | `8000` | FastAPI modular monolith, LangGraph orchestrator, `/runs`, `/databases`, `/vault` |
 | **Isolated Runner**| `ai-factory-runner-1`| *Internal network only* | `8090` | Hardened disposable multi-language test runner |
-| **MySQL DB** | `ai-factory-mysql-1` | `localhost:3307` | `3306` | MySQL 8.4 database (`runs`, `tasks`, `artifacts`, `gates`) |
+| **MySQL DB** | `ai-factory-mysql-1` | `localhost:3307` | `3306` | MySQL 8.4 database (`runs`, `tasks`, `artifacts`, `gates`, live verification) |
 
 ## Engineering & Security Notes
 
