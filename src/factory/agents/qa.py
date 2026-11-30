@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from factory.agents.backend import BackendAgent
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
-from factory.llm.base import LLMClient, LLMUsage
+from factory.llm.base import LLMClient, LLMError, LLMUsage
 from factory.schemas.common import AgentRole, ArtifactType
 from factory.tools.photo_manager import localize_static_site_photos
 from factory.tools.static_verifier import auto_heal_static_site, verify_static_site
@@ -31,11 +31,13 @@ class QAVerifierAgent(BaseAgent[_UnusedQASchema]):
         llm: LLMClient,
         backend_agent: BackendAgent,
         *,
+        frontend_agent: object | None = None,
         max_repair_attempts: int = 2,
         timeout_seconds: int = 60,
     ) -> None:
         super().__init__(llm)
         self._backend = backend_agent
+        self._frontend = frontend_agent
         self._max_repair_attempts = max_repair_attempts
         self._timeout_seconds = timeout_seconds
 
@@ -67,6 +69,11 @@ class QAVerifierAgent(BaseAgent[_UnusedQASchema]):
                     if res.stderr.strip()
                     else static_check.report_text
                 )
+                merged_summary = (
+                    f"{res.summary} | {static_check.summary}"
+                    if res.summary and not res.passed and not res.skipped
+                    else static_check.summary
+                )
                 return TestRunResult(
                     passed=False,
                     exit_code=1,
@@ -76,13 +83,19 @@ class QAVerifierAgent(BaseAgent[_UnusedQASchema]):
                     duration_seconds=res.duration_seconds,
                     skipped=False,
                     verdict="failed",
-                    summary=static_check.summary,
+                    summary=merged_summary,
+                    passed_count=res.passed_count,
                     failed_count=max(res.failed_count, len(static_check.issues)),
+                    error_count=res.error_count,
+                    skipped_count=res.skipped_count,
+                    timed_out=res.timed_out,
+                    isolated=res.isolated,
                 )
             return res
 
         result = await asyncio.to_thread(_run_all_checks)
         attempts.append(result)
+        prior_repair_error: str | None = None
 
         for repair_num in range(1, self._max_repair_attempts + 1):
             if result.passed or result.verdict == "not_run" or result.skipped:
@@ -102,24 +115,49 @@ class QAVerifierAgent(BaseAgent[_UnusedQASchema]):
                     existing_files[rel] = workspace.read_text(rel)
                 except (OSError, UnicodeDecodeError):
                     continue
-            try:
-                repair_res = await self._backend.repair(
-                    ctx,
-                    existing_files=existing_files,
-                    test_output=result.combined_output or result.summary,
-                    attempt=repair_num,
+
+            diag_text = result.combined_output or result.summary
+            if prior_repair_error:
+                diag_text = (
+                    f"{diag_text}\n\nPrevious repair attempt failed with:\n{prior_repair_error}"
                 )
+
+            is_static_only = (
+                "static_verifier" in (result.command or "")
+                and not any(
+                    not rel.startswith("frontend/") and rel.endswith((".py", ".php", ".java", ".ts"))
+                    for rel in existing_files
+                )
+            )
+            try:
+                if is_static_only and self._frontend is not None:
+                    repair_res = await self._frontend.repair(  # type: ignore[attr-defined]
+                        ctx,
+                        existing_files=existing_files,
+                        findings_report=diag_text,
+                    )
+                else:
+                    repair_res = await self._backend.repair(
+                        ctx,
+                        existing_files=existing_files,
+                        test_output=diag_text,
+                        attempt=repair_num,
+                    )
+                prior_repair_error = None
             except ValueError as exc:
                 from factory.tools.workspace import WorkspaceBoundaryError
 
                 if isinstance(exc, WorkspaceBoundaryError):
                     raise
-                # Patch mismatch on this attempt — continue to next repair attempt gracefully
+                prior_repair_error = str(exc)
                 continue
+            except LLMError as exc:
+                prior_repair_error = str(exc)
+                break
             total_usage = total_usage + repair_res.usage
 
             for spec in repair_res.artifacts:
-                if spec.path == "docs/backend.md":
+                if spec.path in ("docs/backend.md", "docs/frontend.md"):
                     continue
                 workspace.write_text(spec.path, spec.content)
                 patched_specs[spec.path] = spec

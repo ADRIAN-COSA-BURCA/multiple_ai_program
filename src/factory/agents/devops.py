@@ -174,11 +174,31 @@ class DevOpsAgent(BaseAgent[DevOpsOutput]):
             if instruction
             else ""
         )
+        priority_names = {
+            "requirements.txt",
+            "pyproject.toml",
+            "package.json",
+            "composer.json",
+            "pom.xml",
+            "build.gradle",
+            "app/main.py",
+            "main.py",
+            "db_contract.json",
+            "schema.sql",
+            "seed.sql",
+            "docker-compose.yml",
+            "dockerfile",
+        }
+        devops_priority = {
+            p
+            for p in existing_files
+            if p.lower() in priority_names or p.rsplit("/", 1)[-1].lower() in priority_names
+        }
         user_prompt = (
             f"## Project\n- **Name:** `{project_name}`\n- **Original Goal:** {prompt}\n"
             f"{extra}\n"
             f"## Existing Workspace File Tree\n{file_list}\n\n"
-            f"## Key Workspace Files\n{_format_files(existing_files)}\n\n"
+            f"## Key Workspace Files\n{_format_files(existing_files, priority_paths=devops_priority)}\n\n"
             "Generate a complete, turnkey Docker Desktop configuration (`Dockerfile`, "
             "`docker-compose.yml`, `.dockerignore`, `.env.example`, and any needed startup/DB "
             "init files) so this application builds and runs immediately with "

@@ -73,12 +73,23 @@ class BaseAgent[T: BaseModel](ABC):
         return self.system_prompt
 
     async def run(self, ctx: AgentContext) -> AgentResult:
-        messages = [
+        base_messages = [
             LLMMessage(role="system", content=self.get_system_prompt(ctx)),
             LLMMessage(role="user", content=self.build_user_prompt(ctx)),
         ]
-        last_error: LLMError | None = None
-        for _ in range(self.max_attempts):
+        last_error: Exception | None = None
+        for attempt in range(self.max_attempts):
+            messages = list(base_messages)
+            if attempt > 0 and last_error is not None:
+                messages.append(
+                    LLMMessage(
+                        role="user",
+                        content=(
+                            f"Your previous attempt failed validation with this error:\n{last_error}\n"
+                            "Fix this exact issue and return a complete, valid structured response."
+                        ),
+                    )
+                )
             try:
                 response = await self._llm.generate(
                     messages,
@@ -95,5 +106,9 @@ class BaseAgent[T: BaseModel](ABC):
                     f"{self.output_schema.__name__}"
                 )
                 continue
-            return self.to_result(response.parsed, response.usage)
+            try:
+                return self.to_result(response.parsed, response.usage)
+            except ValueError as exc:
+                last_error = exc
+                continue
         raise last_error or LLMError(f"Agent {self.role.value} produced no result")

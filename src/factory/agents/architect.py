@@ -107,18 +107,20 @@ class ArchitectAgent(BaseAgent[ArchitectureOutput]):
         "- Every functional requirement must be covered by page_vault_map, components, or api_endpoints.\n"
         "- Data model attributes are written as 'name: type' with a short note where useful.\n"
         "- key_decisions records each notable choice together with its reason.\n"
-        "- 'summary' is one or two sentences describing the design.\n\n"
-        + ENGINEERING_BLUEPRINT
-        + "\n\n"
-        + STATIC_SITE_BLUEPRINT
+        "- 'summary' is one or two sentences describing the design."
     )
 
     def build_user_prompt(self, ctx: AgentContext) -> str:
-        selected = select_blueprint(stack=ctx.prompt, hosting=ctx.prompt)
+        prd_hint = (ctx.prior_artifacts.get("prd") or "")[:4_000]
+        selected = select_blueprint(stack=f"{ctx.prompt}\n{prd_hint}", hosting=ctx.prompt)
+        if len(selected) > 6_500:
+            selected = selected[:6_500] + "\n... (blueprint truncated)"
         return (
             request_header(ctx)
             + "\n"
             + prior(ctx, "prd", "Product Requirements Document")
+            + "\n"
+            + prior(ctx, "db_contract", "Approved Database Contract (db_contract.json — BIND 1:1)")
             + "\n"
             + prior(ctx, "vault_manifest", "Pre-Built Vault Assets & Adaptable Slots")
             + f"\n## Project-Specific Architecture Blueprint\n{selected}\n"
@@ -152,7 +154,12 @@ class ArchitectAgent(BaseAgent[ArchitectureOutput]):
             "## API Endpoints\n| Method | Path | Description |\n|---|---|---|\n"
             f"{rows}\n\n"
             if rows
-            else "## API Endpoints\n- None (100% static client-side architecture; forms use zero-backend client validation).\n\n"
+            else (
+                "## API Endpoints\n- None (100% static client-side architecture; "
+                "forms use zero-backend client validation).\n\n"
+                if parsed.page_vault_map
+                else "## API Endpoints\n- (none)\n\n"
+            )
         )
         markdown = (
             "# Architecture\n\n"

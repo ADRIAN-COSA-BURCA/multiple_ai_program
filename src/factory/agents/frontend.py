@@ -85,7 +85,7 @@ _STATIC_RULES = (
     "data-shf-header><div class=\"shf-container shf-header-inner\">...<ul class=\"shf-nav-list\">... "
     "with 'Home' linking to 'index.html', [data-theme-switcher-slot], <button class=\"shf-burger\" "
     "data-shf-trigger>, and <aside id=\"shf-mobile-drawer\" class=\"shf-drawer\" data-shf-drawer>) "
-    "AND the IDENTICAL standard 4-column Vault Footer (<footer class=\"shf-footer\">) on EVERY page.\n"
+    "AND the IDENTICAL clean, non-redundant Vault Footer (<footer class=\"shf-footer\">) on EVERY page.\n"
     "  * Every secondary page (about.html, contact.html, legal.html, 404.html, etc.) MUST include "
     "a visible '← Back to Home' link/breadcrumb (<a href=\"index.html\">← Back to Home</a>) near the "
     "top of <main> so users always have a clear way back to index.html.\n"
@@ -235,7 +235,7 @@ _MEDIA_RULES = (
     "e-commerce, portfolio, restaurant, travel, or gallery UI, use stable Unsplash URLs "
     "(https://images.unsplash.com/photo-... with '?auto=format&fit=crop&w=1200&q=80'), descriptive "
     "alt attributes, loading=\"lazy\", decoding=\"async\", explicit CSS aspect-ratio to prevent CLS, "
-    "and onerror fallback to 'assets/images/placeholder-card.svg' (or import assets/js/media-helpers.js).\n"
+    "and onerror fallback to 'assets/images/placeholder-card.svg' (or load <script src=\"assets/js/media-helpers.js\" defer></script>).\n"
     "- Tier 3 (On-Demand Generated AI Media): If a 'Generated Media Assets' manifest is provided "
     "below, ALWAYS embed those exact local generated paths (e.g. 'assets/images/generated_hero.png' "
     "or '.svg') in the corresponding hero/logo/banner slots. Never invent broken local image paths "
@@ -470,6 +470,8 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
             + "\n"
             + prior(ctx, "backend_notes", "Backend Implementation Notes")
             + "\n"
+            + prior(ctx, "db_contract", "Approved Database Contract (db_contract.json)")
+            + "\n"
             + prior(ctx, "vault_manifest", "Pre-Built Vault Assets & Adaptable Slots")
             + "\n"
             + prior(ctx, "media_manifest", "Generated Media Assets")
@@ -537,14 +539,30 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
         existing_files: dict[str, str],
         findings_report: str,
     ) -> AgentResult:
-        """Apply a targeted repair pass to frontend/ files based on review findings."""
+        """Apply a targeted repair pass to frontend/ files based on review/QA findings."""
+        low_report = (findings_report or "").lower()
+        frontend_keys = [rel for rel in existing_files if rel.startswith(FRONTEND_PREFIX)]
+        # Prioritize files explicitly mentioned in findings_report so they are never truncated/omitted
+        frontend_keys.sort(
+            key=lambda rel: (
+                0 if (rel.lower() in low_report or rel.rsplit("/", 1)[-1].lower() in low_report) else 1,
+                rel,
+            )
+        )
         frontend_blocks: list[str] = []
-        for rel in sorted(existing_files.keys()):
-            if not rel.startswith(FRONTEND_PREFIX):
+        used_chars = 0
+        max_total = 120_000
+        for rel in frontend_keys:
+            content = existing_files[rel]
+            is_prio = rel.lower() in low_report or rel.rsplit("/", 1)[-1].lower() in low_report
+            per_file_cap = 32_000 if is_prio else 16_000
+            if not is_prio and used_chars >= max_total:
+                frontend_blocks.append(f"### `{rel}` (omitted for token budget)")
                 continue
-            snippet = existing_files[rel][:8_000]
-            if len(existing_files[rel]) > 8_000:
-                snippet += "\n... (truncated)"
+            snippet = content[:per_file_cap]
+            if len(content) > per_file_cap:
+                snippet += f"\n... (truncated at {per_file_cap} of {len(content)} chars)"
+            used_chars += len(snippet)
             frontend_blocks.append(f"### `{rel}`\n```\n{snippet}\n```")
 
         files_section = "\n\n".join(frontend_blocks) if frontend_blocks else "(No frontend files)"
@@ -554,28 +572,56 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
             + prior(ctx, "architecture", "Architecture")
             + "\n"
             + prior(ctx, "backend_notes", "Backend Implementation Notes")
+            + "\n"
+            + prior(ctx, "vault_manifest", "Pre-built Vault Assets (MUST REUSE)")
+            + "\n"
+            + prior(ctx, "media_manifest", "Generated Tier 3 Media Assets")
             + f"\n## Current Frontend Files\n{files_section}\n"
             + f"\n## Critical/High Review Findings To Fix\n{findings_report}\n"
-            + "\nFix ONLY the reported critical/high issues in `frontend/` files. "
+            + "\nFix ONLY the reported issues in `frontend/` files. "
             "Return full updated contents for every modified `frontend/` file and preserve "
-            "all unaffected functionality."
+            "all Vault hooks, Tier 3 media paths, and unaffected functionality."
         )
         system = (
             f"{self.get_system_prompt(ctx)}\n\n"
             "FRONTEND REPAIR MODE:\n"
-            "- Fix the exact root causes described in the review findings (XSS, CSRF headers, "
-            "broken API URLs/methods/payload keys, unhandled errors, or accessibility bugs).\n"
+            "- Fix the exact root causes described in the findings (XSS, CSRF headers, "
+            "broken asset links, API URLs/methods/payload keys, unhandled errors, or a11y bugs).\n"
             "- Only return files under `frontend/` that actually need changes."
         )
-        messages = [
+        base_messages = [
             LLMMessage(role="system", content=system),
             LLMMessage(role="user", content=user_prompt),
         ]
-        response = await self._llm.generate(
-            messages,
-            response_schema=self.output_schema,
-            temperature=0.1,
-        )
-        if response.parsed is None:
-            raise ValueError("FrontendAgent.repair did not receive a parsed FrontendOutput")
-        return self.to_result(response.parsed, response.usage)
+        last_error: Exception | None = None
+        for attempt in range(self.max_attempts):
+            messages = list(base_messages)
+            if attempt > 0 and last_error is not None:
+                messages.append(
+                    LLMMessage(
+                        role="user",
+                        content=(
+                            f"Your previous frontend repair attempt failed:\n{last_error}\n"
+                            "Fix this exact issue and return valid files under `frontend/`."
+                        ),
+                    )
+                )
+            try:
+                response = await self._llm.generate(
+                    messages,
+                    response_schema=self.output_schema,
+                    temperature=0.1,
+                    max_tokens=self.max_tokens,
+                )
+            except Exception as exc:
+                last_error = exc
+                continue
+            if response.parsed is None:
+                last_error = ValueError("FrontendAgent.repair did not receive a parsed FrontendOutput")
+                continue
+            try:
+                return self.to_result(response.parsed, response.usage)
+            except ValueError as exc:
+                last_error = exc
+                continue
+        raise last_error or ValueError("FrontendAgent.repair produced no result")

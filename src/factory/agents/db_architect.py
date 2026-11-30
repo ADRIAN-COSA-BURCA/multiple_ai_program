@@ -8,6 +8,8 @@ Also audits, fixes, upgrades, and seeds existing uploaded schemas.
 
 from __future__ import annotations
 
+import hashlib
+
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
 from factory.llm.base import LLMUsage
 from factory.schemas.common import AgentRole, ArtifactType
@@ -15,6 +17,7 @@ from factory.schemas.database_studio import (
     DatabaseStudioConfig,
     DbArchitectOutput,
     DbContract,
+    DbVerificationResult,
 )
 
 
@@ -22,9 +25,12 @@ def build_db_contract(
     project_slug: str,
     config: DatabaseStudioConfig,
     parsed: DbArchitectOutput,
+    *,
+    verification: DbVerificationResult | None = None,
 ) -> DbContract:
     """Build canonical machine-readable `db_contract.json` for Full-Stack Mode reuse."""
-    file_paths = {f.path.replace("\\", "/").lstrip("/") for f in parsed.files}
+    by_path = {f.path.replace("\\", "/").lstrip("/"): f.content for f in parsed.files}
+    file_paths = set(by_path.keys())
     mig_up = (
         "migrations/002_upgrade_up.sql"
         if "migrations/002_upgrade_up.sql" in file_paths
@@ -35,6 +41,20 @@ def build_db_contract(
         if "migrations/002_upgrade_down.sql" in file_paths
         else "migrations/001_initial_down.sql"
     )
+    if config.engine == "mongodb":
+        schema_path = "schema.js" if "schema.js" in file_paths else (
+            "schema.sql" if "schema.sql" in file_paths else mig_up
+        )
+        seed_path = "seed.js" if "seed.js" in file_paths else (
+            "seed.sql" if "seed.sql" in file_paths else ""
+        )
+    else:
+        schema_path = "schema.sql" if "schema.sql" in file_paths else mig_up
+        seed_path = "seed.sql" if "seed.sql" in file_paths else ""
+
+    schema_content = by_path.get(schema_path, "")
+    schema_sha256 = hashlib.sha256(schema_content.encode("utf-8")).hexdigest() if schema_content else ""
+
     return DbContract(
         project_slug=project_slug,
         engine=config.engine,
@@ -45,10 +65,14 @@ def build_db_contract(
         auth_tables=list(parsed.auth_tables),
         tables=list(parsed.tables),
         seed_summary=parsed.seed_summary,
-        schema_sql_path="schema.sql" if "schema.sql" in file_paths else mig_up,
-        seed_sql_path="seed.sql" if "seed.sql" in file_paths else "",
-        migration_up_path=mig_up,
-        migration_down_path=mig_down,
+        schema_sql_path=schema_path,
+        seed_sql_path=seed_path,
+        migration_up_path=mig_up if mig_up in file_paths else "",
+        migration_down_path=mig_down if mig_down in file_paths else "",
+        export_format=config.export_format,
+        verified=bool(verification.passed) if verification is not None else False,
+        execution_mode=verification.execution_mode if verification is not None else "unverified",
+        schema_sha256=schema_sha256,
     )
 
 
@@ -87,6 +111,8 @@ class DatabaseArchitectAgent(BaseAgent[DbArchitectOutput]):
         "TIMESTAMPTZ, NUMERIC(12,2), JSONB, GIN indexes.\n"
         "   - SQLite 3: PRAGMA foreign_keys = ON; INTEGER PRIMARY KEY AUTOINCREMENT (or TEXT UUID), "
         "TEXT ISO-8601 timestamps, INTEGER cents or REAL/NUMERIC with CHECK constraints.\n"
+        "   - SQL Server: BIGINT IDENTITY(1,1) or UNIQUEIDENTIFIER DEFAULT NEWID(), NVARCHAR for Unicode strings, "
+        "DATETIMEOFFSET(0) for timestamps, DECIMAL(12,2) for money, bracket-quote reserved words.\n"
         "   - MongoDB 7: Emit `schema.js` (mongosh createCollection with $jsonSchema + createIndex) "
         "and `seed.js` (insertMany with valid ObjectId references).\n"
         "2. NORMALIZATION & CONSTRAINTS: Honor requested normalization (3NF default), explicit "
@@ -97,6 +123,8 @@ class DatabaseArchitectAgent(BaseAgent[DbArchitectOutput]):
         "   - soft_deletes: `deleted_at` nullable column + composite index where helpful.\n"
         "   - audit_logs: `audit_logs` table (actor_id, entity_type, entity_id, action, old_values JSON, "
         "new_values JSON, ip_address, created_at).\n"
+        "   - audit_triggers / fulltext_indexes / strict_constraints / views_and_reports: emit corresponding "
+        "triggers, FULLTEXT/GIN indexes, CHECK constraints, or reporting VIEWs when enabled.\n"
         "   - auth_mode='admin_only': `admin_users` table (email, password_hash, role, is_active, last_login_at).\n"
         "   - auth_mode='rbac_full': `users`, `roles`, `permissions`, `role_permissions`, `user_roles`, "
         "`user_sessions`, `password_reset_tokens`.\n"
@@ -149,9 +177,17 @@ class DatabaseArchitectAgent(BaseAgent[DbArchitectOutput]):
                     "",
                     "## PREVIOUS SQL VERIFICATION FAILED — FIX THESE EXACT ERRORS",
                     ctx.prior_artifacts["verification_error"][:8_000],
-                    "Fix every SQL error above and return the complete corrected file set.",
                 ]
             )
+            if ctx.prior_artifacts.get("previous_failed_sql"):
+                parts.extend(
+                    [
+                        "",
+                        "## PREVIOUS ATTEMPT'S FAILING FILES (INSPECT & FIX)",
+                        ctx.prior_artifacts["previous_failed_sql"][:36_000],
+                    ]
+                )
+            parts.append("Fix every SQL error above and return the complete corrected file set.")
         parts.append("\nGenerate the complete, verified database bundle.")
         return "\n".join(parts)
 

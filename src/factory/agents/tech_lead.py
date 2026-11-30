@@ -151,6 +151,8 @@ class TechLeadAgent(BaseAgent[TaskPlanOutput]):
             + "\n"
             + prior(ctx, "architecture", "Architecture")
             + "\n"
+            + prior(ctx, "db_contract", "Approved Database Contract (db_contract.json)")
+            + "\n"
             + prior(ctx, "auth_spec", "Authentication Specification")
             + "\n"
             + prior(ctx, "repo_map", "Scanned Repository Map")

@@ -8,7 +8,15 @@ from typing import Any, TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from factory.llm.base import LLMClient, LLMError, LLMMessage, LLMResponse, LLMUsage
+from factory.llm.base import (
+    LLMClient,
+    LLMError,
+    LLMMessage,
+    LLMResponse,
+    LLMUsage,
+    sanitize_json_schema,
+    strip_json_fences,
+)
 from factory.llm.pricing import estimate_cost_usd
 
 T = TypeVar("T", bound=BaseModel)
@@ -92,7 +100,7 @@ class OpenAILLMClient(LLMClient):
                 "json_schema": {
                     "name": response_schema.__name__,
                     "strict": False,
-                    "schema": response_schema.model_json_schema(),
+                    "schema": sanitize_json_schema(response_schema, inline_refs=True),
                 },
             }
 

@@ -63,8 +63,12 @@ class PromptAnalysisOutput(BaseModel):
         allowed = ALLOWED_AUTH_MODES.get(self.stack.app_type, {"none"})
         if self.stack.auth_mode not in allowed:
             self.stack.auth_mode = "none"
-        if self.stack.database.lower().startswith("none") and self.stack.auth_mode == "builtin":
-            self.stack.auth_mode = "admin_only"
+        db_low = (self.stack.database or "").strip().lower()
+        no_db = db_low in ("", "none", "n/a", "no database") or db_low.startswith("none")
+        if no_db and self.stack.auth_mode == "builtin":
+            self.stack.auth_mode = "api_key" if self.stack.app_type == "api_service" else "admin_only"
+        if self.stack.auth_mode not in allowed:
+            self.stack.auth_mode = "none"
 
         if self.readiness_score < SUFFICIENCY_THRESHOLD:
             self.is_sufficient = False

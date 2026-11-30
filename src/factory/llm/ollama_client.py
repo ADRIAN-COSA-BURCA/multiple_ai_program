@@ -8,8 +8,15 @@ from typing import Any, TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from factory.llm.base import LLMClient, LLMError, LLMMessage, LLMResponse, LLMUsage
-from factory.llm.openai_client import strip_json_fences
+from factory.llm.base import (
+    LLMClient,
+    LLMError,
+    LLMMessage,
+    LLMResponse,
+    LLMUsage,
+    sanitize_json_schema,
+    strip_json_fences,
+)
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -50,7 +57,7 @@ class OllamaLLMClient(LLMClient):
                     img_b64_list.append(raw_b64)
                 msg_dict["images"] = img_b64_list
             payload_messages.append(msg_dict)
-        options: dict[str, Any] = {"temperature": temperature}
+        options: dict[str, Any] = {"temperature": temperature, "num_ctx": 16384}
         if max_tokens is not None:
             options["num_predict"] = max_tokens
 
@@ -61,7 +68,9 @@ class OllamaLLMClient(LLMClient):
             "options": options,
         }
         if response_schema is not None:
-            body["format"] = response_schema.model_json_schema()
+            body["format"] = sanitize_json_schema(
+                response_schema, inline_refs=True, strip_constraints=True
+            )
 
         try:
             async with httpx.AsyncClient(timeout=180.0, transport=self._transport) as client:

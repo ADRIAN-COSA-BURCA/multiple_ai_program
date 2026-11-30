@@ -8,7 +8,14 @@ from typing import Any, TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from factory.llm.base import LLMClient, LLMError, LLMMessage, LLMResponse, LLMUsage
+from factory.llm.base import (
+    LLMClient,
+    LLMError,
+    LLMMessage,
+    LLMResponse,
+    LLMUsage,
+    sanitize_json_schema,
+)
 from factory.llm.pricing import estimate_cost_usd
 
 T = TypeVar("T", bound=BaseModel)
@@ -90,7 +97,7 @@ class AnthropicLLMClient(LLMClient):
                 {
                     "name": tool_name,
                     "description": f"Return structured output matching {response_schema.__name__}.",
-                    "input_schema": response_schema.model_json_schema(),
+                    "input_schema": sanitize_json_schema(response_schema, inline_refs=True),
                 }
             ]
             body["tool_choice"] = {"type": "tool", "name": tool_name}

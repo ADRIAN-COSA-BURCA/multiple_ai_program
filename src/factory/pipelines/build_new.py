@@ -111,7 +111,7 @@ def build_registry(llm: LLMClient) -> AgentRegistry:
             backend,
             frontend,
             CodeAnalystAgent(llm),
-            QAVerifierAgent(llm, backend),
+            QAVerifierAgent(llm, backend, frontend_agent=frontend),
             SecurityReviewerAgent(llm, backend_agent=backend, frontend_agent=frontend),
         ]
     )

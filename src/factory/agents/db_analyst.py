@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -25,10 +26,14 @@ def load_db_registry() -> dict[str, Any]:
     return json.loads(_DB_REGISTRY_PATH.read_text(encoding="utf-8"))
 
 
+def _kw_in_text(kw: str, text: str) -> bool:
+    return bool(re.search(rf"\b{re.escape(kw.lower())}\b", text))
+
+
 def detect_db_domain_from_prompt(
     prompt: str, registry: dict[str, Any] | None = None
 ) -> tuple[DbDomainPreset, float]:
-    """Deterministic keyword classifier returning (preset_id, confidence)."""
+    """Deterministic word-boundary keyword classifier returning (preset_id, confidence)."""
     reg = registry or load_db_registry()
     text = (prompt or "").lower()
     scores: list[tuple[int, DbDomainPreset]] = []
@@ -36,9 +41,9 @@ def detect_db_domain_from_prompt(
         if preset_id == "custom":
             continue
         det = preset.get("detect", {})
-        strong = sum(1 for kw in det.get("strong", []) if kw.lower() in text)
-        weak = sum(1 for kw in det.get("weak", []) if kw.lower() in text)
-        neg = sum(1 for kw in det.get("negative", []) if kw.lower() in text)
+        strong = sum(1 for kw in det.get("strong", []) if _kw_in_text(kw, text))
+        weak = sum(1 for kw in det.get("weak", []) if _kw_in_text(kw, text))
+        neg = sum(1 for kw in det.get("negative", []) if _kw_in_text(kw, text))
         raw = 3 * strong + weak - 4 * neg
         scores.append((raw, preset_id))
     scores.sort(key=lambda x: x[0], reverse=True)
@@ -146,6 +151,23 @@ class DatabaseAnalystAgent(BaseAgent[DbAnalysisOutput]):
             parsed.questions = [
                 q.model_copy(update={"options": q.options[:4]}) for q in parsed.questions[:5]
             ]
+            if not parsed.questions:
+                from factory.schemas.database_studio import DbClarifyingQuestion
+
+                detail_hint = (
+                    parsed.missing_details[0]
+                    if parsed.missing_details
+                    else "core entities, key relationships, and expected scale"
+                )
+                parsed.questions = [
+                    DbClarifyingQuestion(
+                        id="q1",
+                        question=f"Please clarify {detail_hint} so we can finalize the schema.",
+                        why="Required to reach 85+ schema readiness before DDL generation.",
+                        options=["Use standard 3NF best practices", "Keep minimal MVP tables"],
+                        recommended="Use standard 3NF best practices",
+                    )
+                ]
         return AgentResult(
             summary=parsed.understanding,
             artifacts=[],

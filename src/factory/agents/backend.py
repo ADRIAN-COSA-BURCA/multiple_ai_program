@@ -136,8 +136,35 @@ def _replace_whitespace_tolerant(content: str, old_text: str, new_text: str) -> 
     if len(matches) != 1:
         return None
     start = matches[0]
+    # Preserve base indentation from the matched block in content_lines
+    raw_old_lines = norm_old.strip("\n").splitlines()
+    first_non_empty_idx = next((idx for idx, ln in enumerate(raw_old_lines) if ln.strip()), 0)
+    target_indent = content_lines[start + first_non_empty_idx][
+        : len(content_lines[start + first_non_empty_idx])
+        - len(content_lines[start + first_non_empty_idx].lstrip(" \t"))
+    ]
+    old_indent = raw_old_lines[first_non_empty_idx][
+        : len(raw_old_lines[first_non_empty_idx])
+        - len(raw_old_lines[first_non_empty_idx].lstrip(" \t"))
+    ]
+    new_lines = norm_new.rstrip("\n").splitlines()
+    if target_indent != old_indent and new_lines:
+        adjusted: list[str] = []
+        for ln in new_lines:
+            if not ln.strip():
+                adjusted.append("")
+            elif old_indent and ln.startswith(old_indent):
+                adjusted.append(target_indent + ln[len(old_indent) :])
+            elif not old_indent:
+                adjusted.append(target_indent + ln)
+            else:
+                adjusted.append(ln)
+        reindented_new = "\n".join(adjusted)
+    else:
+        reindented_new = norm_new.rstrip("\n")
+
     trailing_nl = "\n" if content_lines[start + n - 1].endswith("\n") else ""
-    replacement_text = norm_new.rstrip("\n") + trailing_nl
+    replacement_text = reindented_new + trailing_nl
     return "".join(content_lines[:start]) + replacement_text + "".join(content_lines[start + n :])
 
 
@@ -372,6 +399,8 @@ class BackendAgent(BaseAgent[BackendOutput]):
             + "\n"
             + prior(ctx, "architecture", "Architecture")
             + "\n"
+            + prior(ctx, "db_contract", "Approved Database Contract (db_contract.json — MATCH 1:1)")
+            + "\n"
             + prior(ctx, "auth_spec", "Authentication Specification")
             + "\n"
             + prior(ctx, "tasks", "Engineering Task Plan")
@@ -441,12 +470,24 @@ class BackendAgent(BaseAgent[BackendOutput]):
         existing_files: dict[str, str] | None = None,
     ) -> AgentResult:
         """Run the LLM with retries, applying any surgical patches before building artifacts."""
-        messages = [
+        base_messages = [
             LLMMessage(role="system", content=f"{self.system_prompt}\n\n{system_extra}"),
             LLMMessage(role="user", content=user_prompt),
         ]
         last_error: Exception | None = None
-        for _ in range(self.max_attempts):
+        for attempt in range(self.max_attempts):
+            messages = list(base_messages)
+            if attempt > 0 and last_error is not None:
+                messages.append(
+                    LLMMessage(
+                        role="user",
+                        content=(
+                            f"Your previous {label} attempt failed:\n{last_error}\n"
+                            "Fix this exact issue (ensure old_text matches verbatim, no duplicate "
+                            "paths, and valid relative paths) and return a valid response."
+                        ),
+                    )
+                )
             try:
                 response = await self._llm.generate(
                     messages,
@@ -471,13 +512,13 @@ class BackendAgent(BaseAgent[BackendOutput]):
                 parsed = parsed.model_copy(update={"files": merged_files, "patches": []})
             # In repair/refactor/iterate modes, drop any stray docs/ files the LLM emitted
             # alongside real code fixes (e.g. docs/test_report.md) instead of crashing the run.
-            non_doc_files = [
-                f
-                for f in parsed.files
-                if not f"{f.path.strip().replace(chr(92), '/').lstrip('./').lower()}/".startswith(
-                    RESERVED_PREFIX
-                )
-            ]
+            non_doc_files = []
+            for f in parsed.files:
+                norm_p = f.path.strip().replace("\\", "/")
+                while norm_p.startswith("./"):
+                    norm_p = norm_p[2:]
+                if not f"{norm_p.lower()}/".startswith(RESERVED_PREFIX):
+                    non_doc_files.append(f)
             if non_doc_files and len(non_doc_files) != len(parsed.files):
                 parsed = parsed.model_copy(update={"files": non_doc_files})
             try:
@@ -539,13 +580,22 @@ class BackendAgent(BaseAgent[BackendOutput]):
         attempt: int,
     ) -> AgentResult:
         """Ask the LLM to fix failing tests given the current workspace files and test output."""
+        low_out = (test_output or "").lower()
+        failing_priority = {
+            rel
+            for rel in existing_files
+            if rel.lower() in low_out or rel.rsplit("/", 1)[-1].lower() in low_out
+        }
         user_prompt = (
             request_header(ctx)
             + "\n"
             + prior(ctx, "prd", "Product Requirements Document")
             + "\n"
             + prior(ctx, "architecture", "Architecture")
-            + f"\n## Current Workspace Files\n{_format_files(existing_files)}\n"
+            + "\n"
+            + prior(ctx, "db_contract", "Approved Database Contract (db_contract.json — MATCH 1:1)")
+            + f"\n## Current Workspace Files\n"
+            + f"{_format_files(existing_files, priority_paths=failing_priority)}\n"
             + f"\n## Failing Test Output (Repair Attempt {attempt})\n"
             + f"```\n{_tail(test_output)}\n```\n"
             + "\nFix the root cause of the test failures in application code. Prefer surgical "
@@ -582,6 +632,8 @@ class BackendAgent(BaseAgent[BackendOutput]):
             request_header(ctx)
             + "\n"
             + prior(ctx, "architecture", "Architecture")
+            + "\n"
+            + prior(ctx, "db_contract", "Approved Database Contract (db_contract.json — MATCH 1:1)")
             + "\n"
             + prior(ctx, "auth_spec", "Authentication Specification")
             + f"\n## Follow-Up Change Request\n{instruction.strip()}\n"

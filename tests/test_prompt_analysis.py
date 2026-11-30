@@ -6,11 +6,22 @@ from factory.agents import ENGINEERING_BLUEPRINT, STATIC_SITE_BLUEPRINT, Archite
 
 
 def test_blueprints_are_included_in_build_agent_prompts():
+    from factory.agents.base import AgentContext
     from factory.agents.blueprint import select_blueprint
+    from factory.llm.fake import FakeLLMClient
 
     assert "3-Tier / 4-Tier" in ENGINEERING_BLUEPRINT
     assert "Static Website Blueprint" in STATIC_SITE_BLUEPRINT
-    assert "Engineering Blueprint (Clean Architecture)" in ArchitectAgent.system_prompt
+    arch_prompt = ArchitectAgent(FakeLLMClient()).build_user_prompt(
+        AgentContext(
+            run_id="r1",
+            task_id="t1",
+            project_name="demo",
+            prompt="Build a FastAPI app",
+            task_title="Design architecture",
+        )
+    )
+    assert "Engineering Blueprint (Clean Architecture)" in arch_prompt
     assert "PHP 8.3+ / MySQL Blueprint" in select_blueprint("web_app", "PHP + MySQL", "local")
     assert "Python / FastAPI Blueprint" in select_blueprint("web_app", "FastAPI + MySQL", "azure")
     assert "Android Mobile Blueprint" in select_blueprint(

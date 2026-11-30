@@ -3,7 +3,7 @@
 from pydantic import BaseModel
 
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
-from factory.agents.prompts import bullets, request_header
+from factory.agents.prompts import bullets, prior, request_header
 from factory.llm.base import LLMUsage
 from factory.schemas.common import AgentRole, ArtifactType
 
@@ -42,11 +42,18 @@ class ProductManagerAgent(BaseAgent[PRDOutput]):
         "header/footer plus a visible 'Back to Home' link on every secondary page.\n"
         "- List anything deliberately excluded under out_of_scope (e.g. no backend, no database, "
         "no login for static sites).\n"
+        "- Preserve any explicit Auth mode, Tech Stack, Database Contract, and Hosting Target "
+        "directives verbatim from the request so downstream Architect/Auth agents honor them.\n"
         "- 'summary' is one or two sentences describing the PRD."
     )
 
     def build_user_prompt(self, ctx: AgentContext) -> str:
-        return request_header(ctx) + "\nWrite the PRD."
+        return (
+            request_header(ctx)
+            + "\n"
+            + prior(ctx, "db_contract", "Approved Database Contract (db_contract.json)")
+            + "\nWrite the PRD."
+        )
 
     def to_result(self, parsed: PRDOutput, usage: LLMUsage) -> AgentResult:
         stories = [

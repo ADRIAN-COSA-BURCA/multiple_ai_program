@@ -143,6 +143,10 @@ class DbContract(BaseModel):
     seed_sql_path: str = "seed.sql"
     migration_up_path: str = "migrations/001_initial_up.sql"
     migration_down_path: str = "migrations/001_initial_down.sql"
+    export_format: DbExportFormat = "sql_migrations"
+    verified: bool = False
+    execution_mode: str = "unverified"
+    schema_sha256: str = ""
 
 
 class DbAuditIssue(BaseModel):

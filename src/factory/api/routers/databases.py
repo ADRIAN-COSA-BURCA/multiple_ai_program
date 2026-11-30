@@ -211,11 +211,19 @@ async def generate_database_project(
                 break
             repair_attempts += 1
             prior["verification_error"] = "\n".join(verification.errors + verification.warnings)
+            # Pass failing SQL/JS files back so the architect can inspect and fix exact lines
+            failed_blocks = []
+            for f in parsed.files:
+                norm_p = f.path.replace("\\", "/").lstrip("/")
+                if norm_p.endswith((".sql", ".js")):
+                    failed_blocks.append(f"### `{norm_p}`\n```\n{f.content[:20_000]}\n```")
+            if failed_blocks:
+                prior["previous_failed_sql"] = "\n\n".join(failed_blocks)
         else:
             break
 
     assert parsed is not None
-    contract = build_db_contract(slug, cfg, parsed)
+    contract = build_db_contract(slug, cfg, parsed, verification=verification)
     now = datetime.now(UTC)
 
     detail = DbProjectDetail(

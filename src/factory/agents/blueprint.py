@@ -71,10 +71,11 @@ STATIC_SITE_BLUEPRINT = """\
   Twitter tags, `robots.txt`, `sitemap.xml`, JSON-LD where relevant.
 - Core Web Vitals: responsive images with `srcset`, `loading="lazy"`, explicit
   width/height (no CLS), preload critical font/CSS, `font-display: swap`,
-  minimal blocking JS (`defer`/`type="module"`).
-- Modular ES6+ vanilla JS: one module per behavior, `type="module"`, no globals.
-- Layout: `index.html`, `assets/{css,js,img,fonts}/`, `css/` split into
-  tokens, base, layout, components.
+  minimal blocking JS (`defer`).
+- Classic Vanilla JS (IIFE + `defer`, NO `<script type="module">` on static
+  sites so pages work identically via `file://` double-click and Live Preview).
+- Layout: `frontend/index.html`, `frontend/assets/{css,js,images,fonts}/`, and
+  `frontend/css/` split into tokens, base, layout, components.
 """
 
 INTERACTIVE_ANIMATED_BLUEPRINT = """\
@@ -346,7 +347,6 @@ _NODE_HINTS = (
     r"\bexpress\b",
     r"\bfastify\b",
     r"\bnestjs\b",
-    r"\btypescript\b",
     r"\bprisma\b",
     r"\bdrizzle\b",
 )
@@ -354,6 +354,8 @@ _PHP_HINTS = (r"\bphp\b", r"\blaravel\b", r"\bcomposer\b")
 _JAVA_HINTS = (r"\bjava\b", r"\bspring boot\b", r"\bspring\b")
 _STATELESS_HINTS = (r"\bstateless\b", r"\bno[ -]?db\b", r"\bno database\b")
 _LOCAL_HOST_HINTS = (r"\blocal\b", r"\bdocker\b", r"\bcompose\b")
+_AZURE_HOST_HINTS = (r"\bazure\b",)
+_AWS_HOST_HINTS = (r"\baws\b", r"\bamazon\b")
 
 
 def _has(text: str, hints: tuple[str, ...]) -> bool:
@@ -364,9 +366,9 @@ def _has(text: str, hints: tuple[str, ...]) -> bool:
 def _hosting_sections(host: str) -> list[str]:
     """Map a hosting string to the matching hosting blueprint sections."""
     sections: list[str] = []
-    if "azure" in host:
+    if _has(host, _AZURE_HOST_HINTS):
         sections.append(HOSTING_AZURE_BLUEPRINT)
-    if "aws" in host or "amazon" in host:
+    if _has(host, _AWS_HOST_HINTS):
         sections.append(HOSTING_AWS_BLUEPRINT)
     if _has(host, _CLOUD_EDGE_HINTS):
         sections.append(HOSTING_CLOUD_EDGE_BLUEPRINT)
@@ -382,24 +384,31 @@ def select_blueprint(app_type: str = "", stack: str = "", hosting: str = "local"
     host = (hosting or "local").lower()
     text = f"{app} {stk}"
 
-    if _has(text, _REACT_NATIVE_HINTS):
-        return "\n\n".join((ENGINEERING_BLUEPRINT, REACT_NATIVE_MOBILE_BLUEPRINT))
-    if _has(text, _FLUTTER_HINTS):
-        return "\n\n".join((ENGINEERING_BLUEPRINT, FLUTTER_MOBILE_BLUEPRINT))
-    if _has(text, _ANDROID_HINTS):
-        return "\n\n".join((ENGINEERING_BLUEPRINT, ANDROID_MOBILE_BLUEPRINT))
-
     has_py = _has(text, _PY_HINTS)
     has_php = _has(text, _PHP_HINTS)
     has_java = _has(text, _JAVA_HINTS)
     has_node = _has(text, _NODE_HINTS) and not (has_py or has_php or has_java)
     has_backend = has_py or has_php or has_java or has_node
+
+    mobile_section: str | None = None
+    if _has(text, _REACT_NATIVE_HINTS):
+        mobile_section = REACT_NATIVE_MOBILE_BLUEPRINT
+    elif _has(text, _FLUTTER_HINTS):
+        mobile_section = FLUTTER_MOBILE_BLUEPRINT
+    elif _has(text, _ANDROID_HINTS):
+        mobile_section = ANDROID_MOBILE_BLUEPRINT
+
+    if mobile_section is not None and not has_backend:
+        return "\n\n".join((ENGINEERING_BLUEPRINT, mobile_section))
+
     has_ui = _has(text, _UI_HINTS)
     wants_anim = _has(text, _ANIM_HINTS)
     is_static = _has(text, _STATIC_HINTS) or (wants_anim and not has_backend and not has_ui)
-    is_static = is_static and not has_backend
+    is_static = is_static and not has_backend and mobile_section is None
 
     sections: list[str] = [ENGINEERING_BLUEPRINT]
+    if mobile_section is not None:
+        sections.append(mobile_section)
     if is_static:
         sections.append(STATIC_SITE_BLUEPRINT)
     if wants_anim:
