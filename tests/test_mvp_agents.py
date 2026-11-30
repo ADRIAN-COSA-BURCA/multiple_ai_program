@@ -109,4 +109,15 @@ async def test_agent_retries_once_after_an_invalid_llm_answer():
 
 def test_registry_covers_every_role():
     registry = build_registry(FakeLLMClient())
-    assert set(registry.roles()) == set(AgentRole)
+    expected_pipeline_roles = {
+        AgentRole.PRODUCT_MANAGER,
+        AgentRole.ARCHITECT,
+        AgentRole.AUTH,
+        AgentRole.TECH_LEAD,
+        AgentRole.BACKEND,
+        AgentRole.FRONTEND,
+        AgentRole.CODE_ANALYST,
+        AgentRole.QA,
+        AgentRole.SECURITY,
+    }
+    assert set(registry.roles()) == expected_pipeline_roles

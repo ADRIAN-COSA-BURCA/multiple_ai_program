@@ -184,7 +184,17 @@ def detect_code_language(
     low = sample.lower()
     if "<?php" in low:
         return "php"
-    if "<!doctype html" in low or "<html" in low or re.search(r"<(div|section|main|head)\b", low):
+    if "<!doctype html" in low or "<html" in low:
+        return "html"
+    # Detect JSX/TSX before raw <div>/<section> so React components are not misclassified as HTML
+    if re.search(r"<[A-Z]\w*[\s/>]|className=", sample) and re.search(
+        r"\b(import\s+.+\s+from|export\s+(?:default\s+)?function|const\s+\w+\s*=|return\s*\()",
+        sample,
+    ):
+        if re.search(r"\binterface\s+\w+|\btype\s+\w+\s*=|:\s*(string|number|boolean|React\.)", sample):
+            return "tsx"
+        return "jsx"
+    if re.search(r"<(div|section|main|head)\b", low):
         return "html"
     if re.search(
         r"^\s*(SELECT|INSERT|UPDATE|DELETE|CREATE\s+TABLE|ALTER\s+TABLE)\b", sample, re.I | re.M
@@ -435,7 +445,7 @@ _SYSTEM_PROMPT = (
 class CodeInspectorAgent(BaseAgent[CodeInspectionOutput]):
     """Inspects a single file or partial code snippet and proposes fixes/upgrades."""
 
-    role = AgentRole.CODE_ANALYST
+    role = AgentRole.CODE_INSPECTOR
     output_schema = CodeInspectionOutput
     system_prompt = _SYSTEM_PROMPT
 

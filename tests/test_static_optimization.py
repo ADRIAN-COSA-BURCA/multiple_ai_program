@@ -155,11 +155,8 @@ def test_frontend_agent_deduplicates_duplicate_file_paths():
         ],
         run_instructions="Open frontend/index.html",
     )
-    res = agent.to_result(parsed, LLMUsage())
-    html_paths = [a.path for a in res.artifacts if a.path.endswith(".html")]
-    assert html_paths == ["frontend/index.html", "frontend/about.html"]
-    index_art = next(a for a in res.artifacts if a.path == "frontend/index.html")
-    assert index_art.content == "<html>full complete homepage</html>"
+    with pytest.raises(ValueError, match="duplicate path"):
+        agent.to_result(parsed, LLMUsage())
 
 
 def test_static_verifier_catches_vault_hook_and_file_protocol_bugs(tmp_path):

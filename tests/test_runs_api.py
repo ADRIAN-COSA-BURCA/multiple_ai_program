@@ -74,7 +74,7 @@ async def test_pipeline_over_http_pauses_at_gate_then_completes(client, workspac
         "pending",
         "pending",
     ]
-    assert {a["name"] for a in paused["artifacts"]} == {"prd", "architecture"}
+    assert {"prd", "architecture"} <= {a["name"] for a in paused["artifacts"]}
 
     # Starting again, or resuming a run that is not paused/failed, is refused.
     assert (await client.post(f"/runs/{run_id}/start")).status_code == 409

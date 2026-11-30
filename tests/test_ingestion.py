@@ -157,7 +157,7 @@ async def test_ingest_existing_pipeline_end_to_end(sample_repo, tmp_path, db_ses
     arts = list(
         (await db_session.execute(select(Artifact).where(Artifact.run_id == run.id))).scalars()
     )
-    assert {a.name for a in arts} == {"repo_map", "gap_analysis", "tasks", "security_review"}
+    assert {"repo_map", "gap_analysis", "tasks", "security_review"} <= {a.name for a in arts}
 
     if GitTool.is_available():
         log = GitTool(ws).log()

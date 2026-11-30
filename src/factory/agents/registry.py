@@ -10,7 +10,9 @@ class AgentRegistry:
         for agent in agents or []:
             self.register(agent)
 
-    def register(self, agent: BaseAgent) -> None:
+    def register(self, agent: BaseAgent, *, replace: bool = False) -> None:
+        if not replace and agent.role in self._agents:
+            raise ValueError(f"Agent role '{agent.role.value}' is already registered")
         self._agents[agent.role] = agent
 
     def get(self, role: AgentRole) -> BaseAgent:

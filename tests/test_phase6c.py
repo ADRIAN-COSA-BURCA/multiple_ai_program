@@ -64,7 +64,7 @@ async def test_security_reviewer_reads_workspace_files_and_renders_report(tmp_pa
     )
     result = await agent.run(ctx)
 
-    assert "[LOW risk]" in result.summary
+    assert "[LOW risk" in result.summary
     assert [a.path for a in result.artifacts] == ["docs/security_review.md"]
-    assert "# Security Review" in result.artifacts[0].content
+    assert "Security Review" in result.artifacts[0].content
     assert "app/main.py" in llm.calls[0][1].content

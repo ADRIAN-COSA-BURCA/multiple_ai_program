@@ -303,7 +303,11 @@ async def execute_apply_fixes(
 
     art_paths, _ = await check_apply_preconditions(session, run)
 
-    workspace = WorkspaceTool(workspaces_dir / run.id)
+    from factory.tools.workspace import resolve_run_workspace_path
+
+    workspace = WorkspaceTool(
+        resolve_run_workspace_path(workspaces_dir, run.id, target_dir=run.target_dir)
+    )
     source_dir = workspace.root / "source"
     work_dir = workspace.root / "work"
 

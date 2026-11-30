@@ -42,6 +42,10 @@ class AgentRole(StrEnum):
     AUTH = "auth"
     DATABASE_ANALYST = "database_analyst"
     DATABASE_ARCHITECT = "database_architect"
+    PROMPT_ANALYST = "prompt_analyst"
+    CODE_INSPECTOR = "code_inspector"
+    DEVOPS = "devops"
+    VISUAL_REWORK = "visual_rework"
 
 
 class ArtifactType(StrEnum):

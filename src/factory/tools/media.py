@@ -282,7 +282,7 @@ class MediaAssetTool:
             image_bytes = await self._try_imagen(req)
             if image_bytes is not None:
                 rel_path = req.rel_path
-                dest = ws._resolve(rel_path)
+                _, dest = ws._resolve(rel_path)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(image_bytes)
                 provider = f"imagen:{self.model}"

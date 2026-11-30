@@ -54,8 +54,8 @@ async def test_preview_serves_html_and_assets(client, workspaces_dir: Path):
     (ws_dir / "app.js").write_text("console.log('preview loaded');")
 
 
-    # Serve main entry
-    entry_resp = await client.get(f"/runs/{run_id}/preview")
+    # Serve main entry (follows 307 redirect to /preview/index.html)
+    entry_resp = await client.get(f"/runs/{run_id}/preview", follow_redirects=True)
     assert entry_resp.status_code == 200
     assert "text/html" in entry_resp.headers["content-type"]
     assert "Test Page" in entry_resp.text
@@ -105,7 +105,7 @@ async def test_preview_prioritizes_work_over_source_for_refactored_sites(
     assert status_resp.status_code == 200
     assert status_resp.json()["entry_path"] == "work/index.html"
 
-    html_resp = await client.get(f"/runs/{run_id}/preview")
+    html_resp = await client.get(f"/runs/{run_id}/preview", follow_redirects=True)
     assert html_resp.status_code == 200
     assert "New Refactored Work" in html_resp.text
 

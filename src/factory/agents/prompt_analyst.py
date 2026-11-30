@@ -202,7 +202,7 @@ def _blueprint_summary(ctx: AgentContext) -> str:
 
 
 class PromptAnalystAgent(BaseAgent[PromptAnalysisOutput]):
-    role = AgentRole.PRODUCT_MANAGER
+    role = AgentRole.PROMPT_ANALYST
     output_schema = PromptAnalysisOutput
     system_prompt = _SYSTEM_PROMPT
 

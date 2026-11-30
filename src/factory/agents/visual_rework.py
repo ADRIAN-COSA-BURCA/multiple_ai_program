@@ -66,6 +66,9 @@ _VISUAL_REWORK_SYSTEM = (
 class VisualReworkAgent:
     """Multimodal rework specialist invoked during Add Feature / Modify when screenshots are attached."""
 
+    role = "visual_rework"
+    max_attempts = 2
+
     def __init__(self, llm: LLMClient) -> None:
         self._llm = llm
 
@@ -79,19 +82,25 @@ class VisualReworkAgent:
         target_files: set[str] | None = None,
     ) -> tuple[AgentResult, str]:
         """Analyze screenshots + workspace files and return patched ArtifactSpecs + diagnosis."""
+        target_lower = {t.replace("\\", "/").lower() for t in (target_files or set())}
         ordered = sorted(existing_files.items())
-        if target_files:
+        if target_lower:
             ordered = sorted(
                 ordered,
-                key=lambda item: (0 if item[0] in target_files else 1, item[0]),
+                key=lambda item: (0 if item[0].replace("\\", "/").lower() in target_lower else 1, item[0]),
             )
 
         file_blocks: list[str] = []
-        budget = 48_000
+        budget = 96_000
         used = 0
         for rel, content in ordered:
-            block = f"### File: `{rel}`\n```\n{content}\n```\n"
-            if used + len(block) > budget and file_blocks:
+            is_target = rel.replace("\\", "/").lower() in target_lower
+            cap = 32_000 if is_target else 18_000
+            clipped = content[:cap]
+            if len(content) > cap:
+                clipped += f"\n... (truncated at {cap} of {len(content)} chars)"
+            block = f"### File: `{rel}`\n```\n{clipped}\n```\n"
+            if not is_target and used + len(block) > budget and file_blocks:
                 file_blocks.append(f"### File: `{rel}`\n(omitted for token budget)\n")
                 continue
             file_blocks.append(block)
@@ -104,7 +113,11 @@ class VisualReworkAgent:
         user_prompt = (
             request_header(ctx)
             + "\n"
+            + prior(ctx, "architecture", "Architecture")
+            + "\n"
             + prior(ctx, "vault_manifest", "Pre-Built Vault Assets & Adaptable Slots")
+            + "\n"
+            + prior(ctx, "media_manifest", "Generated Tier 3 Media Assets")
             + f"\n## User Rework Request\n{instruction.strip()}\n"
             + f"\n## Attached Screenshots ({len(screenshots)})\n"
             + f"Inspect the attached image(s): {screenshot_names}.\n"
@@ -113,48 +126,73 @@ class VisualReworkAgent:
             + "\nDiagnose the visual/interactive issues from the screenshots and return ONLY the patched files in full."
         )
 
-        resp = await self._llm.generate(
-            [
-                LLMMessage(role="system", content=_VISUAL_REWORK_SYSTEM),
-                LLMMessage(role="user", content=user_prompt, images=screenshots),
-            ],
-            response_schema=VisualReworkOutput,
-            temperature=0.15,
-        )
-        parsed = resp.parsed
-        if parsed is None:
-            raise ValueError("VisualReworkAgent did not return structured output")
-        if not parsed.files:
-            raise ValueError("VisualReworkAgent returned no file patches")
-        if len(parsed.files) > MAX_FILES:
-            raise ValueError(f"VisualReworkAgent returned too many files ({len(parsed.files)})")
-
-        artifacts_by_key: dict[str, ArtifactSpec] = {}
-        order: list[str] = []
-        for f in parsed.files:
-            path = normalize_output_path(f.path)
-            key = path.lower()
-            if f"{key}/".startswith(RESERVED_PREFIX):
-                raise ValueError(f"VisualReworkAgent may not write into {RESERVED_PREFIX}: {path}")
-            spec = ArtifactSpec(
-                name=path[:200],
-                path=path,
-                artifact_type=artifact_type_for(path),
-                content=f.content,
-            )
-            if key in artifacts_by_key:
-                if len(spec.content) >= len(artifacts_by_key[key].content):
-                    artifacts_by_key[key] = spec
-            else:
-                order.append(key)
-                artifacts_by_key[key] = spec
-
-        artifacts = [artifacts_by_key[k] for k in order]
-        return (
-            AgentResult(
-                summary=parsed.summary,
-                artifacts=artifacts,
-                usage=resp.usage,
-            ),
-            parsed.diagnosis.strip(),
-        )
+        base_messages = [
+            LLMMessage(role="system", content=_VISUAL_REWORK_SYSTEM),
+            LLMMessage(role="user", content=user_prompt, images=screenshots),
+        ]
+        last_error: Exception | None = None
+        for attempt in range(self.max_attempts):
+            messages = list(base_messages)
+            if attempt > 0 and last_error is not None:
+                messages.append(
+                    LLMMessage(
+                        role="user",
+                        content=(
+                            f"Previous visual rework attempt failed:\n{last_error}\n"
+                            "Fix this exact issue and return valid patched files."
+                        ),
+                    )
+                )
+            try:
+                resp = await self._llm.generate(
+                    messages,
+                    response_schema=VisualReworkOutput,
+                    temperature=0.15,
+                )
+            except Exception as exc:
+                last_error = exc
+                continue
+            parsed = resp.parsed
+            if parsed is None:
+                last_error = ValueError("VisualReworkAgent did not return structured output")
+                continue
+            if not parsed.files:
+                last_error = ValueError("VisualReworkAgent returned no file patches")
+                continue
+            try:
+                artifacts_by_key: dict[str, ArtifactSpec] = {}
+                order: list[str] = []
+                for f in parsed.files:
+                    path = normalize_output_path(f.path)
+                    key = path.lower()
+                    if f"{key}/".startswith(RESERVED_PREFIX):
+                        raise ValueError(
+                            f"VisualReworkAgent may not write into {RESERVED_PREFIX}: {path}"
+                        )
+                    if key in artifacts_by_key:
+                        raise ValueError(f"VisualReworkAgent returned duplicate path: {path}")
+                    order.append(key)
+                    artifacts_by_key[key] = ArtifactSpec(
+                        name=path[:200],
+                        path=path,
+                        artifact_type=artifact_type_for(path),
+                        content=f.content,
+                    )
+                if len(order) > MAX_FILES:
+                    raise ValueError(
+                        f"VisualReworkAgent returned too many files ({len(order)} > {MAX_FILES})"
+                    )
+                artifacts = [artifacts_by_key[k] for k in order]
+                return (
+                    AgentResult(
+                        summary=parsed.summary,
+                        artifacts=artifacts,
+                        raw_output=parsed.model_dump(),
+                        usage=resp.usage,
+                    ),
+                    parsed.diagnosis.strip(),
+                )
+            except ValueError as exc:
+                last_error = exc
+                continue
+        raise last_error or ValueError("VisualReworkAgent produced no result")

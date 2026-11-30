@@ -113,7 +113,7 @@ _SYSTEM_PROMPT = "\n\n".join(
 class DevOpsAgent(BaseAgent[DevOpsOutput]):
     """Generates turnkey Dockerfile, docker-compose.yml, and container startup files."""
 
-    role = AgentRole.BACKEND
+    role = AgentRole.DEVOPS
     output_schema = DevOpsOutput
     system_prompt = _SYSTEM_PROMPT
 

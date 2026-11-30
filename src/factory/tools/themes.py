@@ -430,6 +430,7 @@ _PRESETS: dict[str, _PresetDefinition] = {
             "--border-focus": "#fafafa",
             "--primary": "#fafafa",
             "--primary-hover": "#e4e4e7",
+            "--primary-fg": "#09090b",
             "--accent": "#a1a1aa",
             "--text": "#fafafa",
             "--text-muted": "#d4d4d8",
@@ -606,7 +607,7 @@ def render_theme_preset_css(config: ThemeConfig, *, prompt: str = "") -> tuple[s
         ".btn-primary {\n"
         "  background: var(--primary) !important;\n"
         "  border-color: var(--primary) !important;\n"
-        "  color: #ffffff !important;\n"
+        "  color: var(--primary-fg, #ffffff) !important;\n"
         "  box-shadow: var(--shadow-sm) !important;\n"
         "}\n"
         ".btn-primary:hover {\n"

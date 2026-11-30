@@ -304,6 +304,93 @@ DEMO_RESPONSES: dict[str, dict[str, Any]] = {
         "improved_code": "def example(value: str) -> str:\n    return value.strip()\n",
         "rewrite_notes": "Added type hints and whitespace normalization (offline demo output).",
     },
+    "DbAnalysisOutput": {
+        "is_sufficient": True,
+        "readiness_score": 92,
+        "understanding": "Normalized relational database for the requested domain.",
+        "recommended_engine": "mysql",
+        "recommended_approach": "3NF relational schema with explicit foreign keys and timestamps.",
+        "proposed_entities": [
+            {"name": "users", "purpose": "Application user accounts", "key_columns": ["id", "email"]},
+            {"name": "items", "purpose": "Catalog items", "key_columns": ["id", "user_id", "title"]},
+        ],
+        "missing_details": [],
+        "questions": [],
+        "refined_specification": "Build a normalized 3NF MySQL 8.4 database with timestamps and seed data.",
+    },
+    "DbArchitectOutput": {
+        "summary": "Generated normalized demo SQL schema, seed fixtures, rollback migration, and ERD.",
+        "normalization_notes": "All tables conform to 3NF with surrogate primary keys and indexed FKs.",
+        "erd_mermaid": "erDiagram\n  USERS ||--o{ ITEMS : owns\n  USERS { bigint id PK\n string email UK }",
+        "auth_tables": ["users"],
+        "tables": [
+            {
+                "name": "users",
+                "purpose": "Application user accounts",
+                "columns": [
+                    {"name": "id", "data_type": "BIGINT", "primary_key": True},
+                    {"name": "email", "data_type": "VARCHAR(255)", "unique": True},
+                ],
+                "indexes": ["idx_users_email"],
+            }
+        ],
+        "seed_summary": "Seeded 1 demo user.",
+        "audit_issues": [],
+        "files": [
+            {
+                "path": "schema.sql",
+                "content": (
+                    "CREATE TABLE users (\n"
+                    "  id INTEGER PRIMARY KEY,\n"
+                    "  email VARCHAR(255) NOT NULL UNIQUE\n"
+                    ");\n"
+                ),
+            },
+            {
+                "path": "seed.sql",
+                "content": "INSERT INTO users (id, email) VALUES (1, 'demo@example.com');\n",
+            },
+            {
+                "path": "migrations/001_initial_down.sql",
+                "content": "DROP TABLE IF EXISTS users;\n",
+            },
+        ],
+    },
+    "DevOpsOutput": {
+        "summary": "Generated turnkey Docker Desktop Dockerfile and docker-compose.yml.",
+        "stack_detected": "python-fastapi",
+        "primary_service": "app",
+        "internal_port": 8000,
+        "needs_database": False,
+        "files": [
+            {
+                "path": "Dockerfile",
+                "content": (
+                    "FROM python:3.12-slim\nWORKDIR /app\nCOPY . .\n"
+                    'CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]\n'
+                ),
+            },
+            {
+                "path": "docker-compose.yml",
+                "content": (
+                    "services:\n  app:\n    build: .\n    ports:\n"
+                    '      - "127.0.0.1:${APP_PORT:-8081}:8000"\n'
+                ),
+            },
+            {"path": ".dockerignore", "content": "__pycache__/\n.git/\n.env\n"},
+            {"path": ".env.example", "content": "APP_PORT=8081\n"},
+        ],
+    },
+    "VisualReworkOutput": {
+        "diagnosis": "Adjusted spacing and card contrast in site-overrides.css based on screenshot.",
+        "summary": "Applied targeted CSS polish to frontend/assets/css/site-overrides.css.",
+        "files": [
+            {
+                "path": "frontend/assets/css/site-overrides.css",
+                "content": "/* Visual rework polish */\n.card { min-width: 0; overflow-wrap: break-word; }\n",
+            }
+        ],
+    },
 }
 
 

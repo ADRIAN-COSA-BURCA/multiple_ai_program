@@ -60,7 +60,7 @@ async def test_four_agents_build_a_project_with_a_design_gate(tmp_path, db_sessi
         (await db_session.execute(select(Artifact).where(Artifact.run_id == run_id))).scalars()
     )
     assert all(a.version == 1 for a in arts)
-    assert len(arts) == 16  # 8 documents + 5 backend files + 3 frontend files
+    assert len(arts) == 17  # 8 documents + vault_manifest + 5 backend files + 3 frontend files
     compile((workspace / "app/main.py").read_text(), "app/main.py", "exec")
 
     run = await db_session.get(Run, run_id)
@@ -84,6 +84,7 @@ async def test_failed_backend_step_can_be_retried_without_redoing_earlier_work(
             DEMO_RESPONSES["ArchitectureOutput"],
             DEMO_RESPONSES["TaskPlanOutput"],
             empty_backend,
+            empty_backend,
         ],
         fallback=demo_responder,
     )
@@ -99,5 +100,5 @@ async def test_failed_backend_step_can_be_retried_without_redoing_earlier_work(
     # Retry: only the backend step runs again, now with a valid answer.
     state = await execute_run(db_session, run_id, llm, tmp_path)
     assert state["status"] == RunStatus.COMPLETED.value
-    assert len(llm.calls) == 7
+    assert len(llm.calls) == 8
     assert (tmp_path / run_id / "app/main.py").exists()
