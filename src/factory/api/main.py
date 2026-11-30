@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from factory import __version__
-from factory.api.routers import databases, docker_env, health, inspect, runs, vault
+from factory.api.routers import databases, docker_env, fullstack, health, inspect, runs, vault
 from factory.config import get_settings
 from factory.db.session import get_engine, get_sessionmaker
 from factory.orchestrator import recover_interrupted_runs
@@ -45,6 +45,7 @@ def create_app() -> FastAPI:
     app.include_router(runs.router)
     app.include_router(vault.router)
     app.include_router(databases.router)
+    app.include_router(fullstack.router)
     return app
 
 

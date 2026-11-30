@@ -24,6 +24,10 @@ from factory.tools import (
     WorkspaceTool,
     detect_media_requests,
 )
+from factory.tools.fullstack_studio_engine import (
+    attach_db_studio_bundle,
+    load_run_fullstack_config,
+)
 from factory.tools.themes import ThemeConfig, inject_theme_preset, load_run_theme_config
 from factory.tools.vault import (
     VaultTool,
@@ -109,20 +113,143 @@ async def execute_run(
     # 1. Ensure builtin vault assets are seeded
     await seed_builtin_vault_packs(session)
 
+    # 1b. Full-Stack Studio Step 0: materialize verified DB bundle (attach or generate inline)
+    fs_data = load_run_fullstack_config(ws_root) if run.mode == RunMode.BUILD_NEW.value else None
+    if fs_data is not None:
+        fs_cfg, _fs_compiled = fs_data
+        existing_db_contract = (
+            await session.execute(
+                select(Artifact)
+                .where(Artifact.run_id == run.id, Artifact.name == "db_contract")
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if existing_db_contract is None:
+            contract_json: str | None = None
+            if fs_cfg.database.source == "attach_existing" and fs_cfg.database.db_project_slug:
+                contract = attach_db_studio_bundle(
+                    workspaces_dir, fs_cfg.database.db_project_slug, ws_root
+                )
+                contract_json = contract.model_dump_json(indent=2)
+                logger.info(
+                    "Run %s: Attached Database Studio bundle '%s' (%d table(s)).",
+                    run_id,
+                    fs_cfg.database.db_project_slug,
+                    len(contract.tables),
+                )
+            elif fs_cfg.database.source == "generate_inline":
+                from factory.agents.base import AgentContext
+                from factory.agents.db_architect import DatabaseArchitectAgent, build_db_contract
+                from factory.schemas.database_studio import (
+                    DatabaseStudioConfig,
+                    DbArchitectOutput,
+                    DbFeatureFlags,
+                )
+                from factory.tools.db_verifier import verify_database_bundle
+
+                db_auth_map = {
+                    "rbac_full": "rbac_full",
+                    "multi_tenant": "multi_tenant",
+                    "admin_only": "admin_only",
+                    "api_key": "none",
+                    "managed": "none",
+                    "none": "none",
+                }
+                inline_cfg = DatabaseStudioConfig(
+                    mode="new",
+                    engine=fs_cfg.database.engine,
+                    normalization="3nf" if fs_cfg.database.normalization == "3nf" else "bcnf",
+                    primary_key=fs_cfg.database.primary_key,
+                    auth_mode=db_auth_map.get(fs_cfg.auth.mode, "none"),  # type: ignore[arg-type]
+                    seed_mode="realistic" if fs_cfg.database.seed_data else "none",
+                    features=DbFeatureFlags(
+                        timestamps=fs_cfg.database.timestamps,
+                        soft_deletes=fs_cfg.database.soft_deletes,
+                        audit_logs=fs_cfg.database.audit_logs,
+                    ),
+                )
+                db_arch = DatabaseArchitectAgent(llm)
+                db_prior: dict[str, str] = {}
+                parsed_db: DbArchitectOutput | None = None
+                ver_res = None
+                for attempt in range(3):
+                    db_ctx = AgentContext(
+                        run_id=run_id,
+                        task_id=f"db-inline-{attempt}",
+                        project_name=run.project_name,
+                        prompt=run.prompt,
+                        task_title="Design and verify inline database bundle for Full-Stack app",
+                        prior_artifacts=dict(db_prior),
+                    )
+                    db_res = await db_arch.run(db_ctx)
+                    parsed_db = DbArchitectOutput.model_validate(db_res.raw_output)
+                    ver_res = await asyncio.to_thread(
+                        verify_database_bundle,
+                        inline_cfg.engine,
+                        parsed_db.files,
+                        settings=get_settings(),
+                        allow_live_mysql=True,
+                    )
+                    if ver_res.passed or attempt == 2:
+                        break
+                    db_prior["verification_error"] = "\n".join(ver_res.errors + ver_res.warnings)
+                    failed_sql = [
+                        f"### `{f.path}`\n```\n{f.content[:20_000]}\n```"
+                        for f in parsed_db.files
+                        if f.path.endswith((".sql", ".js"))
+                    ]
+                    if failed_sql:
+                        db_prior["previous_failed_sql"] = "\n\n".join(failed_sql)
+
+                if parsed_db is not None:
+                    ws_tool = WorkspaceTool(ws_root)
+                    for f in parsed_db.files:
+                        clean_rel = f.path.replace("\\", "/").lstrip("/")
+                        ws_tool.write_text(f"db/{clean_rel}", f.content)
+                    contract = build_db_contract(
+                        run.project_name, inline_cfg, parsed_db, verification=ver_res
+                    )
+                    contract_json = contract.model_dump_json(indent=2)
+                    logger.info(
+                        "Run %s: Generated inline DB bundle (%s, %d table(s), verified=%s).",
+                        run_id,
+                        contract.engine,
+                        len(contract.tables),
+                        contract.verified,
+                    )
+            if contract_json:
+                store = ArtifactStore(session, WorkspaceTool(ws_root))
+                await store.save(
+                    run_id=run.id,
+                    task_id=None,
+                    name="db_contract",
+                    artifact_type=ArtifactType.JSON,
+                    path="db/db_contract.json",
+                    content=contract_json,
+                )
+
     # 2. Inject relevant pre-built Vault modules into workspace (Zero-Token boost)
     vault_tool = VaultTool(session)
     pinned_vault_slugs: list[str] | None = None
     if run.mode == RunMode.BUILD_NEW.value:
-        studio_data = load_run_studio_config(ws_root)
-        if studio_data is not None:
-            _studio_cfg, studio_compiled = studio_data
-            if studio_compiled.vault.slugs:
-                pinned_vault_slugs = list(studio_compiled.vault.slugs)
-                logger.info(
-                    "Run %s: Using Project Studio pinned Vault slugs (%d packs).",
-                    run_id,
-                    len(pinned_vault_slugs),
-                )
+        if fs_data is not None and fs_data[1].vault_slugs:
+            pinned_vault_slugs = list(fs_data[1].vault_slugs)
+            logger.info(
+                "Run %s: Using Full-Stack Studio pinned Vault slugs (%d packs).",
+                run_id,
+                len(pinned_vault_slugs),
+            )
+        else:
+            studio_data = load_run_studio_config(ws_root)
+            if studio_data is not None:
+                _studio_cfg, studio_compiled = studio_data
+                if studio_compiled.vault.slugs:
+                    pinned_vault_slugs = list(studio_compiled.vault.slugs)
+                    logger.info(
+                        "Run %s: Using Project Studio pinned Vault slugs (%d packs).",
+                        run_id,
+                        len(pinned_vault_slugs),
+                    )
     matched_vault = await vault_tool.select_relevant_entries(
         run.prompt, mode=run.mode, pinned_slugs=pinned_vault_slugs
     )

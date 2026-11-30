@@ -378,3 +378,101 @@ def compile_fullstack_brief(
         issues=issues,
         token_estimate=max(1, len(markdown) // 4),
     )
+
+
+_DB_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,80}$")
+_FS_CONFIG_REL = ".factory/fullstack_config.json"
+
+
+def save_run_fullstack_config(
+    ws_root: Path,
+    cfg: FullStackStudioConfig,
+    compiled: FsCompiledBrief,
+) -> Path:
+    """Persist Full-Stack Studio config + compiled brief inside ``ws_root/.factory/``."""
+    from factory.tools.workspace import WorkspaceTool
+
+    ws = WorkspaceTool(ws_root)
+    payload = {
+        "schema_version": cfg.schema_version,
+        "config": cfg.model_dump(mode="json"),
+        "compiled": compiled.model_dump(mode="json"),
+    }
+    written = ws.write_text(_FS_CONFIG_REL, json.dumps(payload, indent=2))
+    return written.absolute_path
+
+
+def load_run_fullstack_config(
+    ws_root: Path,
+) -> tuple[FullStackStudioConfig, FsCompiledBrief] | None:
+    """Load persisted Full-Stack Studio config + compiled brief if present."""
+    cfg_path = ws_root / ".factory" / "fullstack_config.json"
+    if not cfg_path.is_file():
+        return None
+    try:
+        raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+        cfg = FullStackStudioConfig.model_validate(raw["config"])
+        compiled = FsCompiledBrief.model_validate(raw["compiled"])
+        return cfg, compiled
+    except Exception:
+        return None
+
+
+def _db_project_dir(workspaces_dir: Path, slug: str) -> Path | None:
+    clean = (slug or "").strip().lower()
+    if not _DB_SLUG_RE.match(clean):
+        return None
+    db_root = (Path(workspaces_dir) / "_databases").resolve()
+    cand = (db_root / clean).resolve()
+    if not cand.is_relative_to(db_root) or not cand.is_dir():
+        return None
+    return cand
+
+
+def load_db_studio_contract(workspaces_dir: Path, slug: str) -> DbContract | None:
+    """Load canonical ``db_contract.json`` from a Database Studio project."""
+    proj = _db_project_dir(workspaces_dir, slug)
+    if proj is None:
+        return None
+    contract_path = proj / "db_contract.json"
+    if not contract_path.is_file():
+        return None
+    try:
+        return DbContract.model_validate_json(contract_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def attach_db_studio_bundle(
+    workspaces_dir: Path,
+    slug: str,
+    ws_root: Path,
+) -> DbContract:
+    """Copy verified Database Studio bundle files safely into ``ws_root/db/``."""
+    from factory.tools.workspace import WorkspaceTool
+
+    proj = _db_project_dir(workspaces_dir, slug)
+    if proj is None:
+        raise FileNotFoundError(f"Database Studio project '{slug}' not found.")
+    contract = load_db_studio_contract(workspaces_dir, slug)
+    if contract is None:
+        raise FileNotFoundError(f"Database Studio project '{slug}' has no valid db_contract.json.")
+
+    ws = WorkspaceTool(ws_root)
+    for src in sorted(proj.rglob("*")):
+        if not src.is_file() or src.is_symlink():
+            continue
+        rel = src.relative_to(proj).as_posix()
+        if rel == "_meta.json" or rel.startswith("."):
+            continue
+        if not (
+            rel == "db_contract.json"
+            or rel.endswith((".sql", ".js", ".mmd", ".md"))
+        ):
+            continue
+        try:
+            content = src.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        ws.write_text(f"db/{rel}", content)
+    return contract
