@@ -77,8 +77,45 @@ _PRIORITY_PATH_RE = re.compile(
     r"auth|security|session|login|password|token|route|router|api|main|app\.js|client",
     re.I,
 )
-_SKIP_PREFIXES = ("docs/", ".pytest_cache/", "__pycache__/", "node_modules/", ".git/")
-_SKIP_SUFFIXES = (".db", ".sqlite3", ".pyc", ".png", ".jpg", ".jpeg", ".webp", ".zip", ".svg")
+_SKIP_PREFIXES = ("docs/", ".pytest_cache/", "__pycache__/", "node_modules/", ".git/", ".venv/")
+_SKIP_SUFFIXES = (
+    ".db",
+    ".sqlite3",
+    ".pyc",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".gif",
+    ".ico",
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".eot",
+    ".pdf",
+    ".zip",
+    ".tar",
+    ".gz",
+    ".svg",
+    ".pem",
+    ".key",
+    ".p12",
+    ".pfx",
+    ".jks",
+)
+_SECRET_BASENAME_RE = re.compile(
+    r"^(?:\.env(?:\.(?!example$|sample$|template$).+)?|id_rsa.*|id_ed25519.*|secrets?\.(?:ya?ml|json|toml))$",
+    re.IGNORECASE,
+)
+
+
+def _should_skip_workspace_file(rel: str) -> bool:
+    norm = rel.replace("\\", "/")
+    low = norm.lower()
+    if low.startswith(_SKIP_PREFIXES) or low.endswith(_SKIP_SUFFIXES):
+        return True
+    basename = norm.rsplit("/", 1)[-1]
+    return bool(_SECRET_BASENAME_RE.match(basename))
 
 
 class SecurityFinding(BaseModel):
@@ -174,7 +211,7 @@ class SecurityReviewerAgent(BaseAgent[SecurityReviewOutput]):
             candidates = [
                 rel
                 for rel in ws.list_files()
-                if not rel.startswith(_SKIP_PREFIXES) and not rel.endswith(_SKIP_SUFFIXES)
+                if not _should_skip_workspace_file(rel)
             ]
             source_files = sorted(
                 candidates,
@@ -183,7 +220,7 @@ class SecurityReviewerAgent(BaseAgent[SecurityReviewOutput]):
             for rel in source_files:
                 try:
                     content = ws.read_text(rel)
-                except OSError:
+                except (OSError, UnicodeDecodeError):
                     continue
                 snippet = content[:max_chars]
                 if len(content) > max_chars:
@@ -217,11 +254,16 @@ class SecurityReviewerAgent(BaseAgent[SecurityReviewOutput]):
         *,
         depth: ReviewDepth,
         repaired_files: list[str],
+        fixed_finding_indices: set[int] | None = None,
         post_fix_test_summary: str | None = None,
     ) -> str:
+        fixed_set = fixed_finding_indices or set()
         finding_blocks: list[str] = []
         for idx, f in enumerate(parsed.findings, start=1):
-            ver_tag = "VERIFIED" if f.verified else "UNVERIFIED"
+            if idx in fixed_set:
+                ver_tag = "FIXED (AUTO-REPAIRED)"
+            else:
+                ver_tag = "VERIFIED" if f.verified else "UNVERIFIED"
             finding_blocks.append(
                 f"### {idx}. [{f.severity.upper()} | {f.category.upper()} | {ver_tag}] {f.title}\n"
                 f"**File:** `{f.file_path}` (confidence: `{f.confidence}`)\n\n"
@@ -290,13 +332,26 @@ class SecurityReviewerAgent(BaseAgent[SecurityReviewOutput]):
             LLMMessage(role="system", content=self.get_system_prompt(ctx)),
             LLMMessage(role="user", content=self.build_user_prompt(ctx)),
         ]
-        response = await self._llm.generate(
-            messages,
-            response_schema=self.output_schema,
-            temperature=self.temperature,
-        )
-        if response.parsed is None:
-            raise ValueError("SecurityReviewerAgent did not receive a parsed SecurityReviewOutput")
+        response = None
+        last_error: Exception | None = None
+        for _ in range(self.max_attempts):
+            try:
+                response = await self._llm.generate(
+                    messages,
+                    response_schema=self.output_schema,
+                    temperature=self.temperature,
+                    max_tokens=self.max_tokens,
+                )
+            except Exception as exc:
+                last_error = exc
+                continue
+            if response.parsed is not None:
+                break
+            last_error = ValueError("SecurityReviewerAgent did not receive a parsed SecurityReviewOutput")
+        if response is None or response.parsed is None:
+            raise last_error or ValueError(
+                "SecurityReviewerAgent did not receive a parsed SecurityReviewOutput"
+            )
 
         parsed = response.parsed
         total_usage = response.usage
@@ -308,6 +363,7 @@ class SecurityReviewerAgent(BaseAgent[SecurityReviewOutput]):
         high_count = sum(1 for f in verified_blockers if f.severity == "high")
 
         patched_specs: dict[str, ArtifactSpec] = {}
+        pre_fix_snapshots: dict[str, str | None] = {}
         post_fix_tests_passed: bool | None = None
         post_fix_test_summary: str | None = None
         autofix_triggered = False
@@ -320,17 +376,24 @@ class SecurityReviewerAgent(BaseAgent[SecurityReviewOutput]):
         ):
             root = Path(ctx.workspace_root)
             workspace = WorkspaceTool(root)
-            existing_files = {
-                rel: workspace.read_text(rel)
-                for rel in workspace.list_files()
-                if not rel.startswith(_SKIP_PREFIXES) and not rel.endswith(_SKIP_SUFFIXES)
-            }
+            existing_files: dict[str, str] = {}
+            for rel in workspace.list_files():
+                if _should_skip_workspace_file(rel):
+                    continue
+                try:
+                    existing_files[rel] = workspace.read_text(rel)
+                except (OSError, UnicodeDecodeError):
+                    continue
 
             frontend_blockers = [
-                f for f in verified_blockers if f.file_path.replace("\\", "/").startswith("frontend/")
+                f
+                for f in verified_blockers
+                if f.file_path.replace("\\", "/").startswith("frontend/")
             ]
             backend_blockers = [
-                f for f in verified_blockers if not f.file_path.replace("\\", "/").startswith("frontend/")
+                f
+                for f in verified_blockers
+                if not f.file_path.replace("\\", "/").startswith("frontend/")
             ]
 
             # Strict separation of duties: BackendAgent fixes backend files only
@@ -339,36 +402,46 @@ class SecurityReviewerAgent(BaseAgent[SecurityReviewOutput]):
                 backend_files = {
                     k: v for k, v in existing_files.items() if not k.startswith("frontend/")
                 }
-                repair_res = await self._backend.repair(
-                    ctx,
-                    existing_files=backend_files,
-                    test_output=(
-                        "Adversarial Code & Security Review verified CRITICAL/HIGH blockers:\n\n"
-                        + _format_findings_for_repair(backend_blockers)
-                    ),
-                    attempt=1,
-                )
-                total_usage = total_usage + repair_res.usage
-                for spec in repair_res.artifacts:
-                    if spec.path == "docs/backend.md":
-                        continue
-                    workspace.write_text(spec.path, spec.content)
-                    patched_specs[spec.path] = spec
+                try:
+                    repair_res = await self._backend.repair(
+                        ctx,
+                        existing_files=backend_files,
+                        test_output=(
+                            "Adversarial Code & Security Review verified CRITICAL/HIGH blockers:\n\n"
+                            + _format_findings_for_repair(backend_blockers)
+                        ),
+                        attempt=1,
+                    )
+                    total_usage = total_usage + repair_res.usage
+                    for spec in repair_res.artifacts:
+                        if spec.path == "docs/backend.md":
+                            continue
+                        if spec.path not in pre_fix_snapshots:
+                            pre_fix_snapshots[spec.path] = existing_files.get(spec.path)
+                        workspace.write_text(spec.path, spec.content)
+                        patched_specs[spec.path] = spec
+                except Exception as exc:
+                    logger.warning("Adversarial backend auto-fix failed: %s", exc)
 
             # Strict separation of duties: FrontendAgent fixes frontend/ files only
             if frontend_blockers and self._frontend is not None:
                 autofix_triggered = True
-                repair_res = await self._frontend.repair(
-                    ctx,
-                    existing_files=existing_files,
-                    findings_report=_format_findings_for_repair(frontend_blockers),
-                )
-                total_usage = total_usage + repair_res.usage
-                for spec in repair_res.artifacts:
-                    if spec.path == "docs/frontend.md":
-                        continue
-                    workspace.write_text(spec.path, spec.content)
-                    patched_specs[spec.path] = spec
+                try:
+                    repair_res = await self._frontend.repair(
+                        ctx,
+                        existing_files=existing_files,
+                        findings_report=_format_findings_for_repair(frontend_blockers),
+                    )
+                    total_usage = total_usage + repair_res.usage
+                    for spec in repair_res.artifacts:
+                        if spec.path == "docs/frontend.md":
+                            continue
+                        if spec.path not in pre_fix_snapshots:
+                            pre_fix_snapshots[spec.path] = existing_files.get(spec.path)
+                        workspace.write_text(spec.path, spec.content)
+                        patched_specs[spec.path] = spec
+                except Exception as exc:
+                    logger.warning("Adversarial frontend auto-fix failed: %s", exc)
 
             if patched_specs:
                 test_res = await asyncio.to_thread(
@@ -379,9 +452,24 @@ class SecurityReviewerAgent(BaseAgent[SecurityReviewOutput]):
                     post_fix_test_summary = "No runnable tests found after auto-fix."
                 else:
                     post_fix_tests_passed = test_res.passed
-                    post_fix_test_summary = (
-                        f"{'PASS' if test_res.passed else 'FAIL'} ({test_res.summary})"
-                    )
+                    if test_res.passed:
+                        post_fix_test_summary = f"PASS ({test_res.summary})"
+                    else:
+                        # Roll back broken auto-fix patches so disk stays clean
+                        for path, orig in pre_fix_snapshots.items():
+                            try:
+                                if orig is None:
+                                    target = root / path
+                                    if target.exists():
+                                        target.unlink()
+                                else:
+                                    workspace.write_text(path, orig)
+                            except OSError:
+                                logger.warning("Failed to roll back %s after failed auto-fix", path)
+                        patched_specs.clear()
+                        post_fix_test_summary = (
+                            f"FAIL — auto-fix rolled back ({test_res.summary})"
+                        )
                 logger.info(
                     "Adversarial review auto-fix patched %d file(s): %s (tests: %s)",
                     len(patched_specs),
@@ -390,10 +478,28 @@ class SecurityReviewerAgent(BaseAgent[SecurityReviewOutput]):
                 )
 
         repaired_list = sorted(patched_specs.keys())
+        repaired_norm = {p.replace("\\", "/").lstrip("./").lower() for p in repaired_list}
+        fixed_finding_indices: set[int] = set()
+        if repaired_norm and post_fix_tests_passed is not False:
+            for idx, f in enumerate(parsed.findings, start=1):
+                if f.verified and f.severity in ("critical", "high"):
+                    fp_norm = f.file_path.replace("\\", "/").lstrip("./").lower()
+                    if fp_norm in repaired_norm or any(
+                        r.endswith("/" + fp_norm) or fp_norm.endswith("/" + r)
+                        for r in repaired_norm
+                    ):
+                        fixed_finding_indices.add(idx)
+
+        remaining_verified_blockers = [
+            f
+            for idx, f in enumerate(parsed.findings, start=1)
+            if f.verified and f.severity in ("critical", "high") and idx not in fixed_finding_indices
+        ]
         markdown = self._render_markdown(
             parsed,
             depth=depth,
             repaired_files=repaired_list,
+            fixed_finding_indices=fixed_finding_indices,
             post_fix_test_summary=post_fix_test_summary,
         )
 
@@ -415,7 +521,7 @@ class SecurityReviewerAgent(BaseAgent[SecurityReviewOutput]):
                 "review_depth": depth,
                 "critical_count": critical_count,
                 "high_count": high_count,
-                "verified_blocker_count": len(verified_blockers),
+                "verified_blocker_count": len(remaining_verified_blockers),
                 "autofix_triggered": autofix_triggered,
                 "repaired_files": repaired_list,
                 "post_fix_tests_passed": post_fix_tests_passed,

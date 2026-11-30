@@ -77,9 +77,19 @@ class AuthOutput(BaseModel):
         return artifacts
 
 
+_TECH_STACK_SECTION_RE = re.compile(
+    r"##\s+Tech\s+Stack\b(.*?)(?=\n##\s+|\Z)",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
 def _is_fastapi_backend(text: str) -> bool:
-    low = (text or "").lower()
-    return any(re.search(h, low) for h in _FASTAPI_HINTS) or "python" in low
+    raw = text or ""
+    m = _TECH_STACK_SECTION_RE.search(raw)
+    scope = (m.group(1) if m else raw).lower()
+    return any(re.search(h, scope) for h in _FASTAPI_HINTS) or (
+        "python" in scope and not any(other in scope for other in ("node.js", "express", "php", "laravel", "spring boot"))
+    )
 
 
 def _load_template(name: str, substitutions: dict[str, str] | None = None) -> str:
@@ -243,8 +253,8 @@ class AuthAgent(BaseAgent[AuthOutput]):
                 "2. Import `app.auth.models` before `Base.metadata.create_all(bind=engine)`.\n"
                 "3. In `app/main.py`: `from app.auth import router as auth_router` and "
                 "`app.include_router(auth_router)`.\n"
-                "4. Add to `.env.example`: `SESSION_SECRET_KEY=...`, `AUTH_COOKIE_SECURE=false`, "
-                "`AUTH_RATE_LIMIT_ENABLED=true`.\n"
+                "4. Add to `.env.example`: `APP_ENV=development`, `COOKIE_SECURE=false`, "
+                "`AUTH_IDLE_TIMEOUT_SECONDS=1800`, `AUTH_ABSOLUTE_TIMEOUT_SECONDS=28800`.\n"
                 "5. Add to `requirements.txt`: `argon2-cffi>=23.1.0`.\n"
                 "6. Protect sensitive routes with `Depends(get_current_user)` or "
                 "`Depends(require_role('admin'))`.\n"

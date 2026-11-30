@@ -379,6 +379,7 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
         )
         shared_shell = _extract_shared_shell_snippet(index_content)
 
+        seen_chunk_keys = {normalize_output_path(f.path).lower() for f in collected_files}
         # Remaining passes: 2 secondary pages per pass
         remaining = planned_pages[1:]
         batches = [remaining[i : i + 2] for i in range(0, len(remaining), 2)]
@@ -414,7 +415,13 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
                     f"FrontendAgent pass {batch_idx} did not return structured FrontendOutput"
                 )
             total_usage = total_usage + resp_n.usage
-            collected_files.extend(resp_n.parsed.files)
+            for f in resp_n.parsed.files:
+                fk = normalize_output_path(f.path).lower()
+                if fk in seen_chunk_keys:
+                    # Keep Pass 1's canonical file instead of letting later passes overwrite it
+                    continue
+                seen_chunk_keys.add(fk)
+                collected_files.append(f)
 
         merged_output = FrontendOutput(
             summary=summaries[0] if summaries else "Generated multi-page static website.",
@@ -484,22 +491,18 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
             key = path.lower()
             if f"{key}/".startswith(RESERVED_PREFIX):
                 raise ValueError(f"Frontend agent may not write into {RESERVED_PREFIX}: {path}")
-            if not path.startswith(FRONTEND_PREFIX):
+            if not key.startswith(FRONTEND_PREFIX):
                 raise ValueError(f"Frontend agent must write under {FRONTEND_PREFIX}: {path}")
+            if key in artifacts_by_key:
+                raise ValueError(f"Frontend agent returned duplicate path: {path}")
             spec = ArtifactSpec(
                 name=path[:200],
                 path=path,
                 artifact_type=artifact_type_for(path),
                 content=file.content,
             )
-            if key in artifacts_by_key:
-                # Gracefully deduplicate if the LLM emitted a file twice (keep the richer/latest version)
-                existing = artifacts_by_key[key]
-                if len(spec.content) >= len(existing.content):
-                    artifacts_by_key[key] = spec
-            else:
-                order.append(key)
-                artifacts_by_key[key] = spec
+            order.append(key)
+            artifacts_by_key[key] = spec
         artifacts = [artifacts_by_key[k] for k in order]
 
         notes = (

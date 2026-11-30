@@ -242,6 +242,6 @@ async def execute_run_in_background(
         logger.exception("Run %s crashed outside a task", run_id)
         async with session_factory() as session:
             run = await session.get(Run, run_id)
-            if run is not None and run.status == RunStatus.RUNNING.value:
+            if run is not None and run.status in (RunStatus.RUNNING.value, RunStatus.PENDING.value):
                 run.status = RunStatus.FAILED.value
                 await session.commit()

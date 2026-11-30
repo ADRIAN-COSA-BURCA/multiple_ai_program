@@ -69,13 +69,23 @@ class OpenAILLMClient(LLMClient):
                 payload_messages.append({"role": m.role, "content": content_parts})
             else:
                 payload_messages.append({"role": m.role, "content": m.content})
+        model_low = self.model.lower()
+        is_reasoning = model_low.startswith(("o1", "o3", "o4-", "gpt-5"))
         body: dict[str, Any] = {
             "model": self.model,
             "messages": payload_messages,
-            "temperature": temperature,
         }
+        if not is_reasoning:
+            body["temperature"] = temperature
         if max_tokens is not None:
-            body["max_tokens"] = max_tokens
+            if "gpt-4o" in model_low:
+                clamped_tokens = min(max_tokens, 16384)
+            else:
+                clamped_tokens = max_tokens
+            if is_reasoning:
+                body["max_completion_tokens"] = clamped_tokens
+            else:
+                body["max_tokens"] = clamped_tokens
         if response_schema is not None:
             body["response_format"] = {
                 "type": "json_schema",
@@ -106,10 +116,15 @@ class OpenAILLMClient(LLMClient):
         try:
             data = resp.json()
             choice = data["choices"][0]
-            text = choice["message"]["content"] or ""
+            msg = choice["message"]
+            refusal = msg.get("refusal")
+            text = msg.get("content") or ""
             finish_reason = choice.get("finish_reason")
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise LLMError(f"OpenAI API returned unexpected payload: {exc}") from exc
+
+        if refusal:
+            raise LLMError(f"OpenAI ({self.model}) refused the request: {refusal}")
 
         if finish_reason == "length":
             raise LLMError(

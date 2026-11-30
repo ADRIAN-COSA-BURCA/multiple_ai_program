@@ -317,14 +317,22 @@ class FactoryOrchestrator:
 
             if latest.decision == GateDecisionType.CHANGES_REQUESTED.value:
                 gated_task_id = state.get("current_task_id")
-                if latest.id not in handled and gated_task_id:
+                gated_task = (
+                    await self._session.get(Task, gated_task_id) if gated_task_id else None
+                )
+                already_reworked_after_decision = (
+                    gated_task is not None
+                    and gated_task.status == TaskStatus.COMPLETED.value
+                    and gated_task.finished_at is not None
+                    and latest.created_at is not None
+                    and gated_task.finished_at > latest.created_at
+                )
+                if latest.id not in handled and gated_task is not None and not already_reworked_after_decision:
                     # Re-run the gated task once with the reviewer's feedback, producing v2+.
-                    gated_task = await self._session.get(Task, gated_task_id)
-                    if gated_task is not None:
-                        gated_task.status = TaskStatus.PENDING.value
-                        gated_task.result_summary = None
-                        gated_task.started_at = None
-                        gated_task.finished_at = None
+                    gated_task.status = TaskStatus.PENDING.value
+                    gated_task.result_summary = None
+                    gated_task.started_at = None
+                    gated_task.finished_at = None
                     run.status = RunStatus.RUNNING.value
                     await self._session.commit()
                     handled.append(latest.id)
@@ -407,13 +415,13 @@ class FactoryOrchestrator:
             return
         stmt = (
             select(Artifact.path, Task.agent_role)
-            .join(Task, Artifact.task_id == Task.id)
+            .outerjoin(Task, Artifact.task_id == Task.id)
             .where(Artifact.run_id == run_id)
-            .order_by(Task.sequence.asc(), Artifact.version.asc())
+            .order_by(Artifact.created_at.asc(), Artifact.version.asc())
         )
         owners: dict[str, str] = {}
         for path, owner in (await self._session.execute(stmt)).all():
-            owners.setdefault(_norm_path(path), owner)  # first writer owns the path
+            owners.setdefault(_norm_path(path), owner or "system")  # first writer owns the path
         for spec in specs:
             owner = owners.get(_norm_path(spec.path))
             if owner is not None and owner != role.value:

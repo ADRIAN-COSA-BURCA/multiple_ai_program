@@ -12,19 +12,23 @@ async def recover_interrupted_runs(session: AsyncSession) -> int:
     """Transition any orphaned 'running' runs and tasks to 'failed' so they can be retried."""
     stmt = select(Run).where(Run.status == RunStatus.RUNNING.value)
     orphaned_runs = list((await session.execute(stmt)).scalars().all())
-    if not orphaned_runs:
+    orphaned_tasks = list(
+        (
+            await session.execute(
+                select(Task).where(Task.status == TaskStatus.RUNNING.value)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not orphaned_runs and not orphaned_tasks:
         return 0
 
     now = utcnow()
-    run_ids = [r.id for r in orphaned_runs]
     for run in orphaned_runs:
         run.status = RunStatus.FAILED.value
 
-    task_stmt = select(Task).where(
-        Task.run_id.in_(run_ids),
-        Task.status == TaskStatus.RUNNING.value,
-    )
-    for task in (await session.execute(task_stmt)).scalars().all():
+    for task in orphaned_tasks:
         task.status = TaskStatus.FAILED.value
         task.result_summary = "Interrupted by API restart; click Retry Failed Step to resume."
         task.finished_at = now

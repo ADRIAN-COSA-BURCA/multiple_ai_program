@@ -516,6 +516,9 @@ class VaultTool:
         prompt_contracts: list[str] = []
         total_injected_chars = 0
 
+        from factory.tools.workspace import WorkspaceTool
+
+        ws = WorkspaceTool(workspace_root)
         for entry in entries:
             injected_entries.append(entry.name)
             if entry.interface_contract:
@@ -525,11 +528,10 @@ class VaultTool:
 
             files = entry.files or {}
             for rel_path, content in files.items():
-                dest = workspace_root / rel_path.replace("\\", "/").strip("/")
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                if not dest.is_file():
-                    dest.write_text(content, encoding="utf-8")
-                    injected_files.append(rel_path)
+                clean_rel = rel_path.replace("\\", "/").lstrip("/")
+                if not ws.exists(clean_rel):
+                    ws.write_text(clean_rel, content)
+                    injected_files.append(clean_rel)
                     total_injected_chars += len(content)
 
         tokens_saved = int(total_injected_chars / 3.8)

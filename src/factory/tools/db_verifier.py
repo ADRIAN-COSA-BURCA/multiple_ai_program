@@ -102,7 +102,8 @@ def _verify_sqlite(
                         ).fetchall()
                     ]
                     for tbl in tables:
-                        cnt = conn.execute(f'SELECT COUNT(*) FROM "{tbl}"').fetchone()[0]
+                        safe_tbl = tbl.replace('"', '""')
+                        cnt = conn.execute(f'SELECT COUNT(*) FROM "{safe_tbl}"').fetchone()[0]
                         rows_seeded += int(cnt)
             except sqlite3.Error as exc:
                 errors.append(f"seed.sql error: {exc}")
@@ -147,19 +148,27 @@ def _verify_sqlite(
     )
 
 
-def _run_mysql_cli(sql: str, root_password: str, db_name: str | None = None) -> tuple[int, str, str]:
-    """Run SQL inside the running ai-factory-mysql-1 container."""
+def _run_mysql_cli(
+    sql: str,
+    password: str,
+    db_name: str | None = None,
+    *,
+    user: str = "root",
+    container_name: str = "ai-factory-mysql-1",
+) -> tuple[int, str, str]:
+    """Run SQL inside the configured MySQL container without exposing passwords in argv."""
     cmd = [
         "docker",
         "exec",
         "-i",
-        "ai-factory-mysql-1",
+        "-e",
+        f"MYSQL_PWD={password}",
+        container_name,
         "mysql",
         "--batch",
         "--skip-column-names",
         "-u",
-        "root",
-        f"-p{root_password}",
+        user,
     ]
     if db_name:
         cmd.append(db_name)
@@ -171,7 +180,6 @@ def _run_mysql_cli(sql: str, root_password: str, db_name: str | None = None) -> 
         timeout=30,
         check=False,
     )
-    # Strip standard MySQL CLI password-on-cmdline warning
     stderr_lines = [
         line
         for line in (proc.stderr or "").splitlines()
@@ -186,23 +194,36 @@ def _verify_mysql_live(
     seed_sql: str,
     down_sql: str,
     root_password: str,
+    *,
+    container_name: str = "ai-factory-mysql-1",
 ) -> DbVerificationResult | None:
-    """Execute schema + seed + rollback against a disposable temp DB in ai-factory-mysql-1.
+    """Execute schema + seed + rollback against a disposable temp DB with a least-privilege user.
 
+    `root` is used ONLY for creating/dropping the disposable database and its isolated user.
+    All untrusted LLM-generated SQL executes strictly as `_vusr_<hex>` granted privileges
+    ONLY on ``temp_db`` (no access to the factory database, no FILE/SUPER privileges).
     Returns None if the local MySQL container is unavailable so caller can fall back to linter.
     """
-    temp_db = f"_verify_{uuid.uuid4().hex[:10]}"
+    token = uuid.uuid4().hex[:10]
+    temp_db = f"_verify_{token}"
+    verify_user = f"_vusr_{token}"
+    verify_pass = uuid.uuid4().hex
+
+    setup_sql = (
+        f"CREATE DATABASE `{temp_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;\n"
+        f"CREATE USER '{verify_user}'@'localhost' IDENTIFIED BY '{verify_pass}';\n"
+        f"GRANT ALL PRIVILEGES ON `{temp_db}`.* TO '{verify_user}'@'localhost';\n"
+    )
     try:
         rc, _out, err = _run_mysql_cli(
-            f"CREATE DATABASE `{temp_db}` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;",
-            root_password,
+            setup_sql, root_password, user="root", container_name=container_name
         )
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
         logger.debug("Live MySQL verifier unavailable (%s); falling back to static linter.", exc)
         return None
 
     if rc != 0:
-        logger.debug("Live MySQL CREATE DATABASE failed (%s); falling back to static linter.", err)
+        logger.debug("Live MySQL setup failed (%s); falling back to static linter.", err)
         return None
 
     errors: list[str] = []
@@ -217,11 +238,28 @@ def _verify_mysql_live(
         if not schema_sql.strip():
             errors.append("schema.sql is empty.")
         else:
-            rc, _out, err = _run_mysql_cli(schema_sql, root_password, temp_db)
+            try:
+                rc, _out, err = _run_mysql_cli(
+                    schema_sql,
+                    verify_pass,
+                    temp_db,
+                    user=verify_user,
+                    container_name=container_name,
+                )
+            except subprocess.TimeoutExpired:
+                errors.append("schema.sql execution timed out after 30s.")
+                rc = 1
             if rc != 0:
-                errors.append(f"schema.sql error: {err}")
+                if not errors:
+                    errors.append(f"schema.sql error: {err}")
             else:
-                rc2, out2, _ = _run_mysql_cli("SHOW TABLES;", root_password, temp_db)
+                rc2, out2, _ = _run_mysql_cli(
+                    "SHOW TABLES;",
+                    verify_pass,
+                    temp_db,
+                    user=verify_user,
+                    container_name=container_name,
+                )
                 tables = [t.strip() for t in out2.splitlines() if t.strip()] if rc2 == 0 else []
                 tables_created = len(tables)
                 if tables_created == 0:
@@ -230,31 +268,73 @@ def _verify_mysql_live(
                     schema_ok = True
 
         if schema_ok and seed_sql.strip():
-            rc, _out, err = _run_mysql_cli(
-                "SET FOREIGN_KEY_CHECKS = 1;\n" + seed_sql, root_password, temp_db
-            )
+            try:
+                rc, _out, err = _run_mysql_cli(
+                    "SET FOREIGN_KEY_CHECKS = 1;\n" + seed_sql,
+                    verify_pass,
+                    temp_db,
+                    user=verify_user,
+                    container_name=container_name,
+                )
+            except subprocess.TimeoutExpired:
+                errors.append("seed.sql execution timed out after 30s.")
+                rc = 1
             if rc != 0:
-                errors.append(f"seed.sql error: {err}")
+                if not any(e.startswith("seed.sql") for e in errors):
+                    errors.append(f"seed.sql error: {err}")
             else:
                 seed_ok = True
-                # Count rows across created tables
-                rc2, out2, _ = _run_mysql_cli("SHOW TABLES;", root_password, temp_db)
+                rc2, out2, _ = _run_mysql_cli(
+                    "SHOW TABLES;",
+                    verify_pass,
+                    temp_db,
+                    user=verify_user,
+                    container_name=container_name,
+                )
                 tables = [t.strip() for t in out2.splitlines() if t.strip()] if rc2 == 0 else []
                 if tables:
-                    count_sql = "SELECT " + " + ".join(
-                        f"(SELECT COUNT(*) FROM `{t}`)" for t in tables
-                    ) + ";"
-                    rc3, out3, _ = _run_mysql_cli(count_sql, root_password, temp_db)
+                    count_sql = (
+                        "SELECT "
+                        + " + ".join(
+                            f"(SELECT COUNT(*) FROM `{t.replace('`', '``')}`)" for t in tables
+                        )
+                        + ";"
+                    )
+                    rc3, out3, _ = _run_mysql_cli(
+                        count_sql,
+                        verify_pass,
+                        temp_db,
+                        user=verify_user,
+                        container_name=container_name,
+                    )
                     if rc3 == 0 and out3.strip().isdigit():
                         rows_seeded = int(out3.strip())
 
         if schema_ok and down_sql.strip():
-            rc, _out, err = _run_mysql_cli(down_sql, root_password, temp_db)
+            try:
+                rc, _out, err = _run_mysql_cli(
+                    down_sql,
+                    verify_pass,
+                    temp_db,
+                    user=verify_user,
+                    container_name=container_name,
+                )
+            except subprocess.TimeoutExpired:
+                errors.append("down.sql rollback execution timed out after 30s.")
+                rc = 1
+                rollback_ok = False
             if rc != 0:
-                errors.append(f"down.sql rollback error: {err}")
+                if not any(e.startswith("down.sql") for e in errors):
+                    errors.append(f"down.sql rollback error: {err}")
                 rollback_ok = False
             else:
-                rc2, out2, _ = _run_mysql_cli("SHOW TABLES;", root_password, temp_db)
+                rc2, out2, _ = _run_mysql_cli(
+                    "SHOW TABLES;",
+                    verify_pass,
+                    temp_db,
+                    user=verify_user,
+                    container_name=container_name,
+                )
                 remaining = [t.strip() for t in out2.splitlines() if t.strip()] if rc2 == 0 else []
                 if remaining:
                     warnings.append(
@@ -264,8 +344,21 @@ def _verify_mysql_live(
                 else:
                     rollback_ok = True
     finally:
+        cleanup_sql = (
+            f"DROP DATABASE IF EXISTS `{temp_db}`;\n"
+            f"DROP USER IF EXISTS '{verify_user}'@'localhost';\n"
+        )
         try:
-            _run_mysql_cli(f"DROP DATABASE IF EXISTS `{temp_db}`;", root_password)
+            rc_clean, _out_clean, err_clean = _run_mysql_cli(
+                cleanup_sql, root_password, user="root", container_name=container_name
+            )
+            if rc_clean != 0:
+                logger.warning(
+                    "Failed to clean up temporary verification DB %s / user %s: %s",
+                    temp_db,
+                    verify_user,
+                    err_clean,
+                )
         except Exception:
             logger.warning("Failed to drop temporary verification DB %s", temp_db)
 
@@ -323,8 +416,10 @@ def _verify_static_linter(
             warnings=warnings,
         )
 
-    # SQL balanced parentheses check (ignoring string literals)
-    stripped = re.sub(r"'[^']*'", "''", schema_sql)
+    # SQL balanced parentheses check (ignoring SQL comments and string literals with escaped quotes)
+    stripped = re.sub(r"/\*[\s\S]*?\*/", " ", schema_sql)
+    stripped = re.sub(r"--[^\n]*", " ", stripped)
+    stripped = re.sub(r"'(?:''|[^'])*'", "''", stripped)
     depth = 0
     for ch in stripped:
         if ch == "(":
@@ -405,7 +500,14 @@ def verify_database_bundle(
 
     if engine in ("mysql", "mariadb") and allow_live_mysql:
         cfg = settings or get_settings()
-        live = _verify_mysql_live(engine, schema_sql, seed_sql, down_sql, cfg.mysql_root_password)
+        live = _verify_mysql_live(
+            engine,
+            schema_sql,
+            seed_sql,
+            down_sql,
+            cfg.mysql_root_password,
+            container_name=cfg.mysql_container_name,
+        )
         if live is not None:
             return live
 

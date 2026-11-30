@@ -293,7 +293,7 @@ def verify_static_site(workspace_root: Path) -> StaticCheckResult:
             if not clean_path or not (clean_path.endswith(".css") or clean_path.endswith(".js")):
                 continue
             target = (frontend_dir / clean_path).resolve()
-            if not target.is_file():
+            if not target.is_relative_to(frontend_dir.resolve()) or not target.is_file():
                 issues.append(f"{rel}: Broken local asset reference '{clean_ref}' (file not found).")
 
         # 3. Every secondary page must provide a clear link back to index.html

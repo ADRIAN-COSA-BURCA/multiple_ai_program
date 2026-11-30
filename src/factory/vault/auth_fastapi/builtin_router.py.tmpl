@@ -143,6 +143,7 @@ def login(payload: LoginRequest, request: Request, response: Response, db: DbDep
 def logout(
     response: Response,
     pair: Annotated[tuple[AuthSession, User], Depends(get_current_session_and_user)],
+    _csrf: Annotated[None, Depends(verify_csrf)],
     db: DbDep,
 ) -> dict[str, str]:
     session, _ = pair

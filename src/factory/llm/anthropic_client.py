@@ -41,18 +41,44 @@ class AnthropicLLMClient(LLMClient):
         max_tokens: int | None = None,
     ) -> LLMResponse[T]:
         system_parts = [m.content for m in messages if m.role == "system"]
-        chat_messages = [
-            {"role": m.role, "content": m.content}
-            for m in messages
-            if m.role != "system"
-        ]
+        chat_messages: list[dict[str, Any]] = []
+        for m in messages:
+            if m.role == "system":
+                continue
+            if m.images:
+                content_blocks: list[dict[str, Any]] = []
+                if m.content:
+                    content_blocks.append({"type": "text", "text": m.content})
+                for img in m.images:
+                    raw_b64 = img.data_base64.strip()
+                    if raw_b64.startswith("data:") and "," in raw_b64:
+                        raw_b64 = raw_b64.split(",", 1)[1]
+                    mime = img.mime_type or "image/png"
+                    content_blocks.append(
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": mime,
+                                "data": raw_b64,
+                            },
+                        }
+                    )
+                chat_messages.append({"role": m.role, "content": content_blocks})
+            else:
+                chat_messages.append({"role": m.role, "content": m.content})
         if not chat_messages:
             chat_messages = [{"role": "user", "content": "Proceed."}]
+
+        # Clamp max_tokens safely to avoid HTTP 400 on Claude 3.5 (8192 cap) while lifting 4096 default
+        model_low = self.model.lower()
+        model_cap = 8192 if ("claude-3-5" in model_low or "claude-3.5" in model_low) else 16384
+        effective_max_tokens = min(max_tokens or 8192, model_cap)
 
         body: dict[str, Any] = {
             "model": self.model,
             "messages": chat_messages,
-            "max_tokens": max_tokens or 4096,
+            "max_tokens": effective_max_tokens,
             "temperature": temperature,
         }
         if system_parts:
@@ -75,7 +101,7 @@ class AnthropicLLMClient(LLMClient):
             "Content-Type": "application/json",
         }
         try:
-            async with httpx.AsyncClient(timeout=120.0, transport=self._transport) as client:
+            async with httpx.AsyncClient(timeout=180.0, transport=self._transport) as client:
                 resp = await client.post(
                     f"{self._base_url}/v1/messages",
                     headers=headers,
@@ -92,6 +118,12 @@ class AnthropicLLMClient(LLMClient):
             blocks = data.get("content") or []
         except (ValueError, TypeError) as exc:
             raise LLMError(f"Anthropic API returned unexpected payload: {exc}") from exc
+
+        if data.get("stop_reason") == "max_tokens":
+            raise LLMError(
+                f"Anthropic ({self.model}) output was truncated at max_tokens={effective_max_tokens}. "
+                "Retry or reduce output size."
+            )
 
         usage_raw = data.get("usage") or {}
         prompt_tokens = int(usage_raw.get("input_tokens", 0) or 0)

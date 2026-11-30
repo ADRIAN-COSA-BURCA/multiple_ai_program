@@ -44,8 +44,9 @@ def test_admin_login_success_and_logout(client: TestClient, admin_password: str)
     assert resp_me.status_code == 200
     assert resp_me.json()["role"] == "admin"
 
-    # 3. Logout
-    resp_logout = client.post("/auth/logout")
+    # 3. Logout (with CSRF token)
+    csrf_token = resp.json()["csrf_token"]
+    resp_logout = client.post("/auth/logout", headers={"X-CSRF-Token": csrf_token})
     assert resp_logout.status_code == 200
 
     # 4. Subsequent request is rejected

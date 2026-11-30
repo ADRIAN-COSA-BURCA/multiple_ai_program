@@ -8,6 +8,8 @@ can launch the entire stack on local Docker Desktop with one click.
 
 from __future__ import annotations
 
+import re
+
 from pydantic import BaseModel, Field
 
 from factory.agents.backend import (
@@ -22,6 +24,31 @@ from factory.llm.base import LLMUsage
 from factory.schemas.common import AgentRole
 
 MAX_DOCKER_FILES = 12
+
+_DEVOPS_ALLOWED_RE = re.compile(
+    r"^(?:"
+    r"(?:.+/)?dockerfile(?:\.[a-z0-9_-]+)?|"
+    r"docker-compose(?:\.[a-z0-9_-]+)?\.ya?ml|"
+    r"compose(?:\.[a-z0-9_-]+)?\.ya?ml|"
+    r"\.dockerignore|"
+    r"\.env\.example|"
+    r"\.env\.sample|"
+    r"(?:.+/)?nginx(?:\.[a-z0-9_-]+)?\.conf|"
+    r"caddyfile|"
+    r"supervisord\.conf|"
+    r"docker/.+|"
+    r"scripts/.+|"
+    r"db/.+\.sql|"
+    r"initdb/.+\.sql|"
+    r"entrypoint(?:\.[a-z0-9_-]+)?\.sh|"
+    r"wait-for(?:-it)?\.sh"
+    r")$",
+    re.IGNORECASE,
+)
+
+
+def _is_allowed_devops_path(path: str) -> bool:
+    return bool(_DEVOPS_ALLOWED_RE.match(path.replace("\\", "/").strip("/")))
 
 
 class DevOpsOutput(BaseModel):
@@ -106,6 +133,12 @@ class DevOpsAgent(BaseAgent[DevOpsOutput]):
         for file in parsed.files:
             path = normalize_output_path(file.path)
             key = path.lower()
+            if key.startswith("docs/"):
+                raise ValueError(f"DevOps agent cannot write under docs/: {path}")
+            if not _is_allowed_devops_path(path):
+                raise ValueError(
+                    f"DevOps agent can only write container/infra files, not application code: {path}"
+                )
             if key in seen:
                 raise ValueError(f"DevOps agent returned duplicate path: {path}")
             seen.add(key)

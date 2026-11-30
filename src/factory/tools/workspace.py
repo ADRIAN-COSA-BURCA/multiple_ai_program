@@ -89,11 +89,13 @@ class WorkspaceTool:
         return target.exists()
 
     def list_files(self) -> list[str]:
-        """All files in the workspace (relative POSIX paths), excluding Git internals."""
+        """All files in the workspace (relative POSIX paths), excluding Git internals and symlinks."""
         files = []
         for p in self._root.rglob("*"):
+            if p.is_symlink():
+                continue
             rel = p.relative_to(self._root)
-            if p.is_file() and ".git" not in rel.parts:
+            if p.is_file() and all(part.lower() != ".git" for part in rel.parts):
                 files.append(rel.as_posix())
         return sorted(files)
 
@@ -123,10 +125,15 @@ def resolve_run_workspace_path(
             resolved = (base / cleaned).resolve()
 
     try:
-        resolved.relative_to(base)
+        rel = resolved.relative_to(base)
     except ValueError as exc:
         raise WorkspaceBoundaryError(
             f"Target directory escapes workspaces boundary: {target_dir}"
         ) from exc
+
+    if rel == Path(".") or resolved == base:
+        raise WorkspaceBoundaryError(
+            f"Target directory must be a subdirectory inside workspaces: {target_dir or run_id}"
+        )
 
     return resolved

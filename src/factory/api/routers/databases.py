@@ -241,12 +241,13 @@ async def generate_database_project(
         shutil.rmtree(proj_dir)
     proj_dir.mkdir(parents=True, exist_ok=True)
 
+    proj_dir_resolved = proj_dir.resolve()
     for f in parsed.files:
         rel = f.path.replace("\\", "/").lstrip("/")
         if ".." in Path(rel).parts:
             continue
-        dest = (proj_dir / rel).resolve()
-        if not str(dest).startswith(str(proj_dir)):
+        dest = (proj_dir_resolved / rel).resolve()
+        if not dest.is_relative_to(proj_dir_resolved):
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(f.content, encoding="utf-8")

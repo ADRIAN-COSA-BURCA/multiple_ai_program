@@ -81,7 +81,10 @@ class GeminiLLMClient(LLMClient):
                     "Retry or reduce output size."
                 )
 
-        text = raw.text or ""
+        try:
+            text = raw.text or ""
+        except Exception as exc:
+            raise LLMError(f"Gemini response had no readable text (blocked or empty): {exc}") from exc
         usage_meta = getattr(raw, "usage_metadata", None)
         prompt_tokens = int(getattr(usage_meta, "prompt_token_count", 0) or 0)
         # Thinking tokens are billed as output, so count them with the completion.
@@ -96,8 +99,10 @@ class GeminiLLMClient(LLMClient):
 
         parsed: T | None = None
         if response_schema is not None:
+            from factory.llm.base import strip_json_fences
+
             try:
-                parsed = response_schema.model_validate_json(text)
+                parsed = response_schema.model_validate_json(strip_json_fences(text))
             except ValidationError as exc:
                 raise LLMError(
                     f"Gemini response failed schema validation ({response_schema.__name__}): {exc}"

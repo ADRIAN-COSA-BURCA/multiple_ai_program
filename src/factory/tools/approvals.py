@@ -70,11 +70,18 @@ require_human_paths:
   - "**/auth/**"
   - "auth/**"
   - "**/security/**"
+  - "security/**"
   - "**/migrations/**"
+  - "migrations/**"
   - "**/alembic/**"
+  - "alembic/**"
   - "**/billing/**"
   - "**/payments/**"
+  - "**/payment/**"
+  - ".env"
+  - ".env.*"
   - "Dockerfile"
+  - "**/Dockerfile"
   - "docker-compose*.yml"
 require_human_keywords:
   - authentication
@@ -88,6 +95,7 @@ require_human_keywords:
   - migration
   - alembic
   - drop table
+  - production deploy
 """
 
 _VERIFIED_BLOCKER_RE = re.compile(

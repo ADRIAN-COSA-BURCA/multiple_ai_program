@@ -88,12 +88,20 @@ class QAVerifierAgent(BaseAgent[_UnusedQASchema]):
             if result.passed or result.verdict == "not_run" or result.skipped:
                 break
 
-            existing_files = {
-                rel: workspace.read_text(rel)
-                for rel in workspace.list_files()
-                if not rel.startswith(("docs/", ".pytest_cache/", "__pycache__/"))
-                and not rel.endswith((".db", ".sqlite3", ".pyc"))
-            }
+            existing_files: dict[str, str] = {}
+            for rel in workspace.list_files():
+                low = rel.lower()
+                if low.startswith(("docs/", ".pytest_cache/", "__pycache__/", "node_modules/", ".venv/", "dist/")):
+                    continue
+                if low.endswith((
+                    ".db", ".sqlite3", ".pyc", ".png", ".jpg", ".jpeg", ".webp",
+                    ".gif", ".ico", ".woff", ".woff2", ".ttf", ".eot", ".pdf", ".zip", ".mp4", ".mp3",
+                )):
+                    continue
+                try:
+                    existing_files[rel] = workspace.read_text(rel)
+                except (OSError, UnicodeDecodeError):
+                    continue
             try:
                 repair_res = await self._backend.repair(
                     ctx,
@@ -101,7 +109,11 @@ class QAVerifierAgent(BaseAgent[_UnusedQASchema]):
                     test_output=result.combined_output or result.summary,
                     attempt=repair_num,
                 )
-            except ValueError:
+            except ValueError as exc:
+                from factory.tools.workspace import WorkspaceBoundaryError
+
+                if isinstance(exc, WorkspaceBoundaryError):
+                    raise
                 # Patch mismatch on this attempt — continue to next repair attempt gracefully
                 continue
             total_usage = total_usage + repair_res.usage

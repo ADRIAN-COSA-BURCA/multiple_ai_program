@@ -38,7 +38,18 @@ class OllamaLLMClient(LLMClient):
         temperature: float = 0.2,
         max_tokens: int | None = None,
     ) -> LLMResponse[T]:
-        payload_messages = [{"role": m.role, "content": m.content} for m in messages]
+        payload_messages: list[dict[str, Any]] = []
+        for m in messages:
+            msg_dict: dict[str, Any] = {"role": m.role, "content": m.content}
+            if m.images:
+                img_b64_list: list[str] = []
+                for img in m.images:
+                    raw_b64 = img.data_base64.strip()
+                    if raw_b64.startswith("data:") and "," in raw_b64:
+                        raw_b64 = raw_b64.split(",", 1)[1]
+                    img_b64_list.append(raw_b64)
+                msg_dict["images"] = img_b64_list
+            payload_messages.append(msg_dict)
         options: dict[str, Any] = {"temperature": temperature}
         if max_tokens is not None:
             options["num_predict"] = max_tokens
@@ -69,6 +80,12 @@ class OllamaLLMClient(LLMClient):
             text = (data.get("message") or {}).get("content") or ""
         except (ValueError, TypeError) as exc:
             raise LLMError(f"Ollama API returned unexpected payload: {exc}") from exc
+
+        if data.get("done_reason") == "length":
+            raise LLMError(
+                f"Ollama ({self.model}) output was truncated (done_reason='length'). "
+                "Retry or reduce output size."
+            )
 
         prompt_tokens = int(data.get("prompt_eval_count", 0) or 0)
         completion_tokens = int(data.get("eval_count", 0) or 0)

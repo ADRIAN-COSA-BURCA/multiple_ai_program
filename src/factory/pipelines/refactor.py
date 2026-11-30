@@ -207,13 +207,17 @@ def _prepare_working_copy(source_dir: Path, work_dir: Path) -> str:
 def _read_work_files(work_tool: WorkspaceTool) -> dict[str, str]:
     out: dict[str, str] = {}
     for rel in work_tool.list_files():
-        if rel.startswith(("docs/", ".pytest_cache/", "__pycache__/")):
+        low = rel.lower()
+        if low.startswith(("docs/", ".pytest_cache/", "__pycache__/", "node_modules/", ".venv/")):
             continue
-        if rel.endswith((".db", ".sqlite3", ".pyc")):
+        if low.endswith((
+            ".db", ".sqlite3", ".pyc", ".png", ".jpg", ".jpeg", ".webp",
+            ".gif", ".ico", ".woff", ".woff2", ".ttf", ".eot", ".pdf", ".zip", ".mp4", ".mp3",
+        )):
             continue
         try:
             out[rel] = work_tool.read_text(rel)
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             continue
     return out
 

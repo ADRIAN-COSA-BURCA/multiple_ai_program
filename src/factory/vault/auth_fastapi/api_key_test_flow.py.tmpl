@@ -4,13 +4,23 @@ from collections.abc import Generator
 from fastapi.testclient import TestClient
 import pytest
 
+from app.auth.config import get_auth_settings
 from app.main import app
 
 
 @pytest.fixture
-def client() -> Generator[TestClient, None, None]:
-    with TestClient(app) as test_client:
-        yield test_client
+def client(monkeypatch: pytest.MonkeyPatch) -> Generator[TestClient, None, None]:
+    # "admin" produces sha256 8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918
+    monkeypatch.setenv(
+        "AUTH_API_KEYS",
+        "test_client:8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918",
+    )
+    get_auth_settings.cache_clear()
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        get_auth_settings.cache_clear()
 
 
 def test_missing_api_key_rejected(client: TestClient) -> None:

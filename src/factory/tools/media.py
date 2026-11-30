@@ -274,20 +274,21 @@ class MediaAssetTool:
         if not requests:
             return MediaGenerationSummary(triggered=False)
 
+        from factory.tools.workspace import WorkspaceTool
+
+        ws = WorkspaceTool(workspace_root)
         assets: list[GeneratedMediaAsset] = []
         for req in requests:
             image_bytes = await self._try_imagen(req)
             if image_bytes is not None:
                 rel_path = req.rel_path
-                dest = workspace_root / rel_path
+                dest = ws._resolve(rel_path)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(image_bytes)
                 provider = f"imagen:{self.model}"
             else:
                 rel_path = req.rel_path.rsplit(".", 1)[0] + ".svg"
-                dest = workspace_root / rel_path
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_text(_render_fallback_svg(req), encoding="utf-8")
+                ws.write_text(rel_path, _render_fallback_svg(req))
                 provider = "svg-fallback"
 
             web_path = rel_path.removeprefix("frontend/")

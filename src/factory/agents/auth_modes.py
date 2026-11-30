@@ -18,8 +18,8 @@ ALLOWED_AUTH_MODES: dict[str, set[str]] = {
     "existing_repo_fix": {"none"},
 }
 
-_MODE_RE = re.compile(r"\*\*Auth mode:\*\*\s*`?([a-z_]+)`?", re.IGNORECASE)
-_PROVIDER_RE = re.compile(r"\*\*Auth provider:\*\*\s*`?([^`\n]+)`?", re.IGNORECASE)
+_MODE_RE = re.compile(r"(?:\*\*)?Auth\s+mode:(?:\*\*)?\s*`?([a-z_]+)`?", re.IGNORECASE)
+_PROVIDER_RE = re.compile(r"(?:\*\*)?Auth\s+provider:(?:\*\*)?\s*`?([^`\n]+)`?", re.IGNORECASE)
 
 
 def parse_auth_directive(architecture_md: str) -> tuple[str, str | None]:

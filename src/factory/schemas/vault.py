@@ -43,6 +43,19 @@ class VaultMetadata(FactoryModel):
         return []
 
 
+def _validate_vault_files_map(files: dict[str, str] | None) -> dict[str, str] | None:
+    if files is None:
+        return None
+    for raw_path in files:
+        norm = raw_path.strip().replace("\\", "/")
+        if not norm or norm.startswith("/") or (len(norm) >= 2 and norm[1] == ":"):
+            raise ValueError(f"Vault file path must be relative: {raw_path!r}")
+        parts = [p for p in norm.split("/") if p]
+        if not parts or any(p in ("..", ".") for p in parts) or any(p.lower() == ".git" for p in parts):
+            raise ValueError(f"Vault file path contains unsafe segment: {raw_path!r}")
+    return files
+
+
 class VaultEntryCreate(FactoryModel):
     name: str = Field(min_length=1, max_length=200)
     slug: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{1,118}[a-z0-9]$")
@@ -62,6 +75,12 @@ class VaultEntryCreate(FactoryModel):
     metadata: VaultMetadata = Field(default_factory=VaultMetadata)
     is_active: bool = True
 
+    @field_validator("files")
+    @classmethod
+    def _check_files(cls, v: dict[str, str]) -> dict[str, str]:
+        assert _validate_vault_files_map(v) is not None
+        return v
+
 
 class VaultEntryUpdate(FactoryModel):
     name: str | None = Field(default=None, max_length=200)
@@ -71,6 +90,11 @@ class VaultEntryUpdate(FactoryModel):
     tags: list[str] | None = None
     metadata: VaultMetadata | None = None
     is_active: bool | None = None
+
+    @field_validator("files")
+    @classmethod
+    def _check_files(cls, v: dict[str, str] | None) -> dict[str, str] | None:
+        return _validate_vault_files_map(v)
 
 
 class VaultEntryRead(ReadModel):

@@ -107,11 +107,12 @@ def _resolve_target_root(run: Run, workspace_root: Path) -> tuple[Path, str]:
 def _read_workspace_files(tool: WorkspaceTool) -> dict[str, str]:
     out: dict[str, str] = {}
     for rel in tool.list_files():
-        if rel.startswith(_SKIP_PREFIXES) or rel.endswith(_SKIP_SUFFIXES):
+        low = rel.lower()
+        if low.startswith(_SKIP_PREFIXES) or low.endswith(_SKIP_SUFFIXES):
             continue
         try:
             out[rel] = tool.read_text(rel)
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             continue
     return out
 

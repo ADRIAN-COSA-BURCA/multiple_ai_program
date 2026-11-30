@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     mysql_password: str = "change_me"
     mysql_root_password: str = "change_me_root"
     mysql_database: str = "factory"
+    mysql_container_name: str = "ai-factory-mysql-1"
 
     # Full SQLAlchemy URL; overrides the MYSQL_* fields when set.
     database_url: str | None = None

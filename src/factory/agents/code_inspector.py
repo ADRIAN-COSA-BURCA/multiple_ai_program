@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -71,8 +72,63 @@ _SECRET_RE = re.compile(
 )
 _CONFLICT_RE = re.compile(r"^(<{7}|={7}|>{7})", re.MULTILINE)
 _SQL_DANGER_RE = re.compile(
-    r"(?i)\b(?:DELETE\s+FROM|UPDATE\s+[A-Za-z_]\w*\s+SET)\b(?![\s\S]*\bWHERE\b)"
+    r"(?i)\b(?:DELETE\s+FROM|UPDATE\s+[A-Za-z_]\w*\s+SET)\b(?![^;]*\bWHERE\b)"
 )
+
+
+def _safe_subprocess_env() -> dict[str, str]:
+    """Return a minimal environment without API keys or database secrets."""
+    allowed = ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "LANG")
+    return {k: v for k, v in os.environ.items() if k.upper() in allowed}
+
+
+def _run_temp_syntax_check(
+    cmd_prefix: list[str],
+    tool_name: str,
+    code: str,
+    suffix: str,
+    diags: list[StaticDiagnostic],
+) -> None:
+    """Write code to a closed temp file (Windows-safe) and run a syntax checker with stripped env."""
+    tmp_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=suffix, encoding="utf-8", delete=False
+        ) as tmp:
+            tmp.write(code)
+            tmp_path = tmp.name
+        proc = subprocess.run(  # noqa: S603 - fixed local linter binary
+            [*cmd_prefix, tmp_path],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+            env=_safe_subprocess_env(),
+        )
+        if proc.returncode != 0:
+            diags.append(
+                StaticDiagnostic(
+                    tool=tool_name,
+                    severity="error",
+                    line=None,
+                    message=(proc.stderr or proc.stdout).strip()[:600],
+                )
+            )
+    except subprocess.TimeoutExpired:
+        diags.append(
+            StaticDiagnostic(
+                tool=tool_name,
+                severity="warning",
+                line=None,
+                message=f"{tool_name} timed out after 10s.",
+            )
+        )
+    finally:
+        if tmp_path:
+            try:
+                Path(tmp_path).unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 class StaticDiagnostic(BaseModel):
@@ -347,45 +403,9 @@ def run_static_checks(
             )
     elif lang == "javascript" and scope == "full_file" and shutil.which("node"):
         suffix = ".mjs" if _ESM_RE.search(code) else ".js"
-        with tempfile.NamedTemporaryFile("w", suffix=suffix, encoding="utf-8", delete=True) as tmp:
-            tmp.write(code)
-            tmp.flush()
-            proc = subprocess.run(  # noqa: S603 - fixed node binary
-                ["node", "--check", tmp.name],
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
-            )
-            if proc.returncode != 0:
-                diags.append(
-                    StaticDiagnostic(
-                        tool="node --check",
-                        severity="error",
-                        line=None,
-                        message=(proc.stderr or proc.stdout).strip()[:600],
-                    )
-                )
+        _run_temp_syntax_check(["node", "--check"], "node --check", code, suffix, diags)
     elif lang == "php" and scope == "full_file" and shutil.which("php"):
-        with tempfile.NamedTemporaryFile("w", suffix=".php", encoding="utf-8", delete=True) as tmp:
-            tmp.write(code)
-            tmp.flush()
-            proc = subprocess.run(  # noqa: S603 - fixed php binary
-                ["php", "-l", tmp.name],
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
-            )
-            if proc.returncode != 0:
-                diags.append(
-                    StaticDiagnostic(
-                        tool="php -l",
-                        severity="error",
-                        line=None,
-                        message=(proc.stderr or proc.stdout).strip()[:600],
-                    )
-                )
+        _run_temp_syntax_check(["php", "-l"], "php -l", code, ".php", diags)
 
     _ = filename
     return diags
