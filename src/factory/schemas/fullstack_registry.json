@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "backend_stacks": {
+    "fastapi": {
+      "label": "Python 3.12 / FastAPI + SQLAlchemy 2",
+      "language": "python",
+      "test_runner": "pytest",
+      "auth_templates": true,
+      "notes": "Flagship stack: deterministic OWASP auth templates and isolated pytest verification."
+    },
+    "php_pdo": {
+      "label": "PHP 8.3+ / Strict PDO MVC",
+      "language": "php",
+      "test_runner": "php -l",
+      "auth_templates": false,
+      "notes": "Prepared statements only, declare(strict_types=1), front controller at public/index.php."
+    },
+    "node_ts": {
+      "label": "Node.js 22 / TypeScript (Express or Fastify + Prisma)",
+      "language": "typescript",
+      "test_runner": "tsc --noEmit",
+      "auth_templates": false,
+      "notes": "Strict TypeScript, Zod boundary validation, Prisma or Drizzle repositories."
+    },
+    "java_spring": {
+      "label": "Java 21 / Spring Boot",
+      "language": "java",
+      "test_runner": "mvn test (JUnit 5)",
+      "auth_templates": false,
+      "notes": "Records for DTOs, constructor injection, Spring Data JPA repositories."
+    }
+  },
+  "archetypes": {
+    "ecommerce": {
+      "label": "E-Commerce Store",
+      "description": "Products, variants, cart/checkout orders, stock updates, admin catalog and order manager.",
+      "db_preset": "ecommerce",
+      "roles": ["customer", "admin"],
+      "public_pages": ["home", "catalog", "detail", "booking_form", "login_register", "profile"],
+      "admin_modules": ["admin_shell", "entity_crud", "kpi_cards", "csv_export"],
+      "recommended_entities": ["products", "categories", "orders", "order_items", "customers"],
+      "strong": ["e-commerce", "ecommerce", "online store", "webshop", "shopping cart", "checkout"],
+      "weak": ["shop", "products", "cart", "orders", "catalog"]
+    },
+    "car_dealership": {
+      "label": "Car Dealership",
+      "description": "Live vehicle inventory search/filter, test-drive bookings, customer accounts, dealer admin.",
+      "db_preset": "car_dealership",
+      "roles": ["customer", "dealer", "admin"],
+      "public_pages": ["home", "catalog", "detail", "booking_form", "login_register", "profile"],
+      "admin_modules": ["admin_shell", "entity_crud", "kpi_cards", "user_role_manager"],
+      "recommended_entities": ["vehicles", "makes", "models", "test_drives", "customers"],
+      "strong": ["car dealership", "car dealer", "used cars", "vehicle inventory", "test drive", "selling cars"],
+      "weak": ["cars", "vehicles", "dealer", "inventory", "mileage"]
+    },
+    "saas_multitenant": {
+      "label": "SaaS Multi-Tenant App",
+      "description": "Organizations, RBAC, workspace data isolation, subscriptions and audit logs.",
+      "db_preset": "saas_multitenant",
+      "roles": ["owner", "admin", "member"],
+      "public_pages": ["home", "about", "contact", "login_register", "profile", "legal"],
+      "admin_modules": ["admin_shell", "entity_crud", "kpi_cards", "user_role_manager", "audit_log_viewer"],
+      "recommended_entities": ["organizations", "users", "memberships", "subscriptions", "audit_logs"],
+      "strong": ["saas", "multi-tenant", "multitenant", "workspace", "subscription platform"],
+      "weak": ["tenant", "organization", "subscription", "billing", "team"]
+    },
+    "restaurant_booking": {
+      "label": "Restaurant & Reservations",
+      "description": "Live table reservations, menu management and a staff portal.",
+      "db_preset": "restaurant_pos",
+      "roles": ["guest", "staff", "admin"],
+      "public_pages": ["home", "catalog", "booking_form", "login_register", "contact"],
+      "admin_modules": ["admin_shell", "entity_crud", "kpi_cards"],
+      "recommended_entities": ["menu_items", "menu_categories", "reservations", "tables", "guests"],
+      "strong": ["restaurant", "table reservation", "menu management", "bistro", "cafe booking"],
+      "weak": ["menu", "reservation", "table", "chef", "dining"]
+    },
+    "clinic_booking": {
+      "label": "Clinic / Booking Portal",
+      "description": "Providers, appointment scheduling, patient accounts and staff dashboard.",
+      "db_preset": "booking_clinic",
+      "roles": ["patient", "provider", "admin"],
+      "public_pages": ["home", "catalog", "booking_form", "login_register", "profile", "contact"],
+      "admin_modules": ["admin_shell", "entity_crud", "kpi_cards", "user_role_manager", "audit_log_viewer"],
+      "recommended_entities": ["providers", "services", "appointments", "patients", "time_slots"],
+      "strong": ["clinic", "appointment booking", "medical practice", "patient portal", "dental"],
+      "weak": ["appointment", "doctor", "patient", "booking", "schedule"]
+    },
+    "real_estate": {
+      "label": "Real Estate Listings",
+      "description": "Property listings with search/filter, viewing requests, agent accounts.",
+      "db_preset": "custom",
+      "roles": ["buyer", "agent", "admin"],
+      "public_pages": ["home", "catalog", "detail", "booking_form", "login_register", "contact"],
+      "admin_modules": ["admin_shell", "entity_crud", "kpi_cards"],
+      "recommended_entities": ["properties", "agents", "viewings", "inquiries", "locations"],
+      "strong": ["real estate", "property listings", "estate agent", "rental listings"],
+      "weak": ["property", "listing", "agent", "rent", "viewing"]
+    },
+    "education_lms": {
+      "label": "Education / LMS",
+      "description": "Courses, lessons, enrollments, instructors and progress tracking.",
+      "db_preset": "education_lms",
+      "roles": ["student", "instructor", "admin"],
+      "public_pages": ["home", "catalog", "detail", "login_register", "profile", "about"],
+      "admin_modules": ["admin_shell", "entity_crud", "kpi_cards", "user_role_manager"],
+      "recommended_entities": ["courses", "lessons", "enrollments", "instructors", "students"],
+      "strong": ["lms", "learning management", "online courses", "e-learning", "course platform"],
+      "weak": ["course", "lesson", "student", "instructor", "enrollment"]
+    },
+    "fitness_portal": {
+      "label": "Fitness Club Portal",
+      "description": "Class schedules, memberships, trainer bookings and member accounts.",
+      "db_preset": "custom",
+      "roles": ["member", "trainer", "admin"],
+      "public_pages": ["home", "catalog", "booking_form", "login_register", "profile", "contact"],
+      "admin_modules": ["admin_shell", "entity_crud", "kpi_cards", "user_role_manager"],
+      "recommended_entities": ["classes", "class_sessions", "memberships", "trainers", "bookings"],
+      "strong": ["fitness club", "gym membership", "class schedule", "personal trainer"],
+      "weak": ["gym", "workout", "membership", "trainer", "class"]
+    },
+    "inventory_erp": {
+      "label": "Inventory / Warehouse ERP",
+      "description": "Stock levels, suppliers, purchase orders, warehouse transfers and audit trail.",
+      "db_preset": "inventory_warehouse",
+      "roles": ["clerk", "manager", "admin"],
+      "public_pages": ["login_register", "profile"],
+      "admin_modules": ["admin_shell", "entity_crud", "kpi_cards", "user_role_manager", "audit_log_viewer", "csv_export"],
+      "recommended_entities": ["items", "warehouses", "stock_levels", "suppliers", "purchase_orders"],
+      "strong": ["inventory management", "warehouse management", "erp", "stock control"],
+      "weak": ["inventory", "warehouse", "stock", "supplier", "purchase order"]
+    },
+    "custom": {
+      "label": "Custom Web App",
+      "description": "Flexible full-stack app described entirely by your brief.",
+      "db_preset": "custom",
+      "roles": ["user", "admin"],
+      "public_pages": ["home", "catalog", "login_register"],
+      "admin_modules": ["admin_shell", "entity_crud", "kpi_cards"],
+      "recommended_entities": [],
+      "strong": [],
+      "weak": []
+    }
+  },
+  "vault_packs": {
+    "header_footer": "ui-static-header-footer",
+    "theme_switcher": "ui-theme-switcher",
+    "toasts": "vanilla-api-toast-suite",
+    "api_client": "js-api-client",
+    "auth_portal": "ui-auth-portal",
+    "admin_dashboard": "ui-admin-dashboard"
+  }
+}
