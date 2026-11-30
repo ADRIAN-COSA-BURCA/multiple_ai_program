@@ -164,6 +164,17 @@ def _score_entry(
 
     # Builtin universal web assets get baseline relevance on web prompts
     is_static_site = is_static_website_prompt(p_lower)
+    if meta.tier == "fullstack" and (
+        is_static_site
+        or (
+            "static" in p_lower
+            and not any(
+                k in p_lower
+                for k in ("full-stack", "fullstack", "fastapi", "php", "mysql", "postgres", "sqlite", "backend", "api", "crud")
+            )
+        )
+    ):
+        return 0
     if "web" in prompt_stacks:
         if entry.slug == "master-universal-design-system":
             score += 50
@@ -182,6 +193,33 @@ def _score_entry(
             and not is_static_site
         ):
             score += 35
+        elif entry.slug == "js-api-client" and not is_static_site and any(
+            k in p_lower
+            for k in (
+                "full-stack",
+                "fullstack",
+                "api",
+                "backend",
+                "database",
+                "mysql",
+                "postgres",
+                "sqlite",
+                "fastapi",
+                "php",
+                "crud",
+                "admin",
+                "auth",
+            )
+        ):
+            score += 46
+        elif entry.slug == "ui-auth-portal" and not is_static_site and any(
+            k in p_lower for k in ("auth", "login", "register", "rbac", "account", "session", "full-stack", "fullstack")
+        ):
+            score += 44
+        elif entry.slug == "ui-admin-dashboard" and not is_static_site and any(
+            k in p_lower for k in ("admin", "dashboard", "crud", "manage", "portal", "backoffice", "erp", "full-stack")
+        ):
+            score += 44
 
     # Intent-aware static page & component blueprint scoring so requested pages
     # always get their dedicated Vault pack instead of unrelated restaurant/SaaS packs.

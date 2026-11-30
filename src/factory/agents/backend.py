@@ -392,6 +392,16 @@ class BackendAgent(BaseAgent[BackendOutput]):
                 "Follow the layered architecture and the blueprint below exactly. Include "
                 "config, tests, '.env.example', the dependency manifest and README.md."
             )
+            if "# Full-Stack Studio Specification" in (ctx.prompt or ""):
+                directive += (
+                    "\nFULL-STACK REST CONTRACT (MUST MATCH js-api-client & ui-admin-dashboard):\n"
+                    "- Expose CRUD collections at `/api/<table>` matching `db/db_contract.json` 1:1.\n"
+                    "- `GET /api/<table>` MUST accept `limit` (default 20), `offset` (default 0), `q`, "
+                    "`sort` and return `{\"items\": [...], \"total\": int, \"limit\": int, \"offset\": int}`.\n"
+                    "- `POST /api/<table>` returns HTTP 201 + created row; `PATCH /api/<table>/{id}` "
+                    "returns updated row; `DELETE /api/<table>/{id}` returns HTTP 204.\n"
+                    "- Return structured JSON errors (`{\"detail\": ...}` or RFC-7807) and expose `GET /health`."
+                )
         return (
             request_header(ctx)
             + "\n"

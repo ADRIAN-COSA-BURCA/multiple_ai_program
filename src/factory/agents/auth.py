@@ -1,5 +1,6 @@
 """Auth & Identity Agent (OWASP-compliant AuthN/AuthZ generator)."""
 
+import json
 import re
 from pathlib import Path
 from string import Template
@@ -89,6 +90,32 @@ def _is_fastapi_backend(text: str) -> bool:
     scope = (m.group(1) if m else raw).lower()
     return any(re.search(h, scope) for h in _FASTAPI_HINTS) or (
         "python" in scope and not any(other in scope for other in ("node.js", "express", "php", "laravel", "spring boot"))
+    )
+
+
+def _db_contract_auth_note(ctx: AgentContext) -> str:
+    """Summarize attached db_contract.json auth tables so Auth & Backend share one schema."""
+    raw = ctx.prior_artifacts.get("db_contract")
+    if not raw:
+        return ""
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    engine = data.get("engine") or "unknown"
+    pk = data.get("primary_key") or "bigint_auto"
+    auth_tables = data.get("auth_tables") or []
+    tables_list = ", ".join(f"`{t}`" for t in auth_tables) if auth_tables else "(none explicitly tagged)"
+    return (
+        "\n## Database Contract Reconciliation (`db/db_contract.json`)\n"
+        f"- **Target DB Engine:** `{engine}` (Primary key strategy: `{pk}`)\n"
+        f"- **Contract Auth Tables:** {tables_list}\n"
+        "- **Unification Rule:** Use ONE shared database connection/session (`app/database.py` "
+        "`Base` + `get_db()` for FastAPI, or shared PDO/Prisma/JPA pool). Do NOT create duplicate "
+        "conflicting `users` vs `auth_users` schemas; link domain foreign keys consistently to the "
+        "active user table and honor the `db_contract.json` table/column names.\n"
     )
 
 
@@ -223,6 +250,7 @@ class AuthAgent(BaseAgent[AuthOutput]):
                 "password reset, and registration endpoints.\n"
                 "5. Credential enumeration defense: Constant-time authentication comparisons "
                 "and identical responses for non-existent users.\n"
+                + _db_contract_auth_note(ctx)
             )
             return AgentResult(
                 summary=f"Auth mode {mode} (spec only) generated for non-Python stack.",
@@ -258,6 +286,7 @@ class AuthAgent(BaseAgent[AuthOutput]):
                 "5. Add to `requirements.txt`: `argon2-cffi>=23.1.0`.\n"
                 "6. Protect sensitive routes with `Depends(get_current_user)` or "
                 "`Depends(require_role('admin'))`.\n"
+                + _db_contract_auth_note(ctx)
             )
             artifacts.append(
                 ArtifactSpec(

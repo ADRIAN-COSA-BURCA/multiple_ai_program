@@ -457,6 +457,17 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
                     "Build the web UI under frontend/ following the blueprint below and the "
                     "exact API contract from the architecture and backend notes."
                 )
+                if "# Full-Stack Studio Specification" in (ctx.prompt or ""):
+                    directive += (
+                        "\nFULL-STACK DYNAMIC UI CONTRACT (MUST MATCH BACKEND & VAULT PACKS):\n"
+                        "- Use `window.FSApi` (`assets/js/api-client.js`) for all REST calls so "
+                        "HttpOnly cookies and `X-CSRF-Token` headers are sent automatically.\n"
+                        "- For login/register/reset, reuse `ui-auth-portal` (`data-auth-form`, "
+                        "`data-auth-guard`, `data-auth-logout`).\n"
+                        "- For the Admin Dashboard (`frontend/admin/index.html`), configure "
+                        "`window.FS_ADMIN_ENTITIES` matching the exact `/api/<table>` endpoints "
+                        "and columns from `Backend Implementation Notes` and `db_contract.json`."
+                    )
         return (
             request_header(ctx)
             + "\n"
