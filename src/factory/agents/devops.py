@@ -98,6 +98,13 @@ _RULES = (
     "single reverse-proxied container so the user gets ONE working primary URL.\n"
     "- Add `healthcheck:` on database services and `depends_on: { db: { condition: "
     "service_healthy } }` on app services that need a DB.\n"
+    "- DATABASE AUTO-SEEDING (when `db/schema.sql` or `db/db_contract.json` exists for MySQL, "
+    "MariaDB, or PostgreSQL): Do NOT host-bind-mount `./db` into the DB container! Instead, emit "
+    "`docker/Dockerfile.db` (`FROM mysql:8.4` / `postgres:16-alpine` / `mariadb:11`) that "
+    "`COPY db/schema.sql /docker-entrypoint-initdb.d/01_schema.sql` (and `db/seed.sql` -> "
+    "`/docker-entrypoint-initdb.d/02_seed.sql` when present), and reference `build: { context: ., "
+    "dockerfile: docker/Dockerfile.db }` in `docker-compose.yml` so first-boot auto-seeding works "
+    "100% inside Docker-out-of-Docker!\n"
     "- Never output a real `.env` file (only `.env.example`); the runtime manager generates `.env`."
 )
 
@@ -194,9 +201,30 @@ class DevOpsAgent(BaseAgent[DevOpsOutput]):
             for p in existing_files
             if p.lower() in priority_names or p.rsplit("/", 1)[-1].lower() in priority_names
         }
+        has_db_schema = any(
+            p.replace("\\", "/").lower() in ("db/schema.sql", "schema.sql") for p in existing_files
+        )
+        has_db_seed = any(
+            p.replace("\\", "/").lower() in ("db/seed.sql", "seed.sql") for p in existing_files
+        )
+        db_init_note = ""
+        if has_db_schema:
+            seed_clause = (
+                " and `db/seed.sql` -> `/docker-entrypoint-initdb.d/02_seed.sql`"
+                if has_db_seed
+                else ""
+            )
+            db_init_note = (
+                "\n## Full-Stack Database Auto-Seeding Required\n"
+                "This workspace contains a verified Database Studio bundle (`db/schema.sql`). "
+                "Generate `docker/Dockerfile.db` copying `db/schema.sql` -> "
+                f"`/docker-entrypoint-initdb.d/01_schema.sql`{seed_clause} and wire it in "
+                "`docker-compose.yml` (`needs_database: true`, with `healthcheck` and "
+                "`depends_on: service_healthy`).\n"
+            )
         user_prompt = (
             f"## Project\n- **Name:** `{project_name}`\n- **Original Goal:** {prompt}\n"
-            f"{extra}\n"
+            f"{extra}{db_init_note}\n"
             f"## Existing Workspace File Tree\n{file_list}\n\n"
             f"## Key Workspace Files\n{_format_files(existing_files, priority_paths=devops_priority)}\n\n"
             "Generate a complete, turnkey Docker Desktop configuration (`Dockerfile`, "

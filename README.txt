@@ -15,7 +15,18 @@ please see the primary documentation file:
 RECENT MAJOR PROGRESS & MILESTONES COMPLETED
 --------------------------------------------------------------------------------
 
-1. DYNAMIC, DOMAIN-AWARE PROJECT STUDIO (STUDIO S1-S3):
+1. DEDICATED FULL-STACK STUDIO (PHASES FS-1 THROUGH FS-5):
+   - Standalone top-level "Full-Stack Studio" tab with 6-step interactive wizard
+     (Brief & Domain, Backend & API, Database, Auth & RBAC, UI & Admin, Verify & Deploy).
+   - 10 full-stack domain archetypes and 4 backend stacks:
+     Python FastAPI + SQLAlchemy 2, PHP 8.3+ Strict PDO, Node.js 22 TS, Java 21 Spring Boot.
+   - Deep Database Studio integration: attach any verified Database Studio project
+     (1:1 db_contract.json binding) OR generate & verify a new DB inline as Step 0.
+   - 3 zero-token Full-Stack Vault packs: js-api-client, ui-auth-portal, ui-admin-dashboard.
+   - Turnkey Docker Desktop auto-seeding (docker/Dockerfile.db + initdb.d).
+   - Dedicated REST API: GET /fullstack/registry, POST /fullstack/analyze, POST /fullstack/build.
+
+2. DYNAMIC, DOMAIN-AWARE PROJECT STUDIO (STUDIO S1-S3):
    - 5-step visual guided configuration wizard (Identity, Archetypes, Design,
      Technical Stack, Blueprint & Review).
    - 10 full-stack-ready domain archetypes in a balanced 5x2 responsive grid
