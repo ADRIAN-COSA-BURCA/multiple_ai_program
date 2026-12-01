@@ -20,6 +20,11 @@ class RunCreate(FactoryModel):
     project_name: str = Field(pattern=PROJECT_NAME_PATTERN, description="Slug, e.g. 'todo-api'")
     prompt: str = Field(min_length=1, max_length=500_000)
     mode: RunMode = RunMode.BUILD_NEW
+    workspace_profile: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Optional workspace profile slug (e.g. 'static-web', 'dynamic-web', 'backend-api', 'mobile-app', 'repo-refactor').",
+    )
     source_path: str | None = Field(
         default=None,
         max_length=500,
@@ -50,6 +55,7 @@ class RunRead(ReadModel):
     project_name: str
     prompt: str
     mode: RunMode
+    workspace_profile: str | None = None
     source_path: str | None = None
     target_dir: str | None = None
     status: RunStatus

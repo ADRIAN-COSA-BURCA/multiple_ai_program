@@ -151,9 +151,14 @@ async def build_fullstack_app(
             detail="; ".join(b.message for b in blockers),
         )
 
+    is_api_only = (
+        not payload.config.frontend.public_pages
+        and not payload.config.frontend.admin_modules
+    )
     run = Run(
         project_name=payload.project_name.strip(),
         mode=RunMode.BUILD_NEW.value,
+        workspace_profile="backend-api" if is_api_only else "dynamic-web",
         prompt=compiled.markdown,
         target_dir=(payload.target_dir or "").strip() or None,
         status=RunStatus.RUNNING.value,

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -128,10 +128,18 @@ async def create_run(
         if "# Project Studio" not in prompt_to_save:
             prompt_to_save = f"{prompt_to_save.rstrip()}\n\n{compiled_studio.markdown}"
 
+    resolved_profile = payload.workspace_profile
+    if not resolved_profile:
+        if payload.mode is RunMode.INGEST_EXISTING:
+            resolved_profile = "repo-refactor"
+        elif resolved_studio is not None:
+            resolved_profile = "static-web"
+
     run = Run(
         project_name=payload.project_name,
         prompt=prompt_to_save,
         mode=payload.mode.value,
+        workspace_profile=resolved_profile,
         source_path=payload.source_path,
         target_dir=payload.target_dir,
         status=RunStatus.PENDING.value,
@@ -177,8 +185,17 @@ async def create_run(
 
 
 @router.get("", response_model=list[RunRead])
-async def list_runs(session: SessionDep) -> list[Run]:
+async def list_runs(
+    session: SessionDep,
+    workspace_profile: str | None = Query(
+        default=None,
+        max_length=64,
+        description="Optional filter by workspace_profile slug.",
+    ),
+) -> list[Run]:
     stmt = select(Run).order_by(Run.created_at.desc())
+    if workspace_profile:
+        stmt = stmt.where(Run.workspace_profile == workspace_profile)
     return list((await session.execute(stmt)).scalars().all())
 
 

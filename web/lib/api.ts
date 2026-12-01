@@ -36,6 +36,7 @@ export interface RunSummary {
   project_name: string;
   prompt: string;
   mode: RunMode;
+  workspace_profile?: string | null;
   source_path: string | null;
   target_dir?: string | null;
   status: RunStatus;
@@ -212,6 +213,7 @@ export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:800
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
+    credentials: init?.credentials ?? "include",
     headers: {
       "Content-Type": "application/json",
       ...(init?.headers || {}),
@@ -235,6 +237,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // ignore non-JSON error body
     }
+    if (typeof window !== "undefined" && (res.status === 401 || res.status === 403)) {
+      window.dispatchEvent(
+        new CustomEvent("factory:auth-error", { detail: { status: res.status, detail } })
+      );
+    }
     throw new Error(detail);
   }
   if (res.status === 204) return undefined as T;
@@ -245,8 +252,9 @@ export function getHealth(): Promise<HealthStatus> {
   return request<HealthStatus>("/health");
 }
 
-export function listRuns(): Promise<RunSummary[]> {
-  return request<RunSummary[]>("/runs");
+export function listRuns(workspaceProfile?: string): Promise<RunSummary[]> {
+  const q = workspaceProfile ? `?workspace_profile=${encodeURIComponent(workspaceProfile)}` : "";
+  return request<RunSummary[]>(`/runs${q}`);
 }
 
 export function getRun(runId: string): Promise<RunDetail> {
@@ -283,6 +291,7 @@ export function createRun(payload: {
   project_name: string;
   prompt: string;
   mode: RunMode;
+  workspace_profile?: string | null;
   source_path?: string | null;
   target_dir?: string | null;
   theme_config?: ThemeConfig | null;
