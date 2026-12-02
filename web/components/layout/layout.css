@@ -1,0 +1,165 @@
+/* Shared multi-workspace layout styles (ws- prefixed to avoid collisions) */
+
+.ws-topnav {
+  flex-wrap: wrap;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ws-topnav-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ws-topnav-brand-link {
+  text-decoration: none;
+  color: inherit;
+  min-width: 0;
+}
+
+.ws-topnav-toggle {
+  display: none;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.ws-topnav-menu {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ws-topnav-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ws-topnav-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ws-role-select {
+  width: auto;
+  padding: 5px 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+@media (max-width: 720px) {
+  .ws-topnav-brand {
+    width: 100%;
+  }
+
+  .ws-topnav-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .ws-topnav-menu {
+    display: none;
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    padding-top: 8px;
+    border-top: 1px solid var(--border, #263248);
+  }
+
+  .ws-topnav-menu.is-open {
+    display: flex;
+  }
+
+  .ws-topnav-links,
+  .ws-topnav-controls {
+    width: 100%;
+  }
+}
+
+/* AdminShell two-column layout */
+.ws-admin-shell {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 20px;
+  padding: 20px;
+  max-width: 1600px;
+  margin: 0 auto;
+  min-width: 0;
+}
+
+.ws-admin-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  align-self: start;
+}
+
+.ws-admin-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ws-admin-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text, #e2e8f0);
+  border: 1px solid transparent;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.ws-admin-nav-link:hover {
+  background: var(--panel-alt, #162033);
+  border-color: var(--border, #263248);
+}
+
+.ws-admin-nav-link.active {
+  background: rgba(99, 102, 241, 0.16);
+  border-color: var(--accent, #6366f1);
+  color: #ffffff;
+}
+
+.ws-admin-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.ws-admin-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+@media (max-width: 960px) {
+  .ws-admin-shell {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 14px;
+  }
+
+  .ws-admin-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}

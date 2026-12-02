@@ -5,132 +5,90 @@ import type { LlmOverrides, LlmProviderOption } from "./api";
 
 export interface LlmSettingsContextValue {
   provider: LlmProviderOption;
-  setProvider: (p: LlmProviderOption) => void;
+  setProvider: React.Dispatch<React.SetStateAction<LlmProviderOption>>;
   apiKey: string;
-  setApiKey: (k: string) => void;
+  setApiKey: React.Dispatch<React.SetStateAction<string>>;
   llmModel: string;
-  setLlmModel: (m: string) => void;
+  setLlmModel: React.Dispatch<React.SetStateAction<string>>;
   ollamaUrl: string;
-  setOllamaUrl: (u: string) => void;
+  setOllamaUrl: React.Dispatch<React.SetStateAction<string>>;
   rememberKeyInSession: boolean;
-  setRememberKeyInSession: (v: boolean) => void;
-  llmOverrides: LlmOverrides | undefined;
+  setRememberKeyInSession: React.Dispatch<React.SetStateAction<boolean>>;
+  llmOverrides: LlmOverrides;
   resetLlmSettings: () => void;
 }
 
-const STORAGE_PROVIDER = "factory:llm:provider";
-const STORAGE_MODEL = "factory:llm:model";
-const STORAGE_OLLAMA_URL = "factory:llm:ollama_url";
-const STORAGE_API_KEY = "factory:llm:api_key";
+const LEGACY_API_KEY = "factory_llm_api_key";
+const LEGACY_MODEL = "factory_llm_model";
+const LEGACY_BASE_URL = "factory_llm_base_url";
 
 const LlmSettingsContext = createContext<LlmSettingsContextValue | null>(null);
 
 export function LlmSettingsProvider({ children }: { children: React.ReactNode }) {
-  const [provider, setProviderState] = useState<LlmProviderOption>("");
-  const [apiKey, setApiKeyState] = useState<string>("");
-  const [llmModel, setLlmModelState] = useState<string>("");
-  const [ollamaUrl, setOllamaUrlState] = useState<string>("");
-  const [rememberKeyInSession, setRememberKeyInSessionState] = useState<boolean>(false);
+  const [provider, setProvider] = useState<LlmProviderOption>("");
+  const [apiKey, setApiKey] = useState("");
+  const [llmModel, setLlmModel] = useState("");
+  const [ollamaUrl, setOllamaUrl] = useState("");
+  const [rememberKeyInSession, setRememberKeyInSession] = useState(false);
 
   useEffect(() => {
     try {
-      const savedProvider = window.localStorage.getItem(STORAGE_PROVIDER) as LlmProviderOption | null;
-      const savedModel = window.localStorage.getItem(STORAGE_MODEL);
-      const savedOllama = window.localStorage.getItem(STORAGE_OLLAMA_URL);
-      const savedKey = window.sessionStorage.getItem(STORAGE_API_KEY);
-      if (savedProvider !== null) setProviderState(savedProvider);
-      if (savedModel) setLlmModelState(savedModel);
-      if (savedOllama) setOllamaUrlState(savedOllama);
-      if (savedKey) {
-        setApiKeyState(savedKey);
-        setRememberKeyInSessionState(true);
+      const savedKey = sessionStorage.getItem(LEGACY_API_KEY);
+      const savedModel = sessionStorage.getItem(LEGACY_MODEL);
+      const savedUrl = sessionStorage.getItem(LEGACY_BASE_URL);
+      if (savedKey || savedModel || savedUrl) {
+        if (savedKey) setApiKey(savedKey);
+        if (savedModel) setLlmModel(savedModel);
+        if (savedUrl) setOllamaUrl(savedUrl);
+        setRememberKeyInSession(true);
       }
     } catch {
-      // ignore storage errors
+      // ignore sessionStorage access issues
     }
   }, []);
 
-  const setProvider = useCallback((p: LlmProviderOption) => {
-    setProviderState(p);
+  useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_PROVIDER, p);
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const setLlmModel = useCallback((m: string) => {
-    setLlmModelState(m);
-    try {
-      window.localStorage.setItem(STORAGE_MODEL, m);
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const setOllamaUrl = useCallback((u: string) => {
-    setOllamaUrlState(u);
-    try {
-      window.localStorage.setItem(STORAGE_OLLAMA_URL, u);
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const setApiKey = useCallback(
-    (k: string) => {
-      setApiKeyState(k);
       if (rememberKeyInSession) {
-        try {
-          if (k.trim()) window.sessionStorage.setItem(STORAGE_API_KEY, k);
-          else window.sessionStorage.removeItem(STORAGE_API_KEY);
-        } catch {
-          // ignore
-        }
+        if (apiKey) sessionStorage.setItem(LEGACY_API_KEY, apiKey);
+        else sessionStorage.removeItem(LEGACY_API_KEY);
+        if (llmModel) sessionStorage.setItem(LEGACY_MODEL, llmModel);
+        else sessionStorage.removeItem(LEGACY_MODEL);
+        if (ollamaUrl) sessionStorage.setItem(LEGACY_BASE_URL, ollamaUrl);
+        else sessionStorage.removeItem(LEGACY_BASE_URL);
+      } else {
+        sessionStorage.removeItem(LEGACY_API_KEY);
+        sessionStorage.removeItem(LEGACY_MODEL);
+        sessionStorage.removeItem(LEGACY_BASE_URL);
       }
-    },
-    [rememberKeyInSession]
-  );
-
-  const setRememberKeyInSession = useCallback(
-    (v: boolean) => {
-      setRememberKeyInSessionState(v);
-      try {
-        if (v && apiKey.trim()) {
-          window.sessionStorage.setItem(STORAGE_API_KEY, apiKey);
-        } else {
-          window.sessionStorage.removeItem(STORAGE_API_KEY);
-        }
-      } catch {
-        // ignore
-      }
-    },
-    [apiKey]
-  );
+    } catch {
+      // ignore sessionStorage access issues
+    }
+  }, [rememberKeyInSession, apiKey, llmModel, ollamaUrl]);
 
   const resetLlmSettings = useCallback(() => {
-    setProviderState("");
-    setApiKeyState("");
-    setLlmModelState("");
-    setOllamaUrlState("");
-    setRememberKeyInSessionState(false);
+    setProvider("");
+    setApiKey("");
+    setLlmModel("");
+    setOllamaUrl("");
+    setRememberKeyInSession(false);
     try {
-      window.localStorage.removeItem(STORAGE_PROVIDER);
-      window.localStorage.removeItem(STORAGE_MODEL);
-      window.localStorage.removeItem(STORAGE_OLLAMA_URL);
-      window.sessionStorage.removeItem(STORAGE_API_KEY);
+      sessionStorage.removeItem(LEGACY_API_KEY);
+      sessionStorage.removeItem(LEGACY_MODEL);
+      sessionStorage.removeItem(LEGACY_BASE_URL);
     } catch {
-      // ignore
+      // ignore sessionStorage access issues
     }
   }, []);
 
-  const llmOverrides = useMemo<LlmOverrides | undefined>(() => {
-    const o: LlmOverrides = {};
-    if (apiKey.trim()) o.apiKey = apiKey.trim();
-    if (llmModel.trim()) o.model = llmModel.trim();
-    if (provider === "ollama" && ollamaUrl.trim()) o.baseUrl = ollamaUrl.trim();
-    return Object.keys(o).length > 0 ? o : undefined;
-  }, [apiKey, llmModel, provider, ollamaUrl]);
+  const llmOverrides = useMemo<LlmOverrides>(
+    () => ({
+      apiKey: apiKey.trim() || undefined,
+      model: llmModel.trim() || undefined,
+      baseUrl: provider === "ollama" ? ollamaUrl.trim() || undefined : undefined,
+    }),
+    [apiKey, llmModel, ollamaUrl, provider]
+  );
 
   const value = useMemo<LlmSettingsContextValue>(
     () => ({
@@ -149,15 +107,10 @@ export function LlmSettingsProvider({ children }: { children: React.ReactNode })
     }),
     [
       provider,
-      setProvider,
       apiKey,
-      setApiKey,
       llmModel,
-      setLlmModel,
       ollamaUrl,
-      setOllamaUrl,
       rememberKeyInSession,
-      setRememberKeyInSession,
       llmOverrides,
       resetLlmSettings,
     ]
