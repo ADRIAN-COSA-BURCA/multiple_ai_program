@@ -110,7 +110,7 @@ export default function ProjectDetailPage() {
             onRefresh={refreshDetail}
             onClearView={() => router.push("/projects")}
             onDeleted={() => router.push("/projects")}
-            onOpenDocker={() => router.push("/admin/master")}
+            onOpenDocker={() => router.push(`/admin/docker?runId=${encodeURIComponent(detail.id)}`)}
             onOpenGitHubPush={() => setShowGitHubModal(true)}
             runViewConfig={profile?.runViewConfig}
           />

@@ -216,9 +216,20 @@ export function LauncherHub() {
                 {masterProfile.description}
               </div>
             </div>
-            <Link href={masterProfile.route} className="btn-link approve">
-              Open Master Dashboard →
-            </Link>
+            <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+              <Link href="/admin/docker" className="btn-link secondary">
+                🐳 Docker Fleet
+              </Link>
+              <Link href="/admin/vault" className="btn-link secondary">
+                📦 Asset Vault
+              </Link>
+              <Link href="/admin/settings" className="btn-link secondary">
+                ⚙️ Settings
+              </Link>
+              <Link href={masterProfile.route} className="btn-link approve">
+                Open Master Dashboard →
+              </Link>
+            </div>
           </section>
         )}
       </main>
