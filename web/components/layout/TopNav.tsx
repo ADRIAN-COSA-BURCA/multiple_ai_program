@@ -27,7 +27,8 @@ const USER_NAV_ITEMS: NavItem[] = [
 
 export function TopNav({ health: controlledHealth, actions }: TopNavProps) {
   const pathname = usePathname();
-  const { role, canAccessAdmin, setPreviewRole } = useSession();
+  const { user, role, authEnabled, isAuthenticated, canAccessAdmin, setPreviewRole, logout } =
+    useSession();
   const [fetchedHealth, setFetchedHealth] = useState<HealthStatus | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -109,16 +110,39 @@ export function TopNav({ health: controlledHealth, actions }: TopNavProps) {
               : "Checking..."}
           </div>
 
-          <select
-            aria-label="Role preview"
-            className="ws-role-select"
-            value={role}
-            onChange={(e) => setPreviewRole(e.target.value as UserRole)}
-            title="Switch local role preview (Admin / User)"
-          >
-            <option value="admin">Role: Admin</option>
-            <option value="user">Role: User</option>
-          </select>
+          {!authEnabled ? (
+            <select
+              aria-label="Role preview"
+              className="ws-role-select"
+              value={role}
+              onChange={(e) => setPreviewRole(e.target.value as UserRole)}
+              title="Switch local role preview (Admin / User)"
+            >
+              <option value="admin">Role: Admin</option>
+              <option value="user">Role: User</option>
+            </select>
+          ) : isAuthenticated ? (
+            <div className="row" style={{ gap: 6, alignItems: "center" }}>
+              <span className="badge" title={user.email}>
+                {user.name} ({user.role})
+              </span>
+              <Link href="/change-password" className="btn-link secondary" style={{ fontSize: 12 }}>
+                Password
+              </Link>
+              <button
+                type="button"
+                className="secondary"
+                style={{ padding: "5px 10px", fontSize: 12 }}
+                onClick={() => void logout()}
+              >
+                Sign Out
+              </button>
+            </div>
+          ) : (
+            <Link href="/login" className="btn-link approve">
+              Sign In
+            </Link>
+          )}
 
           {actions}
         </div>

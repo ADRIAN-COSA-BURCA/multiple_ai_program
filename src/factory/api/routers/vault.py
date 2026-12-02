@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from factory.api.deps import get_current_user, require_admin
 from factory.config import Settings, get_settings
 from factory.db.models import Run, VaultEntry
 from factory.db.session import get_session
@@ -30,7 +31,7 @@ from factory.tools.workspace import resolve_run_workspace_path
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/vault", tags=["vault"])
+router = APIRouter(prefix="/vault", tags=["vault"], dependencies=[Depends(get_current_user)])
 
 _CODE_EXTS = {
     ".py", ".js", ".ts", ".tsx", ".jsx", ".php", ".html", ".css", ".sql", ".sh",
@@ -115,7 +116,12 @@ async def list_vault_entries(
     return summaries
 
 
-@router.post("", response_model=VaultEntryRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=VaultEntryRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_admin)],
+)
 async def create_vault_entry(
     payload: VaultEntryCreate,
     session: Annotated[AsyncSession, Depends(get_session)],
@@ -170,7 +176,11 @@ async def get_vault_entry(
     return _entry_to_read(entry)
 
 
-@router.patch("/{entry_id}", response_model=VaultEntryRead)
+@router.patch(
+    "/{entry_id}",
+    response_model=VaultEntryRead,
+    dependencies=[Depends(require_admin)],
+)
 async def update_vault_entry(
     entry_id: str,
     payload: VaultEntryUpdate,
@@ -201,7 +211,11 @@ async def update_vault_entry(
     return _entry_to_read(entry)
 
 
-@router.delete("/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{entry_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_admin)],
+)
 async def delete_vault_entry(
     entry_id: str,
     session: Annotated[AsyncSession, Depends(get_session)],
@@ -220,7 +234,12 @@ async def delete_vault_entry(
     await session.commit()
 
 
-@router.post("/ingest-from-run", response_model=VaultEntryRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/ingest-from-run",
+    response_model=VaultEntryRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_admin)],
+)
 async def ingest_from_run(
     payload: VaultIngestFromRunRequest,
     session: Annotated[AsyncSession, Depends(get_session)],
@@ -275,7 +294,12 @@ async def ingest_from_run(
     return await create_vault_entry(create_payload, session)
 
 
-@router.post("/ingest-blueprint", response_model=VaultEntryRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/ingest-blueprint",
+    response_model=VaultEntryRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_admin)],
+)
 async def ingest_blueprint_markdown(
     payload: VaultBlueprintIngestRequest,
     session: Annotated[AsyncSession, Depends(get_session)],

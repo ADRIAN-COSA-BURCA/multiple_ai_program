@@ -19,11 +19,11 @@ from factory.agents.code_inspector import (
     run_static_checks,
 )
 from factory.agents.specialists import get_specialist_for_language, list_specialists
-from factory.api.deps import get_llm_client
+from factory.api.deps import get_current_user, get_llm_client
 from factory.llm import LLMClient
 from factory.schemas.common import FactoryModel
 
-router = APIRouter(prefix="/inspect", tags=["inspect"])
+router = APIRouter(prefix="/inspect", tags=["inspect"], dependencies=[Depends(get_current_user)])
 
 
 class CodeInspectRequest(FactoryModel):

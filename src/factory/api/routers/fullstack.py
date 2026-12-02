@@ -16,9 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from factory.agents.base import AgentContext
 from factory.agents.prompt_analyst import PromptAnalysisOutput, PromptAnalystAgent
-from factory.api.deps import get_llm_client, get_session_factory
+from factory.api.deps import get_current_user, get_llm_client, get_session_factory
 from factory.config import Settings, get_settings
-from factory.db.models import Run
+from factory.db.models import Run, User
 from factory.db.session import get_session
 from factory.llm.base import LLMClient
 from factory.pipelines.runner import execute_run_in_background
@@ -40,7 +40,9 @@ from factory.tools.fullstack_studio_engine import (
 from factory.tools.themes import ThemeConfig, save_run_theme_config
 from factory.tools.workspace import WorkspaceBoundaryError, resolve_run_workspace_path
 
-router = APIRouter(prefix="/fullstack", tags=["fullstack"])
+router = APIRouter(
+    prefix="/fullstack", tags=["fullstack"], dependencies=[Depends(get_current_user)]
+)
 
 
 class FullStackAnalyzeResponse(PromptAnalysisOutput):
@@ -127,6 +129,7 @@ async def build_fullstack_app(
     session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
     llm: Annotated[LLMClient, Depends(get_llm_client)],
     settings: Annotated[Settings, Depends(get_settings)],
+    current_user: Annotated[User | None, Depends(get_current_user)],
 ) -> FullStackBuildResponse:
     """Create a tracked Full-Stack run, persist its studio config, and launch the pipeline."""
     workspaces_dir = Path(settings.workspaces_dir)
@@ -159,6 +162,7 @@ async def build_fullstack_app(
         project_name=payload.project_name.strip(),
         mode=RunMode.BUILD_NEW.value,
         workspace_profile="backend-api" if is_api_only else "dynamic-web",
+        owner_user_id=current_user.id if current_user else None,
         prompt=compiled.markdown,
         target_dir=(payload.target_dir or "").strip() or None,
         status=RunStatus.RUNNING.value,

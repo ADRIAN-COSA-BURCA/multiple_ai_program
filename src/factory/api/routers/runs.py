@@ -10,16 +10,21 @@ from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
 from factory.agents import AgentContext, PromptAnalystAgent
-from factory.api.deps import get_llm_client, get_session_factory
+from factory.api.deps import (
+    assert_run_access,
+    get_current_user,
+    get_llm_client,
+    get_session_factory,
+)
 from factory.config import Settings, get_settings
-from factory.db.models import Artifact, GateDecision, Run, Task
+from factory.db.models import Artifact, GateDecision, Run, Task, User
 from factory.db.session import get_session
 from factory.ingestion import IGNORED_DIRS, is_git_url, render_repo_map, scan_repository
 from factory.llm import LLMClient
@@ -76,9 +81,31 @@ from factory.tools import GitError, GitTool, WorkspaceBoundaryError, WorkspaceTo
 from factory.tools.themes import ThemeConfig, save_run_theme_config
 from factory.tools.workspace import resolve_run_workspace_path
 
-router = APIRouter(prefix="/runs", tags=["runs"])
-
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
+CurrentUserDep = Annotated[User | None, Depends(get_current_user)]
+
+
+async def _enforce_run_path_ownership(
+    request: Request,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+) -> None:
+    """Router-level guard ensuring standard users can only access their own {run_id} resources."""
+    if current_user is None or current_user.role == "admin":
+        return
+    raw_run_id = request.path_params.get("run_id")
+    if not raw_run_id:
+        return
+    run = await session.get(Run, str(raw_run_id))
+    if run is not None:
+        assert_run_access(run, current_user)
+
+
+router = APIRouter(
+    prefix="/runs",
+    tags=["runs"],
+    dependencies=[Depends(get_current_user), Depends(_enforce_run_path_ownership)],
+)
 
 
 async def _get_run_or_404(session: AsyncSession, run_id: UUID) -> Run:
@@ -93,6 +120,7 @@ async def create_run(
     payload: RunCreate,
     session: SessionDep,
     settings: Annotated[Settings, Depends(get_settings)],
+    current_user: CurrentUserDep,
 ) -> Run:
     prompt_to_save = payload.prompt
     resolved_studio = None
@@ -140,6 +168,7 @@ async def create_run(
         prompt=prompt_to_save,
         mode=payload.mode.value,
         workspace_profile=resolved_profile,
+        owner_user_id=current_user.id if current_user else None,
         source_path=payload.source_path,
         target_dir=payload.target_dir,
         status=RunStatus.PENDING.value,
@@ -187,6 +216,7 @@ async def create_run(
 @router.get("", response_model=list[RunRead])
 async def list_runs(
     session: SessionDep,
+    current_user: CurrentUserDep,
     workspace_profile: str | None = Query(
         default=None,
         max_length=64,
@@ -194,6 +224,8 @@ async def list_runs(
     ),
 ) -> list[Run]:
     stmt = select(Run).order_by(Run.created_at.desc())
+    if current_user is not None and current_user.role != "admin":
+        stmt = stmt.where(Run.owner_user_id == current_user.id)
     if workspace_profile:
         stmt = stmt.where(Run.workspace_profile == workspace_profile)
     return list((await session.execute(stmt)).scalars().all())

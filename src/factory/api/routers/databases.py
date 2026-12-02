@@ -29,7 +29,7 @@ from factory.agents.db_analyst import (
     load_db_registry,
 )
 from factory.agents.db_architect import DatabaseArchitectAgent, build_db_contract
-from factory.api.deps import get_llm_client
+from factory.api.deps import get_current_user, get_llm_client
 from factory.config import Settings, get_settings
 from factory.llm.base import LLMClient
 from factory.schemas.database_studio import (
@@ -42,7 +42,9 @@ from factory.schemas.database_studio import (
 )
 from factory.tools.db_verifier import verify_database_bundle
 
-router = APIRouter(prefix="/databases", tags=["databases"])
+router = APIRouter(
+    prefix="/databases", tags=["databases"], dependencies=[Depends(get_current_user)]
+)
 
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,80}$")
 _MAX_REPAIR_ATTEMPTS = 2

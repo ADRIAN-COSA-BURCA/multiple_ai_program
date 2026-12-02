@@ -63,6 +63,14 @@ class Settings(BaseSettings):
     smart_approvals_enabled: bool = True
     smart_approvals_require_policy_file: bool = True
 
+    # Phase 4: Optional Multi-User Auth & Backend RBAC (Option A: Admin-Provisioned, Strict Single-Admin)
+    auth_enabled: bool = False
+    auth_session_cookie_name: str = "factory_session"
+    auth_session_ttl_hours: int = 168
+    auth_cookie_secure: bool = False
+    bootstrap_admin_email: str | None = None
+    bootstrap_admin_password: str | None = None
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

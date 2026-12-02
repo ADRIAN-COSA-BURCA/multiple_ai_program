@@ -7,6 +7,7 @@ from sqlalchemy import (
     CHAR,
     JSON,
     BigInteger,
+    Boolean,
     DateTime,
     ForeignKey,
     Integer,
@@ -30,6 +31,9 @@ class Run(IdMixin, TimestampMixin, Base):
     project_name: Mapped[str] = mapped_column(String(100), index=True)
     mode: Mapped[str] = mapped_column(String(32), default="build_new")
     workspace_profile: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    owner_user_id: Mapped[str | None] = mapped_column(
+        CHAR(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     source_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     target_dir: Mapped[str | None] = mapped_column(String(500), nullable=True)
     prompt: Mapped[str] = mapped_column(Text().with_variant(mysql.MEDIUMTEXT, "mysql"))
@@ -129,4 +133,40 @@ class VaultEntry(IdMixin, TimestampMixin, Base):
     files: Mapped[dict[str, str]] = mapped_column(JSON)
     metadata_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     is_builtin: Mapped[bool] = mapped_column(default=False)
+    is_active: Mapped[bool] = mapped_column(default=True)
+
+
+class User(IdMixin, TimestampMixin, Base):
+    """Platform operator or provisioned user account (Phase 4 Auth & RBAC)."""
+
+    __tablename__ = "users"
+    __table_args__ = (MYSQL_TABLE_ARGS,)
+
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    display_name: Mapped[str] = mapped_column(String(120))
+    password_hash: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(32), default="user", index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    sessions: Mapped[list["UserSession"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
+
+class UserSession(IdMixin, CreatedAtMixin, Base):
+    """Server-side opaque session tokens (SHA-256 hashed) for HttpOnly cookie auth."""
+
+    __tablename__ = "user_sessions"
+    __table_args__ = (MYSQL_TABLE_ARGS,)
+
+    user_id: Mapped[str] = mapped_column(
+        CHAR(36), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    token_hash: Mapped[str] = mapped_column(CHAR(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+    user: Mapped[User] = relationship(back_populates="sessions")
     is_active: Mapped[bool] = mapped_column(default=True, index=True)

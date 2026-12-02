@@ -56,6 +56,7 @@ class RunRead(ReadModel):
     prompt: str
     mode: RunMode
     workspace_profile: str | None = None
+    owner_user_id: str | None = None
     source_path: str | None = None
     target_dir: str | None = None
     status: RunStatus

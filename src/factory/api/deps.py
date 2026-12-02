@@ -1,18 +1,106 @@
-"""Shared FastAPI dependencies (overridden in tests)."""
+"""Shared FastAPI dependencies (overridden in tests) + Phase 4 Auth & RBAC guards."""
 
+from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import Depends, Header, HTTPException, Query, status
+from fastapi import Depends, Header, HTTPException, Query, Request, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from factory.auth import hash_session_token
 from factory.config import Settings, get_settings
-from factory.db.session import get_sessionmaker
+from factory.db.models import Run, User, UserSession
+from factory.db.session import get_session, get_sessionmaker
 from factory.llm import LLMClient, create_llm_client
 
 
 def get_session_factory() -> async_sessionmaker[AsyncSession]:
     """Session factory for background work that outlives the request."""
     return get_sessionmaker()
+
+
+def _is_expired(expires_at: datetime) -> bool:
+    now = datetime.now(UTC)
+    if expires_at.tzinfo is None:
+        return expires_at.replace(tzinfo=UTC) <= now
+    return expires_at <= now
+
+
+async def _resolve_user_from_cookie(
+    request: Request,
+    session: AsyncSession,
+    settings: Settings,
+) -> User | None:
+    raw_token = request.cookies.get(settings.auth_session_cookie_name)
+    if not raw_token:
+        return None
+    token_hash = hash_session_token(raw_token)
+    stmt = (
+        select(UserSession, User)
+        .join(User, User.id == UserSession.user_id)
+        .where(UserSession.token_hash == token_hash, UserSession.revoked_at.is_(None))
+    )
+    row = (await session.execute(stmt)).first()
+    if row is None:
+        return None
+    user_session, user = row
+    if _is_expired(user_session.expires_at) or not user.is_active:
+        return None
+    return user
+
+
+async def get_optional_current_user(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> User | None:
+    """Resolve authenticated user if cookie is valid; never raises 401."""
+    if not settings.auth_enabled:
+        return None
+    return await _resolve_user_from_cookie(request, session, settings)
+
+
+async def get_current_user(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> User | None:
+    """Enforce authentication when AUTH_ENABLED=true; returns None in local single-operator mode."""
+    if not settings.auth_enabled:
+        return None
+    user = await _resolve_user_from_cookie(request, session, settings)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required. Please sign in.",
+        )
+    return user
+
+
+async def require_admin(
+    user: Annotated[User | None, Depends(get_current_user)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> User | None:
+    """Enforce admin role when AUTH_ENABLED=true; returns None in local single-operator mode."""
+    if not settings.auth_enabled:
+        return None
+    if user is None or user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator privileges required.",
+        )
+    return user
+
+
+def assert_run_access(run: Run, user: User | None) -> None:
+    """Enforce per-user run ownership when AUTH_ENABLED=true (admins access all runs)."""
+    if user is None or user.role == "admin":
+        return
+    if run.owner_user_id != user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to access this project run.",
+        )
 
 
 def get_llm_client(

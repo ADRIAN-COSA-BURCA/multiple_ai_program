@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from factory.agents.devops import DevOpsAgent
-from factory.api.deps import get_llm_client
+from factory.api.deps import get_llm_client, require_admin
 from factory.config import Settings, get_settings
 from factory.db.models import Run
 from factory.db.session import get_session
@@ -36,7 +36,7 @@ from factory.tools.workspace import resolve_run_workspace_path
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/docker", tags=["docker"])
+router = APIRouter(prefix="/docker", tags=["docker"], dependencies=[Depends(require_admin)])
 
 _SKIP_DIRS = {
     ".git",
