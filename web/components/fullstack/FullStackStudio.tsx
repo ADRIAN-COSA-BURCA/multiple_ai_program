@@ -85,6 +85,7 @@ interface FullStackStudioProps {
   llmOverrides: LlmOverrides;
   onOpenDatabaseStudio: () => void;
   onRunCreated: (runId: string) => void;
+  apiOnly?: boolean;
 }
 
 export function FullStackStudio({
@@ -92,15 +93,30 @@ export function FullStackStudio({
   llmOverrides,
   onOpenDatabaseStudio,
   onRunCreated,
+  apiOnly = false,
 }: FullStackStudioProps) {
+  const draftStorageKey = apiOnly ? "factory_backend_api_draft_v1" : DRAFT_KEY;
+  const visibleSteps = useMemo(
+    () => (apiOnly ? STEPS.filter((s) => s.id !== 5) : STEPS),
+    [apiOnly]
+  );
+
   const [step, setStep] = useState<number>(1);
   const [registry, setRegistry] = useState<FsRegistry | null>(null);
   const [dbProjects, setDbProjects] = useState<DbProjectSummary[]>([]);
   const [attachedContract, setAttachedContract] = useState<DbContract | null>(null);
 
-  const [config, setConfig] = useState<FullStackStudioConfig>(() =>
-    createDefaultFullStackConfig("custom")
-  );
+  const [config, setConfig] = useState<FullStackStudioConfig>(() => {
+    const base = createDefaultFullStackConfig("custom");
+    if (apiOnly) {
+      return {
+        ...base,
+        project_name: "my-backend-api",
+        frontend: { ...base.frontend, public_pages: [], admin_modules: [] },
+      };
+    }
+    return base;
+  });
   const [prompt, setPrompt] = useState("");
   const [targetDir, setTargetDir] = useState("");
   const [newRoleInput, setNewRoleInput] = useState("");
@@ -118,11 +134,17 @@ export function FullStackStudio({
   // Hydrate draft from localStorage + fetch registry & Database Studio projects
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(DRAFT_KEY);
+      const saved = localStorage.getItem(draftStorageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed?.config?.schema_version === 1) {
-          setConfig(parsed.config);
+          const loadedConfig = apiOnly
+            ? {
+                ...parsed.config,
+                frontend: { ...parsed.config.frontend, public_pages: [], admin_modules: [] },
+              }
+            : parsed.config;
+          setConfig(loadedConfig);
           if (typeof parsed.prompt === "string") setPrompt(parsed.prompt);
           if (typeof parsed.targetDir === "string") setTargetDir(parsed.targetDir);
         }
@@ -135,17 +157,17 @@ export function FullStackStudio({
 
     getFullStackRegistry().then(setRegistry).catch(() => {});
     listDatabaseProjects().then(setDbProjects).catch(() => {});
-  }, []);
+  }, [draftStorageKey, apiOnly]);
 
   // Autosave draft
   useEffect(() => {
     if (!hydrated) return;
     try {
-      localStorage.setItem(DRAFT_KEY, JSON.stringify({ config, prompt, targetDir }));
+      localStorage.setItem(draftStorageKey, JSON.stringify({ config, prompt, targetDir }));
     } catch {
       // ignore quota error
     }
-  }, [hydrated, config, prompt, targetDir]);
+  }, [hydrated, draftStorageKey, config, prompt, targetDir]);
 
   // Load attached Database Studio project's db_contract.json when selected
   useEffect(() => {
@@ -260,11 +282,19 @@ export function FullStackStudio({
     setError(null);
     setBuilding(true);
     try {
+      const effectiveConfig: FullStackStudioConfig = apiOnly
+        ? {
+            ...config,
+            frontend: { ...config.frontend, public_pages: [], admin_modules: [] },
+          }
+        : config;
       const res = await buildFullStack(
         {
-          project_name: config.project_name.trim() || "my-fullstack-app",
+          project_name:
+            effectiveConfig.project_name.trim() ||
+            (apiOnly ? "my-backend-api" : "my-fullstack-app"),
           prompt: prompt.trim(),
-          config,
+          config: effectiveConfig,
           target_dir: targetDir.trim() || null,
           llm_provider: provider,
         },
@@ -329,10 +359,11 @@ export function FullStackStudio({
       {/* Header Bar */}
       <div className="fs-header">
         <div className="fs-header-title">
-          <h2>Full-Stack Dynamic Web App Studio</h2>
+          <h2>{apiOnly ? "Backend API Service Studio" : "Full-Stack Dynamic Web App Studio"}</h2>
           <p>
-            Configure Backend API, verified Database Studio schema, OWASP Auth/RBAC, Admin CRUD
-            Dashboard, and turnkey Docker deployment.
+            {apiOnly
+              ? "Configure REST/GraphQL Backend API, verified Database Studio schema, OWASP Auth/RBAC, OpenAPI docs, and turnkey Docker deployment."
+              : "Configure Backend API, verified Database Studio schema, OWASP Auth/RBAC, Admin CRUD Dashboard, and turnkey Docker deployment."}
           </p>
         </div>
         <div className="fs-header-actions">
@@ -346,16 +377,19 @@ export function FullStackStudio({
         </div>
       </div>
 
-      {/* 6-Step Horizontal Stepper */}
-      <nav className="fs-stepper" aria-label="Full-Stack Studio steps">
-        {STEPS.map((s) => (
+      {/* Horizontal Stepper */}
+      <nav
+        className="fs-stepper"
+        aria-label={apiOnly ? "Backend API Studio steps" : "Full-Stack Studio steps"}
+      >
+        {visibleSteps.map((s, idx) => (
           <button
             key={s.id}
             type="button"
             className={`fs-step-btn ${step === s.id ? "active" : ""}`}
             onClick={() => setStep(s.id)}
           >
-            <span className="fs-step-num">{s.id}</span>
+            <span className="fs-step-num">{idx + 1}</span>
             <span>{s.label}</span>
           </button>
         ))}
@@ -1249,16 +1283,22 @@ export function FullStackStudio({
               <button
                 type="button"
                 className="secondary"
-                disabled={step <= 1}
-                onClick={() => setStep((s) => Math.max(1, s - 1))}
+                disabled={visibleSteps.findIndex((s) => s.id === step) <= 0}
+                onClick={() => {
+                  const idx = visibleSteps.findIndex((s) => s.id === step);
+                  if (idx > 0) setStep(visibleSteps[idx - 1].id);
+                }}
               >
                 ← Back
               </button>
               <button
                 type="button"
                 className="secondary"
-                disabled={step >= STEPS.length}
-                onClick={() => setStep((s) => Math.min(STEPS.length, s + 1))}
+                disabled={visibleSteps.findIndex((s) => s.id === step) >= visibleSteps.length - 1}
+                onClick={() => {
+                  const idx = visibleSteps.findIndex((s) => s.id === step);
+                  if (idx >= 0 && idx < visibleSteps.length - 1) setStep(visibleSteps[idx + 1].id);
+                }}
               >
                 Next Step →
               </button>
