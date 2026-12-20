@@ -60,7 +60,7 @@ async def test_four_agents_build_a_project_with_a_design_gate(tmp_path, db_sessi
         (await db_session.execute(select(Artifact).where(Artifact.run_id == run_id))).scalars()
     )
     assert all(a.version == 1 for a in arts)
-    assert len(arts) == 17  # 8 documents + vault_manifest + 5 backend files + 3 frontend files
+    assert len(arts) == 19  # 8 docs + vault_manifest + 5 backend + 2 API contracts + 3 frontend
     compile((workspace / "app/main.py").read_text(), "app/main.py", "exec")
 
     run = await db_session.get(Run, run_id)

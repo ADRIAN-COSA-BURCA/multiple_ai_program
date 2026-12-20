@@ -30,9 +30,9 @@ from factory.api.main import app
 from factory.llm.fake import FakeLLMClient
 
 
-def test_list_specialists_returns_all_ten_packs() -> None:
+def test_list_specialists_returns_all_thirteen_packs() -> None:
     specs = list_specialists()
-    assert len(specs) == 10
+    assert len(specs) == 13
     ids = {s.id for s in specs}
     assert {
         "python_backend",
@@ -44,6 +44,9 @@ def test_list_specialists_returns_all_ten_packs() -> None:
         "mobile",
         "database_sql",
         "devops_cloud",
+        "rag_pgvector",
+        "python_analytics_pandas",
+        "react_vite_bi",
         "general",
     } == ids
 
@@ -165,7 +168,7 @@ async def test_inspect_endpoints_return_specialist_metadata() -> None:
             catalog_res = await client.get("/inspect/specialists")
             assert catalog_res.status_code == 200
             catalog = catalog_res.json()
-            assert len(catalog) == 10
+            assert len(catalog) == 13
             assert any(item["id"] == "php_backend" for item in catalog)
 
             inspect_res = await client.post(

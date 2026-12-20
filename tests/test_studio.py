@@ -306,7 +306,9 @@ class TestRegistryParityAndGuards:
             studio_config={},
         )
         with pytest.raises(HTTPException) as exc_info:
-            asyncio.run(create_run(payload, session=None, settings=None))  # type: ignore[arg-type]
+            asyncio.run(
+            create_run(payload, session=None, settings=None, current_user=None)  # type: ignore[arg-type]
+        )
         assert exc_info.value.status_code == 422
         assert exc_info.value.detail["code"] == "studio_config_unsupported_mode"
 
