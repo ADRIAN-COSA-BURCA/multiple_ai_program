@@ -46,7 +46,8 @@ RUN uv sync --frozen --no-install-project
 
 # Project source
 COPY . .
-RUN uv sync --frozen
+RUN uv sync --frozen \
+    && uv pip install --python /opt/venv/bin/python --no-cache numpy pandas
 
 EXPOSE 8000
 CMD ["uvicorn", "factory.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "src"]

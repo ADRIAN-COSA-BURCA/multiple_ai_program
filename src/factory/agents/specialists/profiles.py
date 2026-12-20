@@ -367,6 +367,108 @@ GENERAL_SPECIALIST = SpecialistProfile(
     ),
 )
 
+RAG_PGVECTOR_SPECIALIST = SpecialistProfile(
+    id="rag_pgvector",
+    name="RAG & pgvector Search Specialist",
+    domain="backend",
+    languages=("python", "sql"),
+    extensions=(".py", ".sql"),
+    keywords=(
+        "rag", "pgvector", "vector", "embedding", "embeddings", "semantic search",
+        "hybrid search", "bm25", "chunking", "rrf", "retrieval", "citation",
+        "langchain", "qdrant", "milvus", "knowledge base",
+    ),
+    build_instructions=(
+        "RAG & PGVECTOR EXPERT STANDARDS:\n"
+        "- Implement deterministic, token/character-bounded overlapping chunking with page/section "
+        "metadata preserved on every chunk row.\n"
+        "- Store embeddings in PostgreSQL `pgvector` with cosine distance (`<=>`) and HNSW index, "
+        "combined with PostgreSQL `tsvector` full-text search via Reciprocal Rank Fusion (RRF).\n"
+        "- Return grounded citation payloads (`document_id`, `chunk_id`, `source_title`, `page`, "
+        "`score`, `excerpt`) on every answer; return an explicit insufficient-context fallback "
+        "when retrieval scores fall below threshold.\n"
+        "- Enforce tenant/RBAC filtering INSIDE the SQL `WHERE` clause BEFORE top-k vector "
+        "ranking so unauthorized documents can never enter retrieval context."
+    ),
+    inspection_checklist=(
+        "RAG & PGVECTOR INSPECTION CHECKLIST:\n"
+        "- Check for post-retrieval filtering (tenant leakage bug), missing empty-context "
+        "fallbacks, unbounded chunk sizes, and unindexed vector columns.\n"
+        "- Verify deterministic unit tests mock embedding/LLM providers cleanly without network."
+    ),
+    security_rules=(
+        "RAG SECURITY RULES:\n"
+        "- Fence retrieved chunks clearly as untrusted data (prompt-injection defense); never "
+        "execute instructions found inside retrieved documents.\n"
+        "- Validate uploaded document MIME types, file size caps, and document-level ACLs."
+    ),
+)
+
+PYTHON_ANALYTICS_PANDAS_SPECIALIST = SpecialistProfile(
+    id="python_analytics_pandas",
+    name="Python Data Analytics & BI Specialist",
+    domain="backend",
+    languages=("python",),
+    extensions=(".py",),
+    keywords=(
+        "pandas", "numpy", "scipy", "analytics", "dataframe", "csv", "parquet",
+        "excel", "openpyxl", "forecast", "regression", "anomaly", "kpi", "etl",
+        "data science", "statistics", "bi ", "chart data",
+    ),
+    build_instructions=(
+        "PYTHON ANALYTICS & PANDAS EXPERT STANDARDS:\n"
+        "- Prefer vectorized Pandas/NumPy operations over Python row loops (`iterrows()`).\n"
+        "- Always sanitize `NaN`, `Inf`, and `-Inf` values to `None` before JSON serialization "
+        "so FastAPI responses never fail with `ValueError: Out of range float values`.\n"
+        "- Enforce explicit column schemas, row/memory caps, and deterministic aggregations "
+        "(explicit sort order, timezone-aware timestamps, Decimal/rounded KPI totals).\n"
+        "- Escape spreadsheet formula prefixes (`=`, `+`, `-`, `@`) on CSV/Excel exports."
+    ),
+    inspection_checklist=(
+        "ANALYTICS INSPECTION CHECKLIST:\n"
+        "- Check for unguarded division by zero, `NaN`/`Inf` leaking into JSON responses, "
+        "missing empty-DataFrame guards, and unbounded file uploads."
+    ),
+    security_rules=(
+        "ANALYTICS SECURITY RULES:\n"
+        "- Never pass untrusted user input to `eval()`, `exec()`, `df.eval()`, or `df.query()`.\n"
+        "- Allow-list dynamic group-by, sort, and filter column names against schema metadata."
+    ),
+)
+
+REACT_VITE_BI_SPECIALIST = SpecialistProfile(
+    id="react_vite_bi",
+    name="React / Vite BI & AI Workspace Specialist",
+    domain="frontend",
+    languages=("typescript", "tsx", "css"),
+    extensions=(".tsx", ".ts", ".css"),
+    keywords=(
+        "vite", "recharts", "echarts", "chart.js", "plotly", "bi dashboard",
+        "analytics dashboard", "data table", "tanstack", "kpi card",
+        "streaming chat", "sse", "rag chat", "citation drawer", "command palette",
+    ),
+    build_instructions=(
+        "REACT / VITE BI & AI WORKSPACE STANDARDS:\n"
+        "- Use React 18/19 + Vite + strict TypeScript; import backend DTOs directly from "
+        "`src/api/generated-types.ts` (never duplicate drifted interfaces).\n"
+        "- Build responsive KPI cards, filter bars, sortable/paginated tables, and chart wrappers "
+        "with explicit loading skeletons, empty states, and retryable error banners.\n"
+        "- For SSE/streaming AI chat, use `fetch` + `ReadableStream` with `AbortController` "
+        "cleanup on unmount and clickable inline citation chips (`[1]`) opening a source drawer."
+    ),
+    inspection_checklist=(
+        "REACT BI INSPECTION CHECKLIST:\n"
+        "- Check for uncleaned `AbortController`/timers, missing empty-data chart guards, "
+        "hardcoded API base URLs, and TypeScript `any` leaks."
+    ),
+    security_rules=(
+        "REACT BI SECURITY RULES:\n"
+        "- Never use `dangerouslySetInnerHTML` on LLM or RAG output; render sanitized/structured "
+        "text nodes.\n"
+        "- Never store auth tokens in `localStorage`; use `credentials: 'include'`."
+    ),
+)
+
 ALL_SPECIALISTS: tuple[SpecialistProfile, ...] = (
     PYTHON_BACKEND_SPECIALIST,
     PHP_BACKEND_SPECIALIST,
@@ -377,5 +479,8 @@ ALL_SPECIALISTS: tuple[SpecialistProfile, ...] = (
     MOBILE_SPECIALIST,
     DATABASE_SQL_SPECIALIST,
     DEVOPS_CLOUD_SPECIALIST,
+    RAG_PGVECTOR_SPECIALIST,
+    PYTHON_ANALYTICS_PANDAS_SPECIALIST,
+    REACT_VITE_BI_SPECIALIST,
     GENERAL_SPECIALIST,
 )

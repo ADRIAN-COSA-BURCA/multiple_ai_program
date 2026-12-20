@@ -11,6 +11,7 @@ and immediately wipes the temporary directory.
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import json
 import os
 import re
@@ -763,6 +764,36 @@ def execute_snapshot_tests(
             else:
                 not_run_notes.append("php-cli not installed for PHP lint")
 
+        # 5. Offline TypeScript contract verification (`tsc --noEmit` on generated-types.ts)
+        gen_types = sandbox / "frontend" / "src" / "api" / "generated-types.ts"
+        if gen_types.is_file():
+            if shutil.which("tsc"):
+                checks_run.append("tsc --noEmit")
+                code, out, err, to = _exec_sandboxed_cmd(
+                    [
+                        "tsc",
+                        "--noEmit",
+                        "--strict",
+                        "--target",
+                        "ES2022",
+                        "--module",
+                        "ESNext",
+                        str(gen_types),
+                    ],
+                    cwd=sandbox,
+                    env=env,
+                    timeout_seconds=min(30, timeout_seconds),
+                )
+                timed_out = timed_out or to
+                if code != 0:
+                    if overall_exit == 0:
+                        overall_exit = code
+                    stderr_parts.append(f"[tsc --noEmit]\n{(out + '\n' + err).strip()}")
+                else:
+                    stdout_parts.append("[tsc --noEmit] generated-types.ts type-check OK")
+            else:
+                not_run_notes.append("tsc not installed for TypeScript contract check")
+
         duration = round(time.monotonic() - start, 2)
         if not checks_run:
             reason = (
@@ -852,6 +883,30 @@ def create_runner_app() -> FastAPI:
             "tsc_available": shutil.which("tsc") is not None,
             "java_available": shutil.which("javac") is not None,
             "maven_available": shutil.which("mvn") is not None,
+        }
+
+    @app.get("/capabilities")
+    def capabilities() -> dict[str, Any]:
+        """Stage E5 Runner v2 offline stack & cache inventory."""
+        m2_cache = Path(os.environ.get("MAVEN_OFFLINE_REPO", "/opt/m2-cache"))
+        return {
+            "runner_version": "2.0",
+            "python": {
+                "version": sys.version.split()[0],
+                "pytest": True,
+                "numpy": importlib.util.find_spec("numpy") is not None,
+                "pandas": importlib.util.find_spec("pandas") is not None,
+            },
+            "javascript_typescript": {
+                "node": shutil.which("node") is not None,
+                "tsc": shutil.which("tsc") is not None,
+            },
+            "php": {"cli": shutil.which("php") is not None},
+            "java": {
+                "javac": shutil.which("javac") is not None,
+                "mvn": shutil.which("mvn") is not None,
+                "maven_offline_cache": m2_cache.is_dir(),
+            },
         }
 
     @app.post("/execute")

@@ -840,7 +840,28 @@ ADAPTIVE_AGENTS_MODE=controlled_auto   # off | recommend_only | controlled_auto
 ADAPTIVE_PARALLEL_EXECUTION_ENABLED=true
 ADAPTIVE_MAX_NEW_PROFILES_PER_RUN=2
 ADAPTIVE_MAX_WORKERS_PER_RUN=2
+
+# Enterprise Factory v3.0 (Stages E1–E5)
+AGENT_TOOL_LOOP_ENABLED=false          # Stage E1: bounded multi-turn workspace tool loop
+AGENT_TOOL_LOOP_MAX_TURNS=8
+PER_TASK_EXECUTION_ENABLED=false       # Stage E2: sub-task fan-out from docs/tasks.md
+PER_TASK_MAX_SUBTASKS=12
+CONTRACT_SYNC_ENABLED=true             # Stage E4: automatic OpenAPI -> TypeScript sync
 ```
+
+---
+
+## Enterprise Factory v3.0 (Stages E1–E5 — Completed)
+
+Upgrades the platform from single-run app generation to **multi-stage enterprise software delivery** (e.g., 13-stage AI/BI platforms with RAG, pgvector, analytics, and React/TypeScript dashboards):
+
+| Stage | Capability | Key Modules / Routes |
+|---|---|---|
+| **Stage E1** | **Bounded Workspace Tool Loop** — Provider-agnostic multi-turn `list_files`, `read_file`, `grep_files`, `patch_file`, `write_file` gateway with OWASP LLM06 secret blocklist, role write prefixes, hard turn budget, and full tool audit log | `src/factory/tools/agent_tools.py`, `BaseAgent.run_with_tools()`, `tests/test_agent_tool_gateway.py` |
+| **Stage E2** | **Per-Task Execution Engine** — Parses `docs/tasks.md` into ordered sub-tasks, partitions Backend vs. Frontend (splitting mixed tasks), and runs sequential waves to break the 25-file single-call ceiling with cumulative usage and Stage E1 tool-loop integration | `src/factory/orchestrator/task_executor.py`, `src/factory/orchestrator/graph.py`, `tests/test_per_task_executor.py` |
+| **Stage E3** | **Multi-Stage Programme Mode** — Persists multi-stage enterprise programmes sharing one persistent workspace repository (`programmes/<slug>`), zero-token `stages.md` auto-importer, strict sequential stage-gate enforcement (`409 Conflict` until Stage `N-1` is approved), and 5-gate stage approval UI | Alembic `0009_programmes.py` (`programmes`, `programme_stages`), `src/factory/api/routers/programmes.py`, `web/app/programmes/page.tsx`, `tests/test_programmes.py` |
+| **Stage E4** | **Contract-First OpenAPI → TypeScript Sync** — Zero-RCE Python AST + OpenAPI JSON extractor generating `docs/openapi_contract.json` and strict `frontend/src/api/generated-types.ts` after Backend completes, injected directly into Frontend prompts and verified in QA | `src/factory/tools/contract_sync.py`, `src/factory/orchestrator/graph.py`, `src/factory/agents/frontend.py`, `src/factory/agents/qa.py`, `tests/test_contract_sync.py` |
+| **Stage E5** | **Offline Runner v2 & AI/Data Specialist Packs** — Adds 3 enterprise specialist packs (`rag_pgvector`, `python_analytics_pandas`, `react_vite_bi`) to AAIE (13 built-in specialists total), `GET /capabilities` inventory + offline `tsc --noEmit` contract verification in `runner_service.py`, and pre-warmed offline `numpy`/`pandas` in `Dockerfile` | `src/factory/agents/specialists/profiles.py`, `src/factory/runner_service.py`, `Dockerfile`, `tests/test_enterprise_stage5.py` |
 
 ---
 
@@ -879,10 +900,10 @@ docker compose exec web npm run typecheck           # tsc --noEmit (0 errors)
 
 | Service | Container Name | Host Port / URL | Internal Port | Description |
 |---|---|---|---|---|
-| **Web UI** | `ai-factory-web-1` | http://localhost:3000 | `3000` | Next.js 15 multi-workspace platform (Launcher Hub, Studios, Projects, Admin Control Plane, Agent Workforce) |
-| **API Gateway** | `ai-factory-api-1` | http://localhost:8000 (docs: `/docs`) | `8000` | FastAPI modular monolith, LangGraph orchestrator, `/auth`, `/agents`, `/runs`, `/fullstack`, `/databases`, `/vault`, `/docker` |
-| **Isolated Runner**| `ai-factory-runner-1`| *Internal network only* | `8090` | Hardened disposable multi-language test runner |
-| **MySQL DB** | `ai-factory-mysql-1` | `localhost:3307` | `3306` | MySQL 8.4 database (`runs`, `tasks`, `artifacts`, `gate_decisions`, `vault_entries`, `users`, `user_sessions`, `specialist_profiles`, `adaptive_decisions`, `specialist_metrics`) |
+| **Web UI** | `ai-factory-web-1` | http://localhost:3000 | `3000` | Next.js 15 multi-workspace platform (Launcher Hub, Studios, Projects, Programmes, Admin Control Plane, Agent Workforce) |
+| **API Gateway** | `ai-factory-api-1` | http://localhost:8000 (docs: `/docs`) | `8000` | FastAPI modular monolith, LangGraph orchestrator, `/auth`, `/agents`, `/programmes`, `/runs`, `/fullstack`, `/databases`, `/vault`, `/docker` |
+| **Isolated Runner**| `ai-factory-runner-1`| *Internal network only* | `8090` | Hardened disposable multi-language test runner v2 (`pytest`, `tsc`, `node`, `php`, `mvn`, `numpy`/`pandas`, `/capabilities`) |
+| **MySQL DB** | `ai-factory-mysql-1` | `localhost:3307` | `3306` | MySQL 8.4 database (`runs`, `tasks`, `artifacts`, `gate_decisions`, `vault_entries`, `users`, `user_sessions`, `specialist_profiles`, `adaptive_decisions`, `specialist_metrics`, `programmes`, `programme_stages`) |
 
 ## Engineering & Security Notes
 

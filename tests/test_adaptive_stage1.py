@@ -1,4 +1,4 @@
-"""AAIE Stage 1 tests: Canonical capability catalogue, zero-token deterministic matcher & /agents API."""
+"""AAIE Stage 1 tests: Capability catalogue, zero-token deterministic matcher & /agents API."""
 
 from __future__ import annotations
 
@@ -17,9 +17,9 @@ def test_catalogue_lists_all_builtin_specialists_and_roles():
     specialists = list_capability_profiles(source="builtin_specialist")
     roles = list_capability_profiles(source="builtin_role")
 
-    assert len(specialists) == 10
+    assert len(specialists) == 13
     assert len(roles) == 15
-    assert len(all_profiles) == 25
+    assert len(all_profiles) == 28
 
     caps, domains = get_capability_taxonomy()
     assert "python_backend" in caps
@@ -79,7 +79,7 @@ def test_matcher_classifies_ambiguous_input_separately_from_gap():
 async def test_agents_api_endpoints(client: AsyncClient):
     list_resp = await client.get("/agents")
     assert list_resp.status_code == 200
-    assert len(list_resp.json()) == 25
+    assert len(list_resp.json()) == 28
 
     filtered = await client.get("/agents?source=builtin_specialist&domain=backend")
     assert filtered.status_code == 200
@@ -90,7 +90,7 @@ async def test_agents_api_endpoints(client: AsyncClient):
     caps_resp = await client.get("/agents/capabilities")
     assert caps_resp.status_code == 200
     caps_data = caps_resp.json()
-    assert caps_data["builtin_specialists_count"] == 10
+    assert caps_data["builtin_specialists_count"] == 13
     assert caps_data["builtin_roles_count"] == 15
     assert caps_data["config"]["enabled"] is False
     assert caps_data["config"]["mode"] == "recommend_only"
