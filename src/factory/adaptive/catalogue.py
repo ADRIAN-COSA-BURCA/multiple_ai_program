@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from factory.adaptive.factory import record_to_detail
 from factory.adaptive.schemas import CapabilityProfileDetail, CapabilityProfileSummary
 from factory.agents.specialists.profiles import ALL_SPECIALISTS, SpecialistProfile
+from factory.db.models import SpecialistProfileRecord
 from factory.schemas.common import AgentRole
 
 # Canonical role compatibility mapping for the 10 built-in specialist packs.
@@ -185,6 +190,14 @@ def _role_to_detail(
     )
 
 
+_DETAIL_ONLY_FIELDS = {
+    "build_instructions",
+    "inspection_checklist",
+    "security_rules",
+    "validation_evidence",
+}
+
+
 def list_capability_profiles(
     *,
     domain: str | None = None,
@@ -192,17 +205,13 @@ def list_capability_profiles(
 ) -> list[CapabilityProfileSummary]:
     """Return all registered capability profiles (10 built-in specialists + 15 pipeline roles)."""
     items: list[CapabilityProfileSummary] = [
-        CapabilityProfileSummary(**_specialist_to_detail(p).model_dump(exclude={"build_instructions", "inspection_checklist", "security_rules"}))
+        CapabilityProfileSummary(**_specialist_to_detail(p).model_dump(exclude=_DETAIL_ONLY_FIELDS))
         for p in ALL_SPECIALISTS
     ]
     for role, name, dom, desc, caps in _BUILTIN_ROLE_META:
         detail = _role_to_detail(role, name, dom, desc, caps)
         items.append(
-            CapabilityProfileSummary(
-                **detail.model_dump(
-                    exclude={"build_instructions", "inspection_checklist", "security_rules"}
-                )
-            )
+            CapabilityProfileSummary(**detail.model_dump(exclude=_DETAIL_ONLY_FIELDS))
         )
 
     if domain:
@@ -235,3 +244,63 @@ def get_capability_taxonomy() -> tuple[list[str], list[str]]:
         caps.update(p.capabilities)
         domains.add(p.domain)
     return sorted(caps), sorted(domains)
+
+
+async def list_capability_profiles_with_db(
+    session: AsyncSession,
+    *,
+    domain: str | None = None,
+    source: str | None = None,
+) -> list[CapabilityProfileSummary]:
+    """Return built-in profiles merged with persisted dynamic SpecialistProfileRecords."""
+    items: list[CapabilityProfileSummary] = []
+    if source != "dynamic":
+        items.extend(list_capability_profiles(domain=domain, source=source))
+
+    if source in (None, "", "dynamic"):
+        stmt = select(SpecialistProfileRecord).order_by(
+            SpecialistProfileRecord.profile_key.asc(),
+            SpecialistProfileRecord.version.desc(),
+        )
+        if domain:
+            stmt = stmt.where(SpecialistProfileRecord.domain == domain.strip().lower())
+        records = list((await session.execute(stmt)).scalars().all())
+        for rec in records:
+            detail = record_to_detail(rec)
+            items.append(
+                CapabilityProfileSummary(
+                    **detail.model_dump(
+                        exclude={
+                            "build_instructions",
+                            "inspection_checklist",
+                            "security_rules",
+                            "validation_evidence",
+                        }
+                    )
+                )
+            )
+    return items
+
+
+async def get_profile_detail_with_db(
+    session: AsyncSession, profile_key_or_id: str
+) -> CapabilityProfileDetail | None:
+    """Look up a profile by built-in key, dynamic profile ID, or latest dynamic profile_key."""
+    builtin = get_profile_summary(profile_key_or_id)
+    if builtin is not None:
+        return builtin
+
+    by_id = await session.get(SpecialistProfileRecord, profile_key_or_id)
+    if by_id is not None:
+        return record_to_detail(by_id)
+
+    stmt = (
+        select(SpecialistProfileRecord)
+        .where(SpecialistProfileRecord.profile_key == profile_key_or_id.strip().lower())
+        .order_by(SpecialistProfileRecord.version.desc())
+        .limit(1)
+    )
+    by_key = (await session.execute(stmt)).scalar_one_or_none()
+    if by_key is not None:
+        return record_to_detail(by_key)
+    return None

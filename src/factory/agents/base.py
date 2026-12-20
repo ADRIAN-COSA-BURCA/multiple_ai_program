@@ -30,6 +30,7 @@ class AgentContext(BaseModel):
     prior_artifacts: dict[str, str] = Field(default_factory=dict)
     workspace_root: str | None = None
     reviewer_feedback: str | None = None
+    extra_specialist_instructions: str | None = None
 
 
 class AgentResult(BaseModel):
@@ -69,7 +70,12 @@ class BaseAgent[T: BaseModel](ABC):
 
     def get_system_prompt(self, ctx: AgentContext) -> str:
         """Return the system prompt for ``ctx``; override to inject dynamic specialists."""
-        _ = ctx
+        if ctx.extra_specialist_instructions:
+            return (
+                f"{self.system_prompt}\n\n"
+                "--- DYNAMIC SPECIALIST PROFILE STANDARDS ---\n"
+                f"{ctx.extra_specialist_instructions.strip()}"
+            )
         return self.system_prompt
 
     async def run(self, ctx: AgentContext) -> AgentResult:

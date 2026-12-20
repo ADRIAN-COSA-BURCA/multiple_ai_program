@@ -169,3 +169,87 @@ class UserSession(IdMixin, CreatedAtMixin, Base):
     user_agent: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
     user: Mapped[User] = relationship(back_populates="sessions")
+
+
+class SpecialistProfileRecord(IdMixin, TimestampMixin, Base):
+    """Versioned declarative dynamic specialist profile (AAIE Stage 2)."""
+
+    __tablename__ = "specialist_profiles"
+    __table_args__ = (
+        UniqueConstraint("profile_key", "version", name="uq_specialist_profiles_key_version"),
+        MYSQL_TABLE_ARGS,
+    )
+
+    profile_key: Mapped[str] = mapped_column(String(80), index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    name: Mapped[str] = mapped_column(String(160))
+    domain: Mapped[str] = mapped_column(String(40), index=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    capabilities_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    stack_tags_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    languages_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    extensions_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    compatible_roles_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    file_scope_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    build_instructions: Mapped[str] = mapped_column(Text, default="")
+    inspection_checklist: Mapped[str] = mapped_column(Text, default="")
+    security_rules: Mapped[str] = mapped_column(Text, default="")
+    scope: Mapped[str] = mapped_column(String(24), default="project", index=True)
+    status: Mapped[str] = mapped_column(String(24), default="candidate", index=True)
+    validation_evidence_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    source_run_id: Mapped[str | None] = mapped_column(
+        CHAR(36), ForeignKey("runs.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    created_by: Mapped[str] = mapped_column(String(120), default="system")
+    approved_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AdaptiveDecision(IdMixin, CreatedAtMixin, Base):
+    """Audit trail explaining why AAIE selected, escalated, or proposed a specialist."""
+
+    __tablename__ = "adaptive_decisions"
+    __table_args__ = (MYSQL_TABLE_ARGS,)
+
+    run_id: Mapped[str] = mapped_column(
+        CHAR(36), ForeignKey("runs.id", ondelete="CASCADE"), index=True
+    )
+    task_id: Mapped[str | None] = mapped_column(
+        CHAR(36), ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    decision_type: Mapped[str] = mapped_column(String(64), index=True)
+    diagnosis_category: Mapped[str] = mapped_column(String(32), default="covered")
+    matched_candidates_json: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    selected_profile_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    failure_category: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reason: Mapped[str] = mapped_column(Text, default="")
+
+
+class SpecialistMetric(IdMixin, CreatedAtMixin, Base):
+    """Append-only verified outcome metrics per specialist profile invocation."""
+
+    __tablename__ = "specialist_metrics"
+    __table_args__ = (MYSQL_TABLE_ARGS,)
+
+    profile_id: Mapped[str | None] = mapped_column(
+        CHAR(36),
+        ForeignKey("specialist_profiles.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    profile_key: Mapped[str] = mapped_column(String(80), index=True)
+    run_id: Mapped[str] = mapped_column(
+        CHAR(36), ForeignKey("runs.id", ondelete="CASCADE"), index=True
+    )
+    task_id: Mapped[str | None] = mapped_column(
+        CHAR(36), ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    verified_passed: Mapped[bool] = mapped_column(Boolean, default=False)
+    security_findings: Mapped[int] = mapped_column(Integer, default=0)
+    retry_count: Mapped[int] = mapped_column(Integer, default=0)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    estimated_cost_usd: Mapped[Decimal] = mapped_column(
+        Numeric(12, 6), default=Decimal("0.000000")
+    )
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)

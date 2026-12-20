@@ -5,12 +5,18 @@ from __future__ import annotations
 import re
 from pathlib import PurePosixPath
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from factory.adaptive.catalogue import list_capability_profiles
+from factory.adaptive.factory import record_to_detail
 from factory.adaptive.schemas import (
     CapabilityMatchResult,
+    CapabilityProfileSummary,
     MatchedCandidate,
     TaskMatchRequest,
 )
+from factory.db.models import SpecialistProfileRecord
 
 # High-specificity technologies/domains that are NOT covered by our 10 built-in specialist packs.
 # Detecting these explicitly prevents silently pretending `general` is a Rust/Solidity/Go expert.
@@ -85,8 +91,12 @@ def _word_match(text: str, token: str) -> bool:
     return bool(re.search(rf"(?<![a-z0-9_]){escaped}(?![a-z0-9_])", text))
 
 
-def match_task_capabilities(request: TaskMatchRequest) -> CapabilityMatchResult:
-    """Deterministically match a task/prompt against built-in specialist packs (0 LLM tokens)."""
+def match_task_capabilities(
+    request: TaskMatchRequest,
+    *,
+    extra_profiles: list[CapabilityProfileSummary] | None = None,
+) -> CapabilityMatchResult:
+    """Deterministically match a task/prompt against built-in + active dynamic specialists (0 tokens)."""
     combined = f"{request.title}\n{request.prompt}".strip()
     lower_text = combined.lower()
 
@@ -116,21 +126,28 @@ def match_task_capabilities(request: TaskMatchRequest) -> CapabilityMatchResult:
         if PurePosixPath(f.replace("\\", "/")).suffix
     }
 
-    # 3. Check for explicitly uncovered niche domains.
+    # 3. Check for explicitly uncovered niche domains (unless an active dynamic profile covers them!).
+    active_dynamic = [p for p in (extra_profiles or []) if p.status == "active"]
+    covered_by_dynamic: set[str] = set()
+    for dp in active_dynamic:
+        covered_by_dynamic.add(dp.profile_key.lower())
+        for c in dp.capabilities:
+            covered_by_dynamic.add(c.lower())
+
     uncovered_keys: list[str] = []
     uncovered_labels: list[str] = []
     for cap_key, (pattern, label) in _UNCOVERED_DOMAIN_SIGNALS.items():
-        if pattern.search(combined):
+        if pattern.search(combined) and cap_key not in covered_by_dynamic:
             uncovered_keys.append(cap_key)
             uncovered_labels.append(label)
     for ext in sorted(file_exts):
         cap_key = _UNCOVERED_EXTS.get(ext)
-        if cap_key and cap_key not in uncovered_keys:
+        if cap_key and cap_key not in covered_by_dynamic and cap_key not in uncovered_keys:
             uncovered_keys.append(cap_key)
             uncovered_labels.append(_UNCOVERED_DOMAIN_SIGNALS[cap_key][1])
 
-    # 4. Score built-in specialist packs deterministically.
-    specialists = list_capability_profiles(source="builtin_specialist")
+    # 4. Score built-in + active dynamic specialist packs deterministically.
+    specialists = list_capability_profiles(source="builtin_specialist") + active_dynamic
     candidates: list[MatchedCandidate] = []
     required_caps: set[str] = set(uncovered_keys)
 
@@ -254,3 +271,36 @@ def match_task_capabilities(request: TaskMatchRequest) -> CapabilityMatchResult:
         ),
         zero_token=True,
     )
+
+
+async def match_task_capabilities_with_db(
+    session: AsyncSession, request: TaskMatchRequest
+) -> CapabilityMatchResult:
+    """Run zero-token matching across built-in packs + active persisted dynamic profiles."""
+    stmt = (
+        select(SpecialistProfileRecord)
+        .where(SpecialistProfileRecord.status == "active")
+        .order_by(SpecialistProfileRecord.version.desc())
+    )
+    records = list((await session.execute(stmt)).scalars().all())
+    # Deduplicate by profile_key keeping latest active version
+    seen: set[str] = set()
+    dynamic_summaries: list[CapabilityProfileSummary] = []
+    for rec in records:
+        if rec.profile_key in seen:
+            continue
+        seen.add(rec.profile_key)
+        detail = record_to_detail(rec)
+        dynamic_summaries.append(
+            CapabilityProfileSummary(
+                **detail.model_dump(
+                    exclude={
+                        "build_instructions",
+                        "inspection_checklist",
+                        "security_rules",
+                        "validation_evidence",
+                    }
+                )
+            )
+        )
+    return match_task_capabilities(request, extra_profiles=dynamic_summaries)

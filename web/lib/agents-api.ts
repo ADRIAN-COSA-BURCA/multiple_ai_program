@@ -1,4 +1,4 @@
-import { API_BASE } from "./api";
+import { API_BASE, type LlmOverrides, type LlmProviderOption } from "./api";
 
 export type ProfileSource = "builtin_specialist" | "builtin_role" | "dynamic";
 export type ProfileScope = "builtin" | "task" | "project" | "shared";
@@ -11,7 +11,20 @@ export type ProfileStatus =
   | "retired";
 export type DiagnosisCategory = "covered" | "capability_gap" | "ambiguous_input";
 
+export interface ValidationCheck {
+  name: string;
+  passed: boolean;
+  message: string;
+}
+
+export interface ValidationEvidence {
+  passed: boolean;
+  checks: ValidationCheck[];
+  summary: string;
+}
+
 export interface CapabilityProfileSummary {
+  id?: string | null;
   profile_key: string;
   version: number;
   name: string;
@@ -25,12 +38,16 @@ export interface CapabilityProfileSummary {
   languages: string[];
   extensions: string[];
   compatible_roles: string[];
+  file_scope?: string[];
+  created_by?: string | null;
+  approved_by?: string | null;
 }
 
 export interface CapabilityProfileDetail extends CapabilityProfileSummary {
   build_instructions: string;
   inspection_checklist: string;
   security_rules: string;
+  validation_evidence?: ValidationEvidence | null;
 }
 
 export interface AdaptiveConfigRead {
@@ -82,6 +99,23 @@ export interface CapabilityMatchResult {
   zero_token: boolean;
 }
 
+export interface ProfileDraftRequest {
+  profile_key: string;
+  target_domain?: string;
+  gap_description: string;
+  sample_prompt?: string;
+  scope?: "task" | "project" | "shared";
+  source_run_id?: string | null;
+}
+
+function buildLlmHeaders(overrides?: LlmOverrides): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (overrides?.apiKey?.trim()) headers["X-LLM-API-Key"] = overrides.apiKey.trim();
+  if (overrides?.model?.trim()) headers["X-LLM-Model"] = overrides.model.trim();
+  if (overrides?.baseUrl?.trim()) headers["X-LLM-Base-URL"] = overrides.baseUrl.trim();
+  return headers;
+}
+
 async function agentsRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -120,8 +154,8 @@ export function getCapabilityCatalogue(): Promise<CapabilityCatalogueResponse> {
   return agentsRequest<CapabilityCatalogueResponse>("/agents/capabilities");
 }
 
-export function getAgentProfileDetail(profileKey: string): Promise<CapabilityProfileDetail> {
-  return agentsRequest<CapabilityProfileDetail>(`/agents/${encodeURIComponent(profileKey)}`);
+export function getAgentProfileDetail(profileKeyOrId: string): Promise<CapabilityProfileDetail> {
+  return agentsRequest<CapabilityProfileDetail>(`/agents/${encodeURIComponent(profileKeyOrId)}`);
 }
 
 export function matchCapabilities(payload: TaskMatchRequest): Promise<CapabilityMatchResult> {
@@ -129,4 +163,27 @@ export function matchCapabilities(payload: TaskMatchRequest): Promise<Capability
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export function draftAgentProfile(
+  payload: ProfileDraftRequest,
+  provider?: LlmProviderOption,
+  overrides?: LlmOverrides
+): Promise<CapabilityProfileDetail> {
+  const q = provider ? `?provider=${encodeURIComponent(provider)}` : "";
+  return agentsRequest<CapabilityProfileDetail>(`/agents/profiles/draft${q}`, {
+    method: "POST",
+    headers: buildLlmHeaders(overrides),
+    body: JSON.stringify(payload),
+  });
+}
+
+export function runProfileLifecycleAction(
+  profileId: string,
+  action: "validate" | "activate" | "promote" | "suspend" | "retire"
+): Promise<CapabilityProfileDetail> {
+  return agentsRequest<CapabilityProfileDetail>(
+    `/agents/profiles/${encodeURIComponent(profileId)}/${action}`,
+    { method: "POST" }
+  );
 }

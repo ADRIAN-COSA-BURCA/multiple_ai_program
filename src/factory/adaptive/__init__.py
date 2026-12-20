@@ -1,15 +1,23 @@
 """Adaptive Agent Intelligence Engine (AAIE v2.0).
 
-Stage 1 provides the canonical capability catalogue and zero-token deterministic
-capability matcher over built-in specialist packs and pipeline agent roles.
+Stage 1: Canonical capability catalogue & zero-token deterministic matcher.
+Stage 2: Declarative Specialist Profile Factory, policy validator & lifecycle engine.
 """
 
 from factory.adaptive.catalogue import (
     get_capability_taxonomy,
+    get_profile_detail_with_db,
     get_profile_summary,
     list_capability_profiles,
+    list_capability_profiles_with_db,
 )
-from factory.adaptive.matcher import match_task_capabilities
+from factory.adaptive.factory import (
+    draft_specialist_profile,
+    record_to_detail,
+    transition_profile_status,
+    validate_profile_record,
+)
+from factory.adaptive.matcher import match_task_capabilities, match_task_capabilities_with_db
 from factory.adaptive.schemas import (
     AdaptiveConfigRead,
     CapabilityCatalogueResponse,
@@ -17,7 +25,10 @@ from factory.adaptive.schemas import (
     CapabilityProfileDetail,
     CapabilityProfileSummary,
     MatchedCandidate,
+    ProfileDraftRequest,
     TaskMatchRequest,
+    ValidationCheck,
+    ValidationResult,
 )
 
 __all__ = [
@@ -27,9 +38,19 @@ __all__ = [
     "CapabilityProfileDetail",
     "CapabilityProfileSummary",
     "MatchedCandidate",
+    "ProfileDraftRequest",
     "TaskMatchRequest",
+    "ValidationCheck",
+    "ValidationResult",
+    "draft_specialist_profile",
     "get_capability_taxonomy",
+    "get_profile_detail_with_db",
     "get_profile_summary",
     "list_capability_profiles",
+    "list_capability_profiles_with_db",
     "match_task_capabilities",
+    "match_task_capabilities_with_db",
+    "record_to_detail",
+    "transition_profile_status",
+    "validate_profile_record",
 ]
