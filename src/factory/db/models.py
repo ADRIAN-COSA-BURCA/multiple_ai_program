@@ -169,4 +169,3 @@ class UserSession(IdMixin, CreatedAtMixin, Base):
     user_agent: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
     user: Mapped[User] = relationship(back_populates="sessions")
-    is_active: Mapped[bool] = mapped_column(default=True, index=True)
