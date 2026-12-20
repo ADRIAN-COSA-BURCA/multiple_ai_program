@@ -28,6 +28,8 @@ def _default_test_runner_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ADAPTIVE_AGENTS_ENABLED", "false")
     monkeypatch.setenv("ADAPTIVE_AGENTS_MODE", "recommend_only")
     monkeypatch.setenv("ADAPTIVE_PARALLEL_EXECUTION_ENABLED", "false")
+    monkeypatch.setenv("AGENT_TOOL_LOOP_ENABLED", "false")
+    monkeypatch.setenv("PER_TASK_EXECUTION_ENABLED", "false")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

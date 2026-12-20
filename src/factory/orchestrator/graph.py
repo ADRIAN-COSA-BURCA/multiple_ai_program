@@ -21,6 +21,11 @@ from factory.config import get_settings
 from factory.db.base import utcnow
 from factory.db.models import AdaptiveDecision, Artifact, GateDecision, Run, Task
 from factory.orchestrator.state import OrchestratorState, TaskStep
+from factory.orchestrator.task_executor import (
+    execute_role_subtasks,
+    parse_tasks_markdown,
+    partition_tasks_for_role,
+)
 from factory.schemas.common import AgentRole, GateDecisionType, RunStatus, TaskStatus
 from factory.tools.approvals import evaluate_gate_policy, load_approval_policy
 from factory.tools.artifacts import ArtifactStore
@@ -252,7 +257,29 @@ class FactoryOrchestrator:
                     reviewer_feedback=feedback,
                     extra_specialist_instructions=extra_specialist_instructions,
                 )
-                result = await agent.run(ctx)
+                role_subtasks = (
+                    partition_tasks_for_role(
+                        parse_tasks_markdown(str(prior.get("tasks") or "")),
+                        role,
+                    )
+                    if settings.per_task_execution_enabled
+                    and role in (AgentRole.BACKEND, AgentRole.FRONTEND)
+                    and prior.get("tasks")
+                    else []
+                )
+                if len(role_subtasks) >= 2:
+                    result = await execute_role_subtasks(
+                        agent=agent,
+                        base_ctx=ctx,
+                        role=role,
+                        subtasks=role_subtasks,
+                        workspace=workspace,
+                        max_subtasks=settings.per_task_max_subtasks,
+                        use_tool_loop=settings.agent_tool_loop_enabled,
+                        tool_loop_max_turns=settings.agent_tool_loop_max_turns,
+                    )
+                else:
+                    result = await agent.run(ctx)
 
                 await self._assert_no_foreign_overwrite(run.id, role, result.artifacts)
                 for spec in result.artifacts:
@@ -321,7 +348,7 @@ class FactoryOrchestrator:
             return {"status": RunStatus.RUNNING.value, "error": None}
 
         async def parallel_spoke_node(state: OrchestratorState) -> dict[str, Any]:
-            """Execute disjoint Backend || Frontend tasks concurrently with strict ownership checks."""
+            """Execute disjoint Backend || Frontend tasks concurrently with ownership checks."""
             pair_ids = list(state.get("parallel_task_ids") or [])
             if len(pair_ids) != 2:
                 return {"next_action": "end", "error": "Invalid parallel task pair"}
@@ -342,7 +369,9 @@ class FactoryOrchestrator:
             ws_files = workspace.list_files()
             try:
                 prior = await self._load_prior_artifacts(run_id, workspace)
-                agents_and_ctxs: list[tuple[Task, AgentRole, Any, AgentContext, str | None, str | None]] = []
+                agents_and_ctxs: list[
+                    tuple[Task, AgentRole, Any, AgentContext, str | None, str | None]
+                ] = []
                 for t in pair_tasks:
                     role = AgentRole(t.agent_role)
                     agent = self._registry.get(role)
@@ -467,7 +496,10 @@ class FactoryOrchestrator:
 
             await self._commit_workspace(
                 workspace.root,
-                f"{pair_tasks[0].sequence + 1:02d}-{pair_tasks[1].sequence + 1:02d} parallel: backend + frontend",
+                (
+                    f"{pair_tasks[0].sequence + 1:02d}-{pair_tasks[1].sequence + 1:02d} "
+                    "parallel: backend + frontend"
+                ),
             )
             return {"status": RunStatus.RUNNING.value, "error": None}
 
@@ -543,7 +575,11 @@ class FactoryOrchestrator:
                     and latest.created_at is not None
                     and gated_task.finished_at > latest.created_at
                 )
-                if latest.id not in handled and gated_task is not None and not already_reworked_after_decision:
+                if (
+                    latest.id not in handled
+                    and gated_task is not None
+                    and not already_reworked_after_decision
+                ):
                     # Re-run the gated task once with the reviewer's feedback, producing v2+.
                     gated_task.status = TaskStatus.PENDING.value
                     gated_task.result_summary = None
