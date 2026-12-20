@@ -481,6 +481,12 @@ class FrontendAgent(BaseAgent[FrontendOutput]):
             + "\n"
             + prior(ctx, "backend_notes", "Backend Implementation Notes")
             + "\n"
+            + prior(
+                ctx,
+                "api_contract_ts",
+                "Auto-Generated TypeScript API Contract (generated-types.ts — MATCH 1:1)",
+            )
+            + "\n"
             + prior(ctx, "db_contract", "Approved Database Contract (db_contract.json)")
             + "\n"
             + prior(ctx, "vault_manifest", "Pre-Built Vault Assets & Adaptable Slots")

@@ -9,6 +9,7 @@ from factory.agents.backend import BackendAgent
 from factory.agents.base import AgentContext, AgentResult, ArtifactSpec, BaseAgent
 from factory.llm.base import LLMClient, LLMError, LLMUsage
 from factory.schemas.common import AgentRole, ArtifactType
+from factory.tools.contract_sync import verify_typescript_contract
 from factory.tools.photo_manager import localize_static_site_photos
 from factory.tools.static_verifier import auto_heal_static_site, verify_static_site
 from factory.tools.test_runner import TestRunResult, render_test_report, run_workspace_tests
@@ -62,6 +63,26 @@ class QAVerifierAgent(BaseAgent[_UnusedQASchema]):
             auto_heal_static_site(root)
             localize_static_site_photos(root)
             res = run_workspace_tests(root, timeout_seconds=self._timeout_seconds)
+            ts_ok, ts_msg = verify_typescript_contract(root)
+            if not ts_ok:
+                merged_err = f"{res.stderr}\n\n[Contract Sync / TypeScript]\n{ts_msg}".strip()
+                res = TestRunResult(
+                    passed=False,
+                    exit_code=1,
+                    command=f"{res.command} && tsc --noEmit" if res.command else "tsc --noEmit",
+                    stdout=res.stdout,
+                    stderr=merged_err,
+                    duration_seconds=res.duration_seconds,
+                    skipped=False,
+                    verdict="failed",
+                    summary=f"TypeScript contract verification failed: {ts_msg[:120]}",
+                    passed_count=res.passed_count,
+                    failed_count=max(res.failed_count, 1),
+                    error_count=res.error_count,
+                    skipped_count=res.skipped_count,
+                    timed_out=res.timed_out,
+                    isolated=res.isolated,
+                )
             static_check = verify_static_site(root)
             if not static_check.passed:
                 merged_err = (

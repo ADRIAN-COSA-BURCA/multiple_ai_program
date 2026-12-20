@@ -26,9 +26,10 @@ from factory.orchestrator.task_executor import (
     parse_tasks_markdown,
     partition_tasks_for_role,
 )
-from factory.schemas.common import AgentRole, GateDecisionType, RunStatus, TaskStatus
+from factory.schemas.common import AgentRole, ArtifactType, GateDecisionType, RunStatus, TaskStatus
 from factory.tools.approvals import evaluate_gate_policy, load_approval_policy
 from factory.tools.artifacts import ArtifactStore
+from factory.tools.contract_sync import sync_backend_contracts
 from factory.tools.git import GitError, GitTool
 from factory.tools.workspace import WorkspaceTool, resolve_run_workspace_path
 
@@ -291,6 +292,27 @@ class FactoryOrchestrator:
                         path=spec.path,
                         content=spec.content,
                     )
+
+                # Stage E4: Contract-First OpenAPI -> TypeScript Sync after Backend completes
+                if role == AgentRole.BACKEND and settings.contract_sync_enabled:
+                    contract = sync_backend_contracts(workspace)
+                    if contract is not None:
+                        await artifact_store.save(
+                            run_id=run.id,
+                            task_id=None,
+                            name="api_contract_json",
+                            artifact_type=ArtifactType.JSON,
+                            path="docs/openapi_contract.json",
+                            content=contract.openapi_json,
+                        )
+                        await artifact_store.save(
+                            run_id=run.id,
+                            task_id=None,
+                            name="api_contract_ts",
+                            artifact_type=ArtifactType.CODE,
+                            path="frontend/src/api/generated-types.ts",
+                            content=contract.typescript_code,
+                        )
 
                 task.status = TaskStatus.COMPLETED.value
                 task.result_summary = result.summary

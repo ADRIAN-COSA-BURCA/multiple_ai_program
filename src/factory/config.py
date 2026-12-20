@@ -78,11 +78,12 @@ class Settings(BaseSettings):
     adaptive_max_new_profiles_per_run: int = 2
     adaptive_max_workers_per_run: int = 2
 
-    # Enterprise Factory v3.0 — Stage E1 Bounded Workspace Tool Loop & Stage E2 Per-Task Fan-Out
+    # Enterprise Factory v3.0 — Stage E1 Tool Loop, Stage E2 Per-Task, Stage E4 Contract Sync
     agent_tool_loop_enabled: bool = False
     agent_tool_loop_max_turns: int = 8
     per_task_execution_enabled: bool = False
     per_task_max_subtasks: int = 12
+    contract_sync_enabled: bool = True
 
     @property
     def cors_origin_list(self) -> list[str]:
