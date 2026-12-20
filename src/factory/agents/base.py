@@ -1,12 +1,18 @@
 """Core BaseAgent abstraction with structured Pydantic output validation."""
 
 from abc import ABC, abstractmethod
+from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 from factory.llm.base import LLMClient, LLMError, LLMMessage, LLMUsage
 from factory.schemas.common import AgentRole, ArtifactType
+from factory.tools.agent_tools import (
+    TOOL_LOOP_SYSTEM_INSTRUCTIONS,
+    AgentToolGateway,
+    ToolLoopTurn,
+)
 
 
 class ArtifactSpec(BaseModel):
@@ -91,7 +97,8 @@ class BaseAgent[T: BaseModel](ABC):
                     LLMMessage(
                         role="user",
                         content=(
-                            f"Your previous attempt failed validation with this error:\n{last_error}\n"
+                            "Your previous attempt failed validation with this error:\n"
+                            f"{last_error}\n"
                             "Fix this exact issue and return a complete, valid structured response."
                         ),
                     )
@@ -118,3 +125,105 @@ class BaseAgent[T: BaseModel](ABC):
                 last_error = exc
                 continue
         raise last_error or LLMError(f"Agent {self.role.value} produced no result")
+
+    async def run_with_tools(
+        self,
+        ctx: AgentContext,
+        gateway: AgentToolGateway,
+        *,
+        max_turns: int = 8,
+    ) -> AgentResult:
+        """Execute a bounded multi-turn read/search/patch loop through `AgentToolGateway`.
+
+        Provider-agnostic: uses structured `ToolLoopTurn` Pydantic responses across all
+        supported LLM providers and enforces a hard `max_turns` budget.
+        """
+        bounded_turns = max(1, min(max_turns, 20))
+        system_content = f"{self.get_system_prompt(ctx)}\n\n{TOOL_LOOP_SYSTEM_INSTRUCTIONS}"
+        messages: list[LLMMessage] = [
+            LLMMessage(role="system", content=system_content),
+            LLMMessage(role="user", content=self.build_user_prompt(ctx)),
+        ]
+
+        total_prompt = 0
+        total_completion = 0
+        total_cost = Decimal("0.000000")
+        final_summary = ""
+        turns_used = 0
+        terminated_by_budget = True
+
+        for turn_idx in range(1, bounded_turns + 1):
+            turns_used = turn_idx
+            response = await self._llm.generate(
+                messages,
+                response_schema=ToolLoopTurn,
+                temperature=self.temperature,
+                max_tokens=self.max_tokens,
+            )
+            total_prompt += response.usage.prompt_tokens
+            total_completion += response.usage.completion_tokens
+            total_cost += response.usage.estimated_cost_usd
+
+            parsed = response.parsed
+            if not isinstance(parsed, ToolLoopTurn):
+                raise LLMError(
+                    f"Agent {self.role.value} received invalid ToolLoopTurn on turn {turn_idx}"
+                )
+
+            if parsed.action == "final_answer":
+                final_summary = parsed.summary.strip() or (
+                    f"Completed in {turn_idx} turn(s) with "
+                    f"{len(gateway.modified_files)} file(s) modified."
+                )
+                terminated_by_budget = False
+                break
+
+            tool_res = gateway.execute_turn(turn_idx, parsed)
+            messages.append(
+                LLMMessage(
+                    role="assistant",
+                    content=(
+                        f"Called {parsed.tool_name} "
+                        f"(path={parsed.path or parsed.prefix or ''})"
+                    ),
+                )
+            )
+            obs = (
+                f"TOOL RESULT ({tool_res.tool_name}, ok={tool_res.ok}):\n"
+                f"{tool_res.output if tool_res.ok else f'ERROR: {tool_res.error}'}"
+            )
+            if turn_idx == bounded_turns - 1:
+                obs += "\n\nNOTICE: Next turn is your FINAL turn. Return action='final_answer'."
+            messages.append(LLMMessage(role="user", content=obs))
+
+        if terminated_by_budget and not final_summary:
+            final_summary = (
+                f"Stopped at max_turns={bounded_turns} budget with "
+                f"{len(gateway.modified_files)} file(s) modified."
+            )
+
+        artifacts = [
+            ArtifactSpec(
+                name=path,
+                path=path,
+                artifact_type=ArtifactType.CODE,
+                content=content,
+            )
+            for path, content in gateway.modified_files.items()
+        ]
+        return AgentResult(
+            summary=final_summary,
+            artifacts=artifacts,
+            raw_output={
+                "turns_used": turns_used,
+                "max_turns": bounded_turns,
+                "terminated_by_budget": terminated_by_budget,
+                "modified_files": sorted(gateway.modified_files.keys()),
+                "tool_audit": [e.model_dump() for e in gateway.audit_log],
+            },
+            usage=LLMUsage(
+                prompt_tokens=total_prompt,
+                completion_tokens=total_completion,
+                estimated_cost_usd=total_cost,
+            ),
+        )

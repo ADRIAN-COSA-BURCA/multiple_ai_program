@@ -63,7 +63,7 @@ class Settings(BaseSettings):
     smart_approvals_enabled: bool = True
     smart_approvals_require_policy_file: bool = True
 
-    # Phase 4: Optional Multi-User Auth & Backend RBAC (Option A: Admin-Provisioned, Strict Single-Admin)
+    # Phase 4: Optional Multi-User Auth & Backend RBAC (Admin-Provisioned, Single-Admin)
     auth_enabled: bool = False
     auth_session_cookie_name: str = "factory_session"
     auth_session_ttl_hours: int = 168
@@ -77,6 +77,10 @@ class Settings(BaseSettings):
     adaptive_parallel_execution_enabled: bool = False
     adaptive_max_new_profiles_per_run: int = 2
     adaptive_max_workers_per_run: int = 2
+
+    # Enterprise Factory v3.0 — Stage E1 Bounded Workspace Tool Loop
+    agent_tool_loop_enabled: bool = False
+    agent_tool_loop_max_turns: int = 8
 
     @property
     def cors_origin_list(self) -> list[str]:

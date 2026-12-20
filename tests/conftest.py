@@ -22,9 +22,12 @@ from factory.db.session import get_engine, get_session
 
 @pytest.fixture(autouse=True)
 def _default_test_runner_mode(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Default unit tests to local_disposable snapshot runner and auth disabled unless overridden."""
+    """Default unit tests to local_disposable runner and auth/adaptive disabled."""
     monkeypatch.setenv("RUNNER_MODE", "local_disposable")
     monkeypatch.setenv("AUTH_ENABLED", "false")
+    monkeypatch.setenv("ADAPTIVE_AGENTS_ENABLED", "false")
+    monkeypatch.setenv("ADAPTIVE_AGENTS_MODE", "recommend_only")
+    monkeypatch.setenv("ADAPTIVE_PARALLEL_EXECUTION_ENABLED", "false")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
