@@ -253,3 +253,55 @@ class SpecialistMetric(IdMixin, CreatedAtMixin, Base):
         Numeric(12, 6), default=Decimal("0.000000")
     )
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Programme(IdMixin, TimestampMixin, Base):
+    """Multi-stage enterprise delivery programme sharing one workspace repository (Stage E3)."""
+
+    __tablename__ = "programmes"
+    __table_args__ = (MYSQL_TABLE_ARGS,)
+
+    name: Mapped[str] = mapped_column(String(160), index=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    workspace_slug: Mapped[str] = mapped_column(String(120), unique=True, index=True)
+    owner_user_id: Mapped[str | None] = mapped_column(
+        CHAR(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    status: Mapped[str] = mapped_column(String(32), default="draft", index=True)
+    master_plan_md: Mapped[str] = mapped_column(
+        Text().with_variant(mysql.MEDIUMTEXT, "mysql"), default=""
+    )
+
+    stages: Mapped[list["ProgrammeStage"]] = relationship(
+        back_populates="programme",
+        cascade="all, delete-orphan",
+        order_by="ProgrammeStage.stage_number",
+    )
+
+
+class ProgrammeStage(IdMixin, TimestampMixin, Base):
+    """One ordered stage within a Programme, linked to a Run and a 5-gate checklist."""
+
+    __tablename__ = "programme_stages"
+    __table_args__ = (
+        UniqueConstraint("programme_id", "stage_number", name="uq_programme_stage_number"),
+        MYSQL_TABLE_ARGS,
+    )
+
+    programme_id: Mapped[str] = mapped_column(
+        CHAR(36), ForeignKey("programmes.id", ondelete="CASCADE"), index=True
+    )
+    stage_number: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(200))
+    goal: Mapped[str] = mapped_column(Text, default="")
+    expected_outputs_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    gate_checks_json: Mapped[dict[str, bool]] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
+    run_id: Mapped[str | None] = mapped_column(
+        CHAR(36), ForeignKey("runs.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    approved_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    programme: Mapped[Programme] = relationship(back_populates="stages")

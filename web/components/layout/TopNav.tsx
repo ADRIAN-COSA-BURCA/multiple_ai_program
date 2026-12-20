@@ -21,6 +21,7 @@ interface NavItem {
 const USER_NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Home", exact: true },
   { href: "/projects", label: "My Projects" },
+  { href: "/programmes", label: "Programmes" },
   { href: "/databases", label: "Databases" },
   { href: "/inspector", label: "Inspector" },
 ];

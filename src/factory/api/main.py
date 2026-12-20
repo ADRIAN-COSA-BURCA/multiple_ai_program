@@ -16,6 +16,7 @@ from factory.api.routers import (
     fullstack,
     health,
     inspect,
+    programmes,
     runs,
     vault,
 )
@@ -57,6 +58,7 @@ def create_app() -> FastAPI:
     app.include_router(docker_env.router)
     app.include_router(inspect.router)
     app.include_router(runs.router)
+    app.include_router(programmes.router)
     app.include_router(vault.router)
     app.include_router(databases.router)
     app.include_router(fullstack.router)
