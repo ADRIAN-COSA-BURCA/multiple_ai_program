@@ -194,6 +194,7 @@ function buildHeaders(overrides?: LlmOverrides): Record<string, string> {
 async function dbRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
+    credentials: init?.credentials ?? "include",
     cache: "no-store",
   });
   if (!res.ok) {

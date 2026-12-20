@@ -44,7 +44,10 @@ async function parseJsonOrThrow<T>(res: Response): Promise<T> {
 }
 
 export async function getFullStackRegistry(): Promise<FsRegistry> {
-  const res = await fetch(`${API_BASE}/fullstack/registry`, { cache: "no-store" });
+  const res = await fetch(`${API_BASE}/fullstack/registry`, {
+    credentials: "include",
+    cache: "no-store",
+  });
   return parseJsonOrThrow<FsRegistry>(res);
 }
 
@@ -61,6 +64,7 @@ export async function analyzeFullStack(
   const q = provider ? `?provider=${encodeURIComponent(provider)}` : "";
   const res = await fetch(`${API_BASE}/fullstack/analyze${q}`, {
     method: "POST",
+    credentials: "include",
     headers: { "Content-Type": "application/json", ...llmHeaders(overrides) },
     body: JSON.stringify(payload),
   });
@@ -81,6 +85,7 @@ export async function buildFullStack(
   const q = provider ? `?provider=${encodeURIComponent(provider)}` : "";
   const res = await fetch(`${API_BASE}/fullstack/build${q}`, {
     method: "POST",
+    credentials: "include",
     headers: { "Content-Type": "application/json", ...llmHeaders(overrides) },
     body: JSON.stringify(payload),
   });
