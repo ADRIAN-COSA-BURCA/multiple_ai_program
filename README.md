@@ -41,6 +41,9 @@ A local-first, autonomous multi-agent software engineering platform built as a m
 - [x] **Dedicated Database Studio: Phase DB-3 (Database Studio Dashboard, Tabs & Contracts)** — Completed (Dedicated top-level dashboard tab, live prompt analyzer, schema customizer, engine selector, syntax-highlighted editor, `.zip` exporter, and canonical `db_contract.json` ready for Full-Stack Dynamic Web App Mode)
 - [x] **Full Forensic Agent Modernization (P0 / P1 / P2)** — Completed (Least-privilege MySQL verifier, OWASP `AuthAgent` template hardening, `SecurityReviewer` secret-leak guard + rollback + `approvals.py` sync, `BaseAgent` error-feedback retries, cross-provider LLM JSON Schema sanitizer + Anthropic/Ollama vision support, unique `AgentRole`s for all 15 agents; **278/278 tests green**)
 - [x] **Full-Stack Dynamic Web App Mode (Phases FS-1 through FS-5)** — Completed (Dedicated **`Full-Stack Studio`** top-level tab with 6-step configurator, 10 full-stack archetypes, 4 backend stacks [FastAPI, PHP 8.3 PDO, Node 22 TS, Java 21 Spring Boot], live Database Studio project picker + Step 0 inline DB generation, 3 zero-token Full-Stack Vault packs [`js-api-client`, `ui-auth-portal`, `ui-admin-dashboard`], `AuthAgent` ↔ `db_contract.json` reconciliation, `/fullstack` REST API, and turnkey Docker `initdb.d` auto-seeding; **303+ tests green**)
+- [x] **Multi-Workspace Frontend Architecture (Phases 1–3)** — Completed (Monolith decomposition of `page.tsx` into `web/components/runs/*` & `web/components/layout/*`, **`LauncherHub`** on `/`, scoped build routes `/create/static-web`, `/create/dynamic-web`, `/create/backend-api` (`apiOnly` mode), `/create/mobile-app` (`MobileAppComposer`), `/projects`, `/projects/[id]`, `/databases`, `/inspector`, `/refactor`, Admin Control Plane `/admin/master`, `/admin/docker`, `/admin/vault`, `/admin/settings`, centralized `LlmSettingsProvider`, and `runs.workspace_profile` Alembic `0006`)
+- [x] **Multi-User Authentication & Backend RBAC (Phase 4 — Option A, Strict Single-Admin)** — Completed (Opt-in `AUTH_ENABLED=true`, salted **Argon2id** password hashing, 256-bit `HttpOnly` DB-backed sessions + instant revocation, Alembic `0007` [`users`, `user_sessions`, `runs.owner_user_id`], one-time locked `/setup` wizard, `/login`, `/change-password`, Admin-provisioned `/admin/users` console, per-user run ownership isolation, and Admin-only `/docker/*` & mutating `/vault/*` guards)
+- [x] **Adaptive Agent Intelligence Engine (AAIE v2.0 — Stages 1–4)** — Completed (Zero-token canonical capability catalogue & deterministic gap detector across 10 specialist packs + 15 pipeline roles, Alembic `0008` [`specialist_profiles`, `adaptive_decisions`, `specialist_metrics`], declarative dynamic specialist profile factory + 6-point policy/file-scope/anti-injection validator, `BaseAgent` dynamic profile injection, deterministic failure classifier & escalation, `RunInspector` Adaptive Decisions timeline, evidence-based performance metrics with `≥ 3` minimum-sample rule, opt-in safe `Backend || Frontend` parallel execution with disjoint ownership guard, and `/admin/agents` Workforce UI; **17 Next.js routes, 320+ backend tests green**)
 - [ ] **Phase 6D: Redis Job Queue & Qdrant Semantic Search** — Optional scale-up
 
 ---
@@ -785,6 +788,62 @@ Recent updates include major visual polish and component architecture refactorin
 
 ---
 
+## Multi-Workspace Architecture & Admin Control Plane
+
+The Next.js 15 frontend is organized into a clean multi-workspace App Router architecture with shared `SessionProvider` and `LlmSettingsProvider` contexts:
+
+| Route | Workspace | Purpose |
+|---|---|---|
+| `/` | **Launcher Hub** | Live project stats, 4 Build Studio cards, 3 Engineering Tool cards, Recent Projects, and Admin quick links. |
+| `/create/static-web` | **Static Website Studio** | 5-step `ProjectStudio` configurator with live preview & themes (`workspace_profile="static-web"`). |
+| `/create/dynamic-web` | **Full-Stack Studio** | 6-step `FullStackStudio` with Backend stack, DB Studio attachment, Auth/RBAC, Admin CRUD & Docker. |
+| `/create/backend-api` | **Backend API Studio** | `FullStackStudio` in `apiOnly` mode (skips UI/Admin step, auto-tagged `workspace_profile="backend-api"`). |
+| `/create/mobile-app` | **Mobile App Studio** | `MobileAppComposer` targeting Flutter, React Native/Expo, or Android Kotlin/Compose. |
+| `/projects` & `/projects/[id]` | **Projects & Scoped Inspector** | Profile-filterable project list and profile-scoped `RunInspector` (Artifacts, Live Preview, Git Diff, Rollback, Iterate, Adaptive Decisions). |
+| `/databases`, `/inspector`, `/refactor` | **Engineering Tools** | Standalone Database Studio, Code Inspector, and Existing Repo Refactoring workspaces. |
+| `/admin/master`, `/admin/agents`, `/admin/docker`, `/admin/vault`, `/admin/users`, `/admin/settings` | **Admin Control Plane** | Role-guarded (`<RoleGuard allow={["admin"]}>`) operations suite for the unrestricted Master Dashboard, Agent Workforce, Docker Fleet, Asset Vault, Users & RBAC, and Platform Settings. |
+
+---
+
+## Multi-User Authentication & Backend RBAC (Option A)
+
+Optional server-enforced authentication and role-based access control (Alembic `0007`: `users`, `user_sessions`, `runs.owner_user_id`):
+
+- **Feature-Flagged:** Defaults to `AUTH_ENABLED=false` for zero-friction local solo development. Set `AUTH_ENABLED=true` in `.env` and restart `api` to enforce login cookies and RBAC.
+- **Passwords & Sessions:** Salted **Argon2id** (`argon2-cffi`) hashes and 256-bit cryptographically random opaque session tokens (SHA-256 hashed at rest) delivered in `HttpOnly; SameSite=Lax` cookies with instant revocation and sliding-window login rate limiting.
+- **Strict Single-Admin + First-Run Wizard (`/setup`):** When `AUTH_ENABLED=true` and `users` is empty, `/setup` creates the sole Platform Admin and permanently locks (`403`) thereafter. The sole admin cannot be suspended or deleted.
+- **Option A User Provisioning (`/admin/users`):** Invite-only — only the Admin can create standard `user` accounts (with temporary passwords and `must_change_password=true`), suspend/reactivate (revoking sessions immediately), reset passwords, or delete accounts.
+- **Backend RBAC & Ownership:** Standard users only see and manage their own runs (`runs.owner_user_id == me`), while Admin accesses all runs plus `/docker/*`, mutating `/vault/*`, `/auth/users/*`, and `/agents/profiles/*`.
+
+---
+
+## Adaptive Agent Intelligence Engine (AAIE v2.0)
+
+AAIE extends the factory's existing `BaseAgent`, `SpecialistProfile`, and LangGraph `FactoryOrchestrator` with safe, declarative adaptability (Alembic `0008`: `specialist_profiles`, `adaptive_decisions`, `specialist_metrics`):
+
+1. **Zero-Token Capability Catalogue & Gap Detector (Stage 1):** Catalogues all 10 built-in specialist packs and 15 pipeline roles (`GET /agents`, `GET /agents/capabilities`, `POST /agents/match`) with deterministic 0-token matching and explicit gap detection for uncovered domains (Rust, Go, Solidity, C#/.NET, Ruby/Rails, Elixir, Three.js/WebGL, PyTorch/ML, Kubernetes/Terraform, GraphQL Federation).
+2. **Declarative Specialist Profile Factory & Policy Validator (Stage 2):** Drafts versioned declarative specialist manifests (`POST /agents/profiles/draft`) — **never arbitrary executable Python** — validates them against 6 deterministic safety/anti-injection/file-scope checks (`POST /agents/profiles/{id}/validate`), and manages Admin-approved lifecycle transitions (`activate`, `promote`, `suspend`, `retire`). Active dynamic specialists are automatically reused by the matcher.
+3. **Orchestrator Injection, Failure Classification & Decision Timeline (Stage 3):** Injects active dynamic specialist standards into `BaseAgent.get_system_prompt()`, classifies failures deterministically (`POST /agents/classify-failure` — never creating a specialist for missing API keys, runner outages, or rate limits), and surfaces the auditable decision trail via `GET /runs/{run_id}/adaptive-decisions` and `RunInspector`.
+4. **Evidence-Based Performance Metrics & Safe `Backend || Frontend` Parallelism (Stage 4):** Tracks real pass rate, duration, tokens, and cost per specialist (`GET /agents/performance/summary`, requiring `≥ 3` runs before marking a profile `PROVEN`). When `ADAPTIVE_PARALLEL_EXECUTION_ENABLED=true`, `FactoryOrchestrator` runs `Backend` and `Frontend` concurrently via `parallel_spoke` with a strict disjoint file-ownership collision guard.
+
+### Optional `.env` Flags (Auth & AAIE)
+
+```env
+# Multi-User Auth & RBAC (Option A, Strict Single-Admin)
+AUTH_ENABLED=true
+AUTH_SESSION_TTL_HOURS=168
+AUTH_COOKIE_SECURE=false
+
+# Adaptive Agent Intelligence Engine (AAIE v2.0)
+ADAPTIVE_AGENTS_ENABLED=true
+ADAPTIVE_AGENTS_MODE=controlled_auto   # off | recommend_only | controlled_auto
+ADAPTIVE_PARALLEL_EXECUTION_ENABLED=true
+ADAPTIVE_MAX_NEW_PROFILES_PER_RUN=2
+ADAPTIVE_MAX_WORKERS_PER_RUN=2
+```
+
+---
+
 ## Later Roadmap
 
 - **Phase 6D: Optional Scale-Up**: Redis job queue and Qdrant semantic codebase search for massive multi-million LOC enterprise repositories.
@@ -820,10 +879,10 @@ docker compose exec web npm run typecheck           # tsc --noEmit (0 errors)
 
 | Service | Container Name | Host Port / URL | Internal Port | Description |
 |---|---|---|---|---|
-| **Web UI** | `ai-factory-web-1` | http://localhost:3000 | `3000` | Next.js 15 dashboard, Project Studio, Database Studio, Live Preview, Diff Viewer |
-| **API Gateway** | `ai-factory-api-1` | http://localhost:8000 (docs: `/docs`) | `8000` | FastAPI modular monolith, LangGraph orchestrator, `/runs`, `/databases`, `/vault` |
+| **Web UI** | `ai-factory-web-1` | http://localhost:3000 | `3000` | Next.js 15 multi-workspace platform (Launcher Hub, Studios, Projects, Admin Control Plane, Agent Workforce) |
+| **API Gateway** | `ai-factory-api-1` | http://localhost:8000 (docs: `/docs`) | `8000` | FastAPI modular monolith, LangGraph orchestrator, `/auth`, `/agents`, `/runs`, `/fullstack`, `/databases`, `/vault`, `/docker` |
 | **Isolated Runner**| `ai-factory-runner-1`| *Internal network only* | `8090` | Hardened disposable multi-language test runner |
-| **MySQL DB** | `ai-factory-mysql-1` | `localhost:3307` | `3306` | MySQL 8.4 database (`runs`, `tasks`, `artifacts`, `gates`, live verification) |
+| **MySQL DB** | `ai-factory-mysql-1` | `localhost:3307` | `3306` | MySQL 8.4 database (`runs`, `tasks`, `artifacts`, `gate_decisions`, `vault_entries`, `users`, `user_sessions`, `specialist_profiles`, `adaptive_decisions`, `specialist_metrics`) |
 
 ## Engineering & Security Notes
 
