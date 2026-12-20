@@ -178,6 +178,25 @@ export function draftAgentProfile(
   });
 }
 
+export interface AdaptiveDecisionItem {
+  id: string;
+  run_id: string;
+  task_id: string | null;
+  decision_type: string;
+  diagnosis_category: string;
+  matched_candidates_json: MatchedCandidate[];
+  selected_profile_key: string | null;
+  failure_category: string | null;
+  reason: string;
+  created_at: string;
+}
+
+export function getRunAdaptiveDecisions(runId: string): Promise<AdaptiveDecisionItem[]> {
+  return agentsRequest<AdaptiveDecisionItem[]>(
+    `/runs/${encodeURIComponent(runId)}/adaptive-decisions`
+  );
+}
+
 export function runProfileLifecycleAction(
   profileId: string,
   action: "validate" | "activate" | "promote" | "suspend" | "retire"

@@ -13,8 +13,11 @@ from factory.adaptive import (
     CapabilityMatchResult,
     CapabilityProfileDetail,
     CapabilityProfileSummary,
+    FailureClassification,
+    FailureClassifyRequest,
     ProfileDraftRequest,
     TaskMatchRequest,
+    classify_failure,
     draft_specialist_profile,
     get_profile_detail_with_db,
     list_capability_profiles_with_db,
@@ -92,6 +95,17 @@ async def match_agent_capabilities(
 ) -> CapabilityMatchResult:
     """Run zero-token deterministic capability matching across built-in + active dynamic profiles."""
     return await match_task_capabilities_with_db(session, payload)
+
+
+@router.post("/classify-failure", response_model=FailureClassification)
+async def classify_failure_endpoint(payload: FailureClassifyRequest) -> FailureClassification:
+    """Classify a task failure deterministically (0 tokens) and return a bounded escalation action."""
+    return classify_failure(
+        payload.error_message,
+        prompt=payload.prompt,
+        files=payload.files,
+        workspace_profile=payload.workspace_profile,
+    )
 
 
 # ---------------------------------------------------------------------------

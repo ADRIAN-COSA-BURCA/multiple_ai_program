@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import time
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +10,11 @@ from langgraph.graph import END, START, StateGraph
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from factory.adaptive.runtime import (
+    record_failure_diagnosis,
+    record_task_metric,
+    resolve_adaptive_context,
+)
 from factory.agents.base import AgentContext
 from factory.agents.registry import AgentRegistry
 from factory.config import get_settings
@@ -184,6 +190,12 @@ class FactoryOrchestrator:
             task.started_at = utcnow()
             await self._session.commit()
 
+            t0 = time.monotonic()
+            selected_profile_id: str | None = None
+            selected_profile_key: str | None = None
+            settings = get_settings()
+            ws_files: list[str] = []
+
             try:
                 role = AgentRole(task.agent_role)
                 agent = self._registry.get(role)
@@ -197,6 +209,18 @@ class FactoryOrchestrator:
                         and latest_gd.decision == GateDecisionType.CHANGES_REQUESTED.value
                     ):
                         feedback = latest_gd.comment or "Please revise and improve the output."
+
+                extra_specialist_instructions: str | None = None
+                if settings.adaptive_agents_enabled and settings.adaptive_agents_mode != "off":
+                    ws_files = workspace.list_files()
+                    (
+                        extra_specialist_instructions,
+                        selected_profile_id,
+                        selected_profile_key,
+                    ) = await resolve_adaptive_context(
+                        self._session, settings, run, task, role, ws_files
+                    )
+
                 ctx = AgentContext(
                     run_id=run.id,
                     task_id=task.id,
@@ -207,6 +231,7 @@ class FactoryOrchestrator:
                     prior_artifacts=prior,
                     workspace_root=str(workspace.root),
                     reviewer_feedback=feedback,
+                    extra_specialist_instructions=extra_specialist_instructions,
                 )
                 result = await agent.run(ctx)
 
@@ -231,6 +256,19 @@ class FactoryOrchestrator:
                 run.prompt_tokens += result.usage.prompt_tokens
                 run.completion_tokens += result.usage.completion_tokens
                 run.estimated_cost_usd += result.usage.estimated_cost_usd
+                if settings.adaptive_agents_enabled and settings.adaptive_agents_mode != "off":
+                    await record_task_metric(
+                        self._session,
+                        run_id=run.id,
+                        task_id=task.id,
+                        profile_id=selected_profile_id,
+                        profile_key=selected_profile_key or f"role:{role.value}",
+                        verified_passed=True,
+                        prompt_tokens=result.usage.prompt_tokens,
+                        completion_tokens=result.usage.completion_tokens,
+                        estimated_cost_usd=result.usage.estimated_cost_usd,
+                        duration_ms=int((time.monotonic() - t0) * 1000),
+                    )
                 commit_message = f"{task.sequence + 1:02d} {role.value}: {task.title}"
                 await self._session.commit()
             except Exception as exc:
@@ -245,6 +283,14 @@ class FactoryOrchestrator:
                     failed_task.result_summary = f"{type(exc).__name__}: {exc}"
                     failed_task.finished_at = utcnow()
                 failed_run.status = RunStatus.FAILED.value
+                if settings.adaptive_agents_enabled and settings.adaptive_agents_mode != "off":
+                    await record_failure_diagnosis(
+                        self._session,
+                        run=failed_run,
+                        task_id=task_id,
+                        error_message=f"{type(exc).__name__}: {exc}",
+                        workspace_files=ws_files,
+                    )
                 await self._session.commit()
                 return {
                     "next_action": "end",

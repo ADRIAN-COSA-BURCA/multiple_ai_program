@@ -16,6 +16,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
+from factory.adaptive.runtime import AdaptiveDecisionRead
 from factory.agents import AgentContext, PromptAnalystAgent
 from factory.api.deps import (
     assert_run_access,
@@ -24,7 +25,7 @@ from factory.api.deps import (
     get_session_factory,
 )
 from factory.config import Settings, get_settings
-from factory.db.models import Artifact, GateDecision, Run, Task, User
+from factory.db.models import AdaptiveDecision, Artifact, GateDecision, Run, Task, User
 from factory.db.session import get_session
 from factory.ingestion import IGNORED_DIRS, is_git_url, render_repo_map, scan_repository
 from factory.llm import LLMClient
@@ -441,6 +442,36 @@ async def list_run_files(
         files=files_out,
         truncated=truncated,
     )
+
+
+@router.get("/{run_id}/adaptive-decisions", response_model=list[AdaptiveDecisionRead])
+async def list_run_adaptive_decisions(
+    run_id: UUID,
+    session: SessionDep,
+) -> list[AdaptiveDecisionRead]:
+    """Return the auditable AAIE adaptive decisions & failure diagnoses recorded for a run."""
+    await _get_run_or_404(session, run_id)
+    stmt = (
+        select(AdaptiveDecision)
+        .where(AdaptiveDecision.run_id == str(run_id))
+        .order_by(AdaptiveDecision.created_at.asc())
+    )
+    rows = list((await session.execute(stmt)).scalars().all())
+    return [
+        AdaptiveDecisionRead(
+            id=r.id,
+            run_id=r.run_id,
+            task_id=r.task_id,
+            decision_type=r.decision_type,
+            diagnosis_category=r.diagnosis_category,
+            matched_candidates_json=list(r.matched_candidates_json or []),
+            selected_profile_key=r.selected_profile_key,
+            failure_category=r.failure_category,
+            reason=r.reason,
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
 
 
 @router.get("/{run_id}", response_model=RunDetailRead)

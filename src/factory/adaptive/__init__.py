@@ -11,6 +11,11 @@ from factory.adaptive.catalogue import (
     list_capability_profiles,
     list_capability_profiles_with_db,
 )
+from factory.adaptive.failures import (
+    FailureClassification,
+    FailureClassifyRequest,
+    classify_failure,
+)
 from factory.adaptive.factory import (
     draft_specialist_profile,
     record_to_detail,
@@ -18,6 +23,12 @@ from factory.adaptive.factory import (
     validate_profile_record,
 )
 from factory.adaptive.matcher import match_task_capabilities, match_task_capabilities_with_db
+from factory.adaptive.runtime import (
+    AdaptiveDecisionRead,
+    record_failure_diagnosis,
+    record_task_metric,
+    resolve_adaptive_context,
+)
 from factory.adaptive.schemas import (
     AdaptiveConfigRead,
     CapabilityCatalogueResponse,

@@ -24,6 +24,7 @@ import {
 } from "@/lib/api";
 import { useLlmSettings } from "@/lib/llm-context";
 import type { RunViewConfig } from "@/lib/workspace-profiles";
+import { AdaptiveDecisionsCard } from "./AdaptiveDecisionsCard";
 import { ArtifactsPanel } from "./ArtifactsPanel";
 import { GateApprovalBanner } from "./GateApprovalBanner";
 import { GitDiffPanel } from "./GitDiffPanel";
@@ -511,6 +512,11 @@ export function RunInspector({
         busy={busy}
         allowRollback={showCheckpointsTab}
         onRollback={(taskId, title, step) => void handleRollbackToTask(taskId, title, step)}
+      />
+
+      <AdaptiveDecisionsCard
+        runId={detail.id}
+        revisionKey={`${detail.tasks.length}-${detail.status}`}
       />
 
       {visibleTabs.length > 0 && effectiveTab && (
