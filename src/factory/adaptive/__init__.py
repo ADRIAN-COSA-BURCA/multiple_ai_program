@@ -23,6 +23,12 @@ from factory.adaptive.factory import (
     validate_profile_record,
 )
 from factory.adaptive.matcher import match_task_capabilities, match_task_capabilities_with_db
+from factory.adaptive.metrics import (
+    MIN_EVIDENCE_SAMPLES,
+    ProfilePerformanceSummary,
+    get_profile_performance,
+    list_all_performance_summaries,
+)
 from factory.adaptive.runtime import (
     AdaptiveDecisionRead,
     record_failure_diagnosis,

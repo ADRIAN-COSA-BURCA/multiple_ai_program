@@ -191,6 +191,24 @@ export interface AdaptiveDecisionItem {
   created_at: string;
 }
 
+export interface ProfilePerformanceSummary {
+  profile_key: string;
+  sample_count: number;
+  passed_count: number;
+  sufficient_evidence: boolean;
+  evidence_label: "insufficient_evidence" | "proven" | "needs_review";
+  verified_pass_rate: number | null;
+  avg_duration_ms: number;
+  total_prompt_tokens: number;
+  total_completion_tokens: number;
+  total_cost_usd: string;
+  cost_per_success_usd: string | null;
+}
+
+export function getAgentPerformanceSummary(): Promise<ProfilePerformanceSummary[]> {
+  return agentsRequest<ProfilePerformanceSummary[]>("/agents/performance/summary");
+}
+
 export function getRunAdaptiveDecisions(runId: string): Promise<AdaptiveDecisionItem[]> {
   return agentsRequest<AdaptiveDecisionItem[]>(
     `/runs/${encodeURIComponent(runId)}/adaptive-decisions`

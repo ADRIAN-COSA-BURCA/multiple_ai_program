@@ -6,6 +6,7 @@ import { LlmSettingsBar } from "@/components/layout/LlmSettingsBar";
 import { TopNav } from "@/components/layout/TopNav";
 import {
   draftAgentProfile,
+  getAgentPerformanceSummary,
   getAgentProfileDetail,
   getCapabilityCatalogue,
   listAgentProfiles,
@@ -15,6 +16,7 @@ import {
   type CapabilityMatchResult,
   type CapabilityProfileDetail,
   type CapabilityProfileSummary,
+  type ProfilePerformanceSummary,
 } from "@/lib/agents-api";
 import { useLlmSettings } from "@/lib/llm-context";
 
@@ -56,6 +58,7 @@ export default function AdminAgentsPage() {
 
   const [catalogue, setCatalogue] = useState<CapabilityCatalogueResponse | null>(null);
   const [profiles, setProfiles] = useState<CapabilityProfileSummary[]>([]);
+  const [performance, setPerformance] = useState<ProfilePerformanceSummary[]>([]);
   const [selectedDetail, setSelectedDetail] = useState<CapabilityProfileDetail | null>(null);
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [domainFilter, setDomainFilter] = useState<string>("all");
@@ -75,9 +78,14 @@ export default function AdminAgentsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [cat, list] = await Promise.all([getCapabilityCatalogue(), listAgentProfiles()]);
+      const [cat, list, perf] = await Promise.all([
+        getCapabilityCatalogue(),
+        listAgentProfiles(),
+        getAgentPerformanceSummary(),
+      ]);
       setCatalogue(cat);
       setProfiles(list);
+      setPerformance(perf);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load agent workforce catalogue.");
     } finally {
@@ -246,6 +254,14 @@ export default function AdminAgentsPage() {
               </div>
               <strong style={{ fontSize: 15 }}>
                 {catalogue.config.enabled ? catalogue.config.mode.toUpperCase() : "OFF (Safe Default)"}
+              </strong>
+            </div>
+            <div className="card">
+              <div className="muted" style={{ fontSize: 12 }}>
+                Parallel Backend || Frontend
+              </div>
+              <strong style={{ fontSize: 15 }}>
+                {catalogue.config.parallel_execution_enabled ? "ENABLED" : "OFF (Sequential)"}
               </strong>
             </div>
           </section>
@@ -631,6 +647,59 @@ export default function AdminAgentsPage() {
             )}
           </section>
         )}
+
+        {/* Verified Performance Evidence (AAIE Stage 4) */}
+        <section className="card stack" style={{ gap: 10 }}>
+          <div>
+            <h3 style={{ margin: 0 }}>Verified Performance Evidence ({performance.length})</h3>
+            <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+              Objective task metrics recorded when <code>ADAPTIVE_AGENTS_ENABLED=true</code>.
+              Profiles with fewer than 3 observations are labelled <code>insufficient_evidence</code>.
+            </div>
+          </div>
+
+          {performance.length === 0 ? (
+            <div className="muted" style={{ fontSize: 13 }}>
+              No specialist outcome metrics recorded yet. Enable <code>ADAPTIVE_AGENTS_ENABLED=true</code>{" "}
+              in <code>.env</code> and run a project to collect verified evidence.
+            </div>
+          ) : (
+            <div className="stack" style={{ gap: 8 }}>
+              {performance.map((m) => (
+                <div key={m.profile_key} className="task-row space-between" style={{ flexWrap: "wrap", gap: 8 }}>
+                  <div>
+                    <div className="row" style={{ gap: 8, alignItems: "center" }}>
+                      <strong>{m.profile_key}</strong>
+                      <span
+                        className={`badge ${
+                          m.evidence_label === "proven"
+                            ? "passed"
+                            : m.evidence_label === "needs_review"
+                            ? "failed"
+                            : "not_run"
+                        }`}
+                      >
+                        {m.evidence_label.replace(/_/g, " ").toUpperCase()}
+                      </span>
+                    </div>
+                    <div className="muted" style={{ fontSize: 12, marginTop: 3 }}>
+                      Samples: {m.sample_count} ({m.passed_count} passed) · Avg:{" "}
+                      {m.avg_duration_ms}ms · Tokens:{" "}
+                      {(m.total_prompt_tokens + m.total_completion_tokens).toLocaleString()} · Total
+                      Cost: ${m.total_cost_usd}
+                    </div>
+                  </div>
+                  <div className="muted" style={{ fontSize: 12.5 }}>
+                    {m.sufficient_evidence && m.verified_pass_rate !== null
+                      ? `Pass rate: ${Math.round(m.verified_pass_rate * 100)}%`
+                      : "Need ≥ 3 runs"}
+                    {m.cost_per_success_usd ? ` · $${m.cost_per_success_usd}/pass` : ""}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       </AdminShell>
     </>
   );

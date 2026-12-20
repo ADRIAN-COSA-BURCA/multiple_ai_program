@@ -19,7 +19,7 @@ from factory.agents.base import AgentContext
 from factory.agents.registry import AgentRegistry
 from factory.config import get_settings
 from factory.db.base import utcnow
-from factory.db.models import Artifact, GateDecision, Run, Task
+from factory.db.models import AdaptiveDecision, Artifact, GateDecision, Run, Task
 from factory.orchestrator.state import OrchestratorState, TaskStep
 from factory.schemas.common import AgentRole, GateDecisionType, RunStatus, TaskStatus
 from factory.tools.approvals import evaluate_gate_policy, load_approval_policy
@@ -154,12 +154,31 @@ class FactoryOrchestrator:
                         "status": run.status,
                     }
 
-            # 2. Pick the next pending task in sequence order.
-            next_task = next((t for t in tasks if t.status == TaskStatus.PENDING.value), None)
-            if next_task is not None:
+            # 2. Pick the next pending task (or safe Backend || Frontend parallel pair if enabled).
+            pending_tasks = [t for t in tasks if t.status == TaskStatus.PENDING.value]
+            if pending_tasks:
+                settings = get_settings()
+                if (
+                    settings.adaptive_parallel_execution_enabled
+                    and settings.adaptive_max_workers_per_run >= 2
+                    and len(pending_tasks) >= 2
+                    and pending_tasks[0].agent_role == AgentRole.BACKEND.value
+                    and pending_tasks[1].agent_role == AgentRole.FRONTEND.value
+                    and pending_tasks[0].sequence not in gate_by_seq
+                ):
+                    return {
+                        "next_action": "parallel_spoke",
+                        "current_task_id": pending_tasks[0].id,
+                        "parallel_task_ids": [pending_tasks[0].id, pending_tasks[1].id],
+                        "pending_gate_name": None,
+                        "completed_task_ids": completed_ids,
+                        "status": RunStatus.RUNNING.value,
+                    }
+                next_task = pending_tasks[0]
                 return {
                     "next_action": "spoke",
                     "current_task_id": next_task.id,
+                    "parallel_task_ids": [],
                     "pending_gate_name": None,
                     "completed_task_ids": completed_ids,
                     "status": RunStatus.RUNNING.value,
@@ -301,6 +320,157 @@ class FactoryOrchestrator:
             await self._commit_workspace(workspace.root, commit_message)
             return {"status": RunStatus.RUNNING.value, "error": None}
 
+        async def parallel_spoke_node(state: OrchestratorState) -> dict[str, Any]:
+            """Execute disjoint Backend || Frontend tasks concurrently with strict ownership checks."""
+            pair_ids = list(state.get("parallel_task_ids") or [])
+            if len(pair_ids) != 2:
+                return {"next_action": "end", "error": "Invalid parallel task pair"}
+
+            run = await self._get_run(run_id)
+            pair_tasks: list[Task] = []
+            for tid in pair_ids:
+                t = await self._session.get(Task, tid)
+                if t is None:
+                    return {"next_action": "end", "error": f"Task not found: {tid}"}
+                t.status = TaskStatus.RUNNING.value
+                t.started_at = utcnow()
+                pair_tasks.append(t)
+            await self._session.commit()
+
+            t0 = time.monotonic()
+            settings = get_settings()
+            ws_files = workspace.list_files()
+            try:
+                prior = await self._load_prior_artifacts(run_id, workspace)
+                agents_and_ctxs: list[tuple[Task, AgentRole, Any, AgentContext, str | None, str | None]] = []
+                for t in pair_tasks:
+                    role = AgentRole(t.agent_role)
+                    agent = self._registry.get(role)
+                    extra_instr: str | None = None
+                    prof_id: str | None = None
+                    prof_key: str | None = None
+                    if settings.adaptive_agents_enabled and settings.adaptive_agents_mode != "off":
+                        extra_instr, prof_id, prof_key = await resolve_adaptive_context(
+                            self._session, settings, run, t, role, ws_files
+                        )
+                    ctx = AgentContext(
+                        run_id=run.id,
+                        task_id=t.id,
+                        project_name=run.project_name,
+                        prompt=run.prompt,
+                        task_title=t.title,
+                        task_description=t.description,
+                        prior_artifacts=prior,
+                        workspace_root=str(workspace.root),
+                        extra_specialist_instructions=extra_instr,
+                    )
+                    agents_and_ctxs.append((t, role, agent, ctx, prof_id, prof_key))
+
+                # Run pure async LLM calls concurrently (zero concurrent DB session access!)
+                results = await asyncio.gather(
+                    *(agent.run(ctx) for _, _, agent, ctx, _, _ in agents_and_ctxs),
+                    return_exceptions=True,
+                )
+                for res in results:
+                    if isinstance(res, BaseException):
+                        raise res
+
+                # Enforce strict disjoint file ownership between parallel workers before writing
+                seen_paths: dict[str, str] = {}
+                for (_, role, _, _, _, _), res in zip(agents_and_ctxs, results, strict=True):
+                    for spec in res.artifacts:
+                        norm = _norm_path(spec.path)
+                        if norm in seen_paths and seen_paths[norm] != role.value:
+                            raise OwnershipError(
+                                f"Parallel collision: '{role.value}' and '{seen_paths[norm]}' "
+                                f"both attempted to write '{spec.path}'"
+                            )
+                        seen_paths[norm] = role.value
+
+                elapsed_ms = int((time.monotonic() - t0) * 1000)
+                for (t, role, _, _, prof_id, prof_key), res in zip(
+                    agents_and_ctxs, results, strict=True
+                ):
+                    await self._assert_no_foreign_overwrite(run.id, role, res.artifacts)
+                    for spec in res.artifacts:
+                        await artifact_store.save(
+                            run_id=run.id,
+                            task_id=t.id,
+                            name=spec.name,
+                            artifact_type=spec.artifact_type,
+                            path=spec.path,
+                            content=spec.content,
+                        )
+                    t.status = TaskStatus.COMPLETED.value
+                    t.result_summary = res.summary
+                    t.prompt_tokens += res.usage.prompt_tokens
+                    t.completion_tokens += res.usage.completion_tokens
+                    t.estimated_cost_usd += res.usage.estimated_cost_usd
+                    t.finished_at = utcnow()
+                    run.prompt_tokens += res.usage.prompt_tokens
+                    run.completion_tokens += res.usage.completion_tokens
+                    run.estimated_cost_usd += res.usage.estimated_cost_usd
+                    if settings.adaptive_agents_enabled and settings.adaptive_agents_mode != "off":
+                        await record_task_metric(
+                            self._session,
+                            run_id=run.id,
+                            task_id=t.id,
+                            profile_id=prof_id,
+                            profile_key=prof_key or f"role:{role.value}",
+                            verified_passed=True,
+                            prompt_tokens=res.usage.prompt_tokens,
+                            completion_tokens=res.usage.completion_tokens,
+                            estimated_cost_usd=res.usage.estimated_cost_usd,
+                            duration_ms=elapsed_ms,
+                        )
+
+                self._session.add(
+                    AdaptiveDecision(
+                        run_id=run.id,
+                        task_id=pair_tasks[0].id,
+                        decision_type="parallel_execution",
+                        diagnosis_category="covered",
+                        matched_candidates_json=[],
+                        selected_profile_key="backend+frontend",
+                        reason=(
+                            f"Executed Backend || Frontend concurrently in {elapsed_ms}ms "
+                            f"with verified disjoint file ownership ({len(seen_paths)} files)."
+                        ),
+                    )
+                )
+                await self._session.commit()
+            except Exception as exc:
+                logger.exception("Parallel tasks %s failed", pair_ids)
+                await self._session.rollback()
+                failed_run = await self._get_run(run_id)
+                for tid in pair_ids:
+                    ft = await self._session.get(Task, tid)
+                    if ft is not None and ft.status != TaskStatus.COMPLETED.value:
+                        ft.status = TaskStatus.FAILED.value
+                        ft.result_summary = f"{type(exc).__name__}: {exc}"
+                        ft.finished_at = utcnow()
+                failed_run.status = RunStatus.FAILED.value
+                if settings.adaptive_agents_enabled and settings.adaptive_agents_mode != "off":
+                    await record_failure_diagnosis(
+                        self._session,
+                        run=failed_run,
+                        task_id=pair_ids[0],
+                        error_message=f"{type(exc).__name__}: {exc}",
+                        workspace_files=ws_files,
+                    )
+                await self._session.commit()
+                return {
+                    "next_action": "end",
+                    "status": RunStatus.FAILED.value,
+                    "error": str(exc),
+                }
+
+            await self._commit_workspace(
+                workspace.root,
+                f"{pair_tasks[0].sequence + 1:02d}-{pair_tasks[1].sequence + 1:02d} parallel: backend + frontend",
+            )
+            return {"status": RunStatus.RUNNING.value, "error": None}
+
         async def gate_check_node(state: OrchestratorState) -> dict[str, Any]:
             run = await self._get_run(run_id)
             gate_name = state.get("pending_gate_name") or ""
@@ -405,6 +575,8 @@ class FactoryOrchestrator:
             action = state.get("next_action", "end")
             if action == "spoke":
                 return "spoke"
+            if action == "parallel_spoke":
+                return "parallel_spoke"
             if action == "gate_check":
                 return "gate_check"
             return END
@@ -422,15 +594,22 @@ class FactoryOrchestrator:
         builder = StateGraph(OrchestratorState)
         builder.add_node("hub", hub_node)
         builder.add_node("spoke", spoke_node)
+        builder.add_node("parallel_spoke", parallel_spoke_node)
         builder.add_node("gate_check", gate_check_node)
 
         builder.add_edge(START, "hub")
         builder.add_conditional_edges(
             "hub",
             route_from_hub,
-            {"spoke": "spoke", "gate_check": "gate_check", END: END},
+            {
+                "spoke": "spoke",
+                "parallel_spoke": "parallel_spoke",
+                "gate_check": "gate_check",
+                END: END,
+            },
         )
         builder.add_conditional_edges("spoke", route_from_spoke, {"hub": "hub", END: END})
+        builder.add_conditional_edges("parallel_spoke", route_from_spoke, {"hub": "hub", END: END})
         builder.add_conditional_edges("gate_check", route_from_gate, {"hub": "hub", END: END})
 
         graph = builder.compile()

@@ -16,13 +16,14 @@ class TaskStep:
     gate_after: str | None = None
 
 
-NextAction = Literal["spoke", "gate_check", "end"]
+NextAction = Literal["spoke", "parallel_spoke", "gate_check", "end"]
 
 
 class OrchestratorState(TypedDict, total=False):
     run_id: str
     next_action: NextAction
     current_task_id: str | None
+    parallel_task_ids: list[str]
     pending_gate_name: str | None
     status: str
     completed_task_ids: list[str]

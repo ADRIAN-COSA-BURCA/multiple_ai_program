@@ -16,10 +16,13 @@ from factory.adaptive import (
     FailureClassification,
     FailureClassifyRequest,
     ProfileDraftRequest,
+    ProfilePerformanceSummary,
     TaskMatchRequest,
     classify_failure,
     draft_specialist_profile,
     get_profile_detail_with_db,
+    get_profile_performance,
+    list_all_performance_summaries,
     list_capability_profiles_with_db,
     match_task_capabilities_with_db,
     record_to_detail,
@@ -197,6 +200,21 @@ async def retire_profile_endpoint(
         session, profile_id, "retire", actor=_actor_label(admin)
     )
     return record_to_detail(rec)
+
+
+@router.get("/performance/summary", response_model=list[ProfilePerformanceSummary])
+async def get_performance_summary(session: SessionDep) -> list[ProfilePerformanceSummary]:
+    """Return evidence-based performance summaries across all measured specialist profiles."""
+    return await list_all_performance_summaries(session)
+
+
+@router.get("/performance/{profile_key}", response_model=ProfilePerformanceSummary)
+async def get_single_profile_performance(
+    profile_key: str,
+    session: SessionDep,
+) -> ProfilePerformanceSummary:
+    """Return evidence-based performance summary for one specialist profile_key."""
+    return await get_profile_performance(session, profile_key)
 
 
 @router.get("/{profile_key:path}", response_model=CapabilityProfileDetail)
