@@ -8,7 +8,17 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from factory import __version__
-from factory.api.routers import auth, databases, docker_env, fullstack, health, inspect, runs, vault
+from factory.api.routers import (
+    agents,
+    auth,
+    databases,
+    docker_env,
+    fullstack,
+    health,
+    inspect,
+    runs,
+    vault,
+)
 from factory.auth import bootstrap_admin_if_configured
 from factory.config import get_settings
 from factory.db.session import get_engine, get_sessionmaker
@@ -43,6 +53,7 @@ def create_app() -> FastAPI:
     )
     app.include_router(health.router)
     app.include_router(auth.router)
+    app.include_router(agents.router)
     app.include_router(docker_env.router)
     app.include_router(inspect.router)
     app.include_router(runs.router)

@@ -71,6 +71,13 @@ class Settings(BaseSettings):
     bootstrap_admin_email: str | None = None
     bootstrap_admin_password: str | None = None
 
+    # Adaptive Agent Intelligence Engine (AAIE v2.0) — feature-flagged & conservative defaults
+    adaptive_agents_enabled: bool = False
+    adaptive_agents_mode: Literal["off", "recommend_only", "controlled_auto"] = "recommend_only"
+    adaptive_parallel_execution_enabled: bool = False
+    adaptive_max_new_profiles_per_run: int = 2
+    adaptive_max_workers_per_run: int = 2
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

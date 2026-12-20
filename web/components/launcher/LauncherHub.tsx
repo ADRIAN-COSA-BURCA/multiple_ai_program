@@ -217,6 +217,9 @@ export function LauncherHub() {
               </div>
             </div>
             <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+              <Link href="/admin/agents" className="btn-link secondary">
+                🤖 Agent Workforce
+              </Link>
               <Link href="/admin/docker" className="btn-link secondary">
                 🐳 Docker Fleet
               </Link>

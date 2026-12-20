@@ -21,6 +21,7 @@ interface AdminNavItem {
 
 const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { href: "/admin/master", label: "Master Control", icon: "🛡️" },
+  { href: "/admin/agents", label: "Agent Workforce", icon: "🤖" },
   { href: "/admin/docker", label: "Docker Fleet", icon: "🐳" },
   { href: "/admin/vault", label: "Asset Vault", icon: "📦" },
   { href: "/admin/users", label: "Users & RBAC", icon: "👥" },
