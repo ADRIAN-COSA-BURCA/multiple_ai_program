@@ -1,21 +1,26 @@
-"""Stage E3 — Multi-Stage Enterprise Programme Mode API router."""
+"""Stage E3 + Upgrade K1 — Autonomous Multi-Stage Enterprise Programme Mode API."""
 
 from __future__ import annotations
 
+import logging
 import re
 import uuid
+from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
-from factory.api.deps import get_current_user
+from factory.api.deps import get_current_user, get_llm_client, get_session_factory
+from factory.config import Settings, get_settings
 from factory.db.base import utcnow
-from factory.db.models import Programme, ProgrammeStage, Run, User
+from factory.db.models import Artifact, Programme, ProgrammeStage, Run, Task, User
 from factory.db.session import get_session
-from factory.schemas.common import RunMode, RunStatus
+from factory.llm.base import LLMClient
+from factory.pipelines import execute_run
+from factory.schemas.common import AgentRole, RunMode, RunStatus, TaskStatus
 from factory.schemas.programme import (
     DEFAULT_GATE_CHECKS,
     ParsePlanRequest,
@@ -29,7 +34,12 @@ from factory.schemas.programme import (
     StageDraft,
     StageLaunchRequest,
     StageLaunchResponse,
+    StageRollbackResponse,
 )
+from factory.tools.git import GitError, GitTool
+from factory.tools.workspace import resolve_run_workspace_path
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/programmes", tags=["programmes"])
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -42,9 +52,21 @@ _STAGE_HEADING_RE = re.compile(
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
 
+def _stage_tag_name(stage_number: int) -> str:
+    return f"stage-{stage_number:02d}"
+
+
 def _make_workspace_slug(name: str) -> str:
     base = _SLUG_RE.sub("-", name.lower()).strip("-")[:48] or "programme"
     return f"prog-{uuid.uuid4().hex[:8]}-{base}"
+
+
+def _programme_workspace_path(settings: Settings, prog: Programme) -> Path:
+    return resolve_run_workspace_path(
+        Path(settings.workspaces_dir),
+        prog.id,
+        target_dir=f"programmes/{prog.workspace_slug}",
+    )
 
 
 def parse_stages_markdown(markdown: str) -> list[StageDraft]:
@@ -90,9 +112,7 @@ def parse_stages_markdown(markdown: str) -> list[StageDraft]:
 
 
 def _assert_can_access(programme: Programme, current_user: User | None) -> None:
-    if current_user is None:
-        return
-    if current_user.role == "admin":
+    if current_user is None or current_user.role == "admin":
         return
     if programme.owner_user_id and programme.owner_user_id != current_user.id:
         raise HTTPException(
@@ -101,10 +121,74 @@ def _assert_can_access(programme: Programme, current_user: User | None) -> None:
         )
 
 
+async def _compute_run_gate_evidence(
+    session: AsyncSession, run_id: str
+) -> tuple[dict[str, bool], dict[str, str]]:
+    """Derive 4/5 automated gate checks + human-readable evidence from a Run's tasks & artifacts."""
+    tasks = list((await session.scalars(select(Task).where(Task.run_id == run_id))).all())
+    artifacts = list(
+        (await session.scalars(select(Artifact).where(Artifact.run_id == run_id))).all()
+    )
+
+    checks: dict[str, bool] = {}
+    evidence: dict[str, str] = {}
+
+    if artifacts:
+        checks["artifacts_verified"] = True
+        evidence["artifacts_verified"] = f"{len(artifacts)} artifact(s) persisted"
+
+    qa_tasks = [t for t in tasks if t.agent_role == AgentRole.QA.value]
+    if qa_tasks and all(t.status == TaskStatus.COMPLETED.value for t in qa_tasks):
+        checks["tests_passed"] = True
+        evidence["tests_passed"] = (qa_tasks[-1].result_summary or "QA checks passed")[:120]
+
+    contract_arts = [
+        a for a in artifacts if a.name in ("api_contract_ts", "api_contract_json", "db_contract")
+    ]
+    if contract_arts:
+        checks["contracts_synced"] = True
+        names = ", ".join(sorted({a.name for a in contract_arts}))
+        evidence["contracts_synced"] = f"Synced: {names}"
+
+    sec_tasks = [t for t in tasks if t.agent_role == AgentRole.SECURITY.value]
+    if sec_tasks and all(t.status == TaskStatus.COMPLETED.value for t in sec_tasks):
+        checks["security_reviewed"] = True
+        evidence["security_reviewed"] = (
+            sec_tasks[-1].result_summary or "Security audit completed"
+        )[:120]
+
+    return checks, evidence
+
+
+async def _run_stage_pipeline_bg(
+    session_factory: async_sessionmaker[AsyncSession],
+    run_id: str,
+    llm: LLMClient,
+    workspaces_dir: Path,
+) -> None:
+    """Execute a stage's linked Run in the background (errors persist on Run/Task)."""
+    try:
+        async with session_factory() as session:
+            await execute_run(
+                session,
+                run_id,
+                llm,
+                workspaces_dir,
+                git_commits=True,
+                retry_failed=False,
+            )
+    except Exception:
+        logger.exception("Background stage pipeline run %s failed", run_id)
+
+
 def _stage_to_read(
-    stage: ProgrammeStage, run_status_map: dict[str, str]
+    stage: ProgrammeStage,
+    run_status_map: dict[str, str],
+    evidence_map: dict[str, dict[str, str]],
+    existing_tags: set[str],
 ) -> ProgrammeStageRead:
     checks = {**DEFAULT_GATE_CHECKS, **(stage.gate_checks_json or {})}
+    expected_tag = _stage_tag_name(stage.stage_number)
     return ProgrammeStageRead(
         id=stage.id,
         programme_id=stage.programme_id,
@@ -113,6 +197,8 @@ def _stage_to_read(
         goal=stage.goal,
         expected_outputs=list(stage.expected_outputs_json or []),
         gate_checks=checks,
+        auto_gate_evidence=evidence_map.get(stage.id, {}),
+        git_tag=expected_tag if expected_tag in existing_tags else None,
         status=stage.status,
         run_id=stage.run_id,
         run_status=run_status_map.get(stage.run_id) if stage.run_id else None,
@@ -125,7 +211,10 @@ def _stage_to_read(
 
 
 async def _load_programme_detail(
-    session: SessionDep, programme_id: str, current_user: User | None
+    session: SessionDep,
+    programme_id: str,
+    current_user: User | None,
+    settings: Settings | None = None,
 ) -> tuple[Programme, ProgrammeDetailRead]:
     stmt = (
         select(Programme)
@@ -143,7 +232,44 @@ async def _load_programme_detail(
         rows = (await session.execute(select(Run.id, Run.status).where(Run.id.in_(run_ids)))).all()
         run_status_map = {r[0]: r[1] for r in rows}
 
-    stages_read = [_stage_to_read(s, run_status_map) for s in prog.stages]
+    # K1: Live sync stage status + auto-populate 4/5 verified gate checks from linked Run
+    evidence_map: dict[str, dict[str, str]] = {}
+    dirty = False
+    for stage in prog.stages:
+        if not stage.run_id:
+            continue
+        r_status = run_status_map.get(stage.run_id)
+        auto_checks, ev = await _compute_run_gate_evidence(session, stage.run_id)
+        if ev:
+            evidence_map[stage.id] = ev
+
+        if stage.status in ("running", "awaiting_approval"):
+            if r_status == RunStatus.COMPLETED.value and stage.status != "awaiting_approval":
+                stage.status = "awaiting_approval"
+                dirty = True
+            elif r_status == RunStatus.FAILED.value and stage.status != "failed":
+                stage.status = "failed"
+                dirty = True
+            if auto_checks:
+                current_checks = {**DEFAULT_GATE_CHECKS, **(stage.gate_checks_json or {})}
+                merged = {**current_checks}
+                for k, v in auto_checks.items():
+                    if v and not merged.get(k):
+                        merged[k] = True
+                if merged != (stage.gate_checks_json or {}):
+                    stage.gate_checks_json = merged
+                    dirty = True
+
+    if dirty:
+        await session.commit()
+
+    active_settings = settings or get_settings()
+    ws_path = _programme_workspace_path(active_settings, prog)
+    existing_tags = set(GitTool(ws_path).list_tags()) if ws_path.is_dir() else set()
+
+    stages_read = [
+        _stage_to_read(s, run_status_map, evidence_map, existing_tags) for s in prog.stages
+    ]
     approved_count = sum(1 for s in prog.stages if s.status == "approved")
     detail = ProgrammeDetailRead(
         id=prog.id,
@@ -201,6 +327,7 @@ async def create_programme(
     payload: ProgrammeCreate,
     session: SessionDep,
     current_user: CurrentUserDep,
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> ProgrammeDetailRead:
     prog = Programme(
         name=payload.name.strip(),
@@ -227,7 +354,7 @@ async def create_programme(
             )
         )
     await session.commit()
-    _, detail = await _load_programme_detail(session, prog.id, current_user)
+    _, detail = await _load_programme_detail(session, prog.id, current_user, settings)
     return detail
 
 
@@ -236,8 +363,9 @@ async def get_programme(
     programme_id: str,
     session: SessionDep,
     current_user: CurrentUserDep,
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> ProgrammeDetailRead:
-    _, detail = await _load_programme_detail(session, programme_id, current_user)
+    _, detail = await _load_programme_detail(session, programme_id, current_user, settings)
     return detail
 
 
@@ -251,8 +379,9 @@ async def add_stage(
     payload: ProgrammeStageCreate,
     session: SessionDep,
     current_user: CurrentUserDep,
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> ProgrammeStageRead:
-    prog, _ = await _load_programme_detail(session, programme_id, current_user)
+    prog, _ = await _load_programme_detail(session, programme_id, current_user, settings)
     next_num = max((s.stage_number for s in prog.stages), default=0) + 1
     stage = ProgrammeStage(
         programme_id=prog.id,
@@ -266,7 +395,7 @@ async def add_stage(
     session.add(stage)
     await session.commit()
     await session.refresh(stage)
-    return _stage_to_read(stage, {})
+    return _stage_to_read(stage, {}, {}, set())
 
 
 @router.post("/{programme_id}/stages/{stage_id}/launch", response_model=StageLaunchResponse)
@@ -274,15 +403,19 @@ async def launch_stage(
     programme_id: str,
     stage_id: str,
     payload: StageLaunchRequest,
+    background: BackgroundTasks,
     session: SessionDep,
     current_user: CurrentUserDep,
+    session_factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_session_factory)],
+    llm: Annotated[LLMClient, Depends(get_llm_client)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> StageLaunchResponse:
     """Launch a stage as a Factory Run sharing the programme's workspace directory.
 
-    Enforces the sequential enterprise stage gate: Stage N cannot launch until
-    Stage N-1 is explicitly approved.
+    Enforces sequential stage-gate governance (`409` if Stage N-1 is not approved) and,
+    when `auto_start=True`, immediately kicks off the pipeline in BackgroundTasks.
     """
-    prog, _ = await _load_programme_detail(session, programme_id, current_user)
+    prog, _ = await _load_programme_detail(session, programme_id, current_user, settings)
     stage = next((s for s in prog.stages if s.id == stage_id), None)
     if stage is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stage not found")
@@ -331,7 +464,7 @@ async def launch_stage(
         workspace_profile=payload.workspace_profile or "dynamic-web",
         owner_user_id=current_user.id if current_user else prog.owner_user_id,
         target_dir=target_dir,
-        status=RunStatus.PENDING.value,
+        status=RunStatus.RUNNING.value if payload.auto_start else RunStatus.PENDING.value,
     )
     session.add(run)
     await session.flush()
@@ -343,11 +476,21 @@ async def launch_stage(
     await session.commit()
     await session.refresh(stage)
 
+    if payload.auto_start:
+        background.add_task(
+            _run_stage_pipeline_bg,
+            session_factory,
+            run.id,
+            llm,
+            Path(settings.workspaces_dir),
+        )
+
     return StageLaunchResponse(
-        stage=_stage_to_read(stage, {run.id: run.status}),
+        stage=_stage_to_read(stage, {run.id: run.status}, {}, set()),
         run_id=run.id,
         target_dir=target_dir,
         mode=mode,
+        auto_started=payload.auto_start,
     )
 
 
@@ -358,9 +501,10 @@ async def approve_stage(
     payload: StageApproveRequest,
     session: SessionDep,
     current_user: CurrentUserDep,
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> ProgrammeDetailRead:
-    """Record 5-gate verification checklist and mark a stage as approved."""
-    prog, _ = await _load_programme_detail(session, programme_id, current_user)
+    """Record 5-gate verification checklist, create `git tag stage-NN`, and approve stage."""
+    prog, _ = await _load_programme_detail(session, programme_id, current_user, settings)
     stage = next((s for s in prog.stages if s.id == stage_id), None)
     if stage is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stage not found")
@@ -384,8 +528,82 @@ async def approve_stage(
         prog.status = "in_progress"
 
     await session.commit()
-    _, detail = await _load_programme_detail(session, programme_id, current_user)
+
+    # K1: Tag the shared workspace repository cleanly on stage sign-off
+    ws_path = _programme_workspace_path(settings, prog)
+    if ws_path.is_dir() and any(ws_path.iterdir()):
+        tag_name = _stage_tag_name(stage.stage_number)
+        try:
+            GitTool(ws_path).create_tag(
+                tag_name,
+                message=f"Stage {stage.stage_number} approved: {stage.title}",
+            )
+        except GitError as exc:
+            logger.warning("Could not create git tag %s for %s: %s", tag_name, prog.id, exc)
+
+    _, detail = await _load_programme_detail(session, programme_id, current_user, settings)
     return detail
+
+
+@router.post(
+    "/{programme_id}/stages/{stage_id}/rollback",
+    response_model=StageRollbackResponse,
+)
+async def rollback_to_stage(
+    programme_id: str,
+    stage_id: str,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> StageRollbackResponse:
+    """Roll the shared workspace Git repo back to `stage-NN` and reset downstream stages."""
+    prog, _ = await _load_programme_detail(session, programme_id, current_user, settings)
+    target_stage = next((s for s in prog.stages if s.id == stage_id), None)
+    if target_stage is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stage not found")
+    if target_stage.status != "approved":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Can only roll back to an approved stage checkpoint.",
+        )
+
+    ws_path = _programme_workspace_path(settings, prog)
+    tag_name = _stage_tag_name(target_stage.stage_number)
+    head_sha: str | None = None
+    used_tag: str | None = None
+    if ws_path.is_dir():
+        git = GitTool(ws_path)
+        if tag_name in git.list_tags():
+            try:
+                head_sha = git.rollback_to_tag(tag_name)
+                used_tag = tag_name
+            except GitError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"Git rollback to {tag_name} failed: {exc}",
+                ) from exc
+
+    reset_nums: list[int] = []
+    for st in prog.stages:
+        if st.stage_number > target_stage.stage_number:
+            st.status = "pending"
+            st.run_id = None
+            st.summary = None
+            st.approved_by = None
+            st.approved_at = None
+            st.gate_checks_json = dict(DEFAULT_GATE_CHECKS)
+            reset_nums.append(st.stage_number)
+
+    prog.status = "in_progress"
+    await session.commit()
+    _, detail = await _load_programme_detail(session, programme_id, current_user, settings)
+    return StageRollbackResponse(
+        programme=detail,
+        rolled_back_to_stage=target_stage.stage_number,
+        git_tag=used_tag,
+        head_sha=head_sha,
+        reset_stage_numbers=reset_nums,
+    )
 
 
 @router.delete("/{programme_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -393,7 +611,8 @@ async def delete_programme(
     programme_id: str,
     session: SessionDep,
     current_user: CurrentUserDep,
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> None:
-    prog, _ = await _load_programme_detail(session, programme_id, current_user)
+    prog, _ = await _load_programme_detail(session, programme_id, current_user, settings)
     await session.delete(prog)
     await session.commit()

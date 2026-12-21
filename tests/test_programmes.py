@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from factory.db.models import Run
+from factory.db.models import Artifact, Run, Task
+from factory.schemas.common import AgentRole, ArtifactType, RunStatus, TaskStatus
+from factory.tools.git import GitTool
 
 SAMPLE_STAGES_MD = """# NEXUS AI Delivery Stages
 
@@ -116,3 +120,98 @@ async def test_programme_lifecycle_gates_and_shared_workspace(
     assert any(p["id"] == prog_id for p in listed)
     del_resp = await client.delete(f"/programmes/{prog_id}")
     assert del_resp.status_code == 204
+
+
+async def test_k1_auto_gate_sync_git_tag_and_rollback(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    workspaces_dir: Path,
+):
+    parsed = (
+        await client.post("/programmes/parse-plan", json={"markdown": SAMPLE_STAGES_MD})
+    ).json()["stages"]
+    prog = (
+        await client.post(
+            "/programmes",
+            json={"name": "NEXUS K1", "description": "K1 test", "stages": parsed},
+        )
+    ).json()
+    prog_id = prog["id"]
+    stage1_id = prog["stages"][0]["id"]
+    stage2_id = prog["stages"][1]["id"]
+
+    # 1. Launch Stage 1 and simulate completed Run with QA, Security & Contract Sync artifacts
+    l1 = (await client.post(f"/programmes/{prog_id}/stages/{stage1_id}/launch", json={})).json()
+    run1 = await db_session.get(Run, l1["run_id"])
+    assert run1 is not None
+    run1.status = RunStatus.COMPLETED.value
+    db_session.add_all(
+        [
+            Task(
+                run_id=run1.id,
+                agent_role=AgentRole.QA.value,
+                title="QA",
+                status=TaskStatus.COMPLETED.value,
+                result_summary="14 tests passed",
+            ),
+            Task(
+                run_id=run1.id,
+                agent_role=AgentRole.SECURITY.value,
+                title="Security",
+                status=TaskStatus.COMPLETED.value,
+                result_summary="0 critical findings",
+            ),
+            Artifact(
+                run_id=run1.id,
+                name="api_contract_ts",
+                artifact_type=ArtifactType.CODE.value,
+                path="frontend/src/api/generated-types.ts",
+                content_sha256="a" * 64,
+                size_bytes=120,
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    # Write Stage 1 file into shared programme workspace
+    ws_path = workspaces_dir / "programmes" / prog["workspace_slug"]
+    ws_path.mkdir(parents=True, exist_ok=True)
+    (ws_path / "stage1.txt").write_text("v1-stage1\n", encoding="utf-8")
+
+    # 2. GET /programmes/{id} auto-syncs stage -> awaiting_approval & 4/5 gates with evidence
+    synced = (await client.get(f"/programmes/{prog_id}")).json()
+    s1 = synced["stages"][0]
+    assert s1["status"] == "awaiting_approval"
+    assert s1["gate_checks"]["artifacts_verified"] is True
+    assert s1["gate_checks"]["tests_passed"] is True
+    assert s1["gate_checks"]["contracts_synced"] is True
+    assert s1["gate_checks"]["security_reviewed"] is True
+    assert s1["gate_checks"]["human_approved"] is False
+    assert "14 tests passed" in s1["auto_gate_evidence"]["tests_passed"]
+
+    # 3. Approve Stage 1 -> creates git tag `stage-01`
+    approved = (
+        await client.post(
+            f"/programmes/{prog_id}/stages/{stage1_id}/approve",
+            json={"gate_checks": {}, "summary": "Stage 1 verified"},
+        )
+    ).json()
+    assert approved["stages"][0]["git_tag"] == "stage-01"
+    assert "stage-01" in GitTool(ws_path).list_tags()
+
+    # 4. Launch Stage 2 and mutate shared workspace
+    l2 = (await client.post(f"/programmes/{prog_id}/stages/{stage2_id}/launch", json={})).json()
+    assert l2["mode"] == "ingest_existing"
+    (ws_path / "stage2_broken.txt").write_text("bad change\n", encoding="utf-8")
+    (ws_path / "stage1.txt").write_text("corrupted\n", encoding="utf-8")
+    GitTool(ws_path).commit_all("stage 2 bad commit")
+
+    # 5. Rollback to Stage 1 -> restores Git files & resets Stage 2 to pending
+    rb = (await client.post(f"/programmes/{prog_id}/stages/{stage1_id}/rollback")).json()
+    assert rb["rolled_back_to_stage"] == 1
+    assert rb["git_tag"] == "stage-01"
+    assert rb["reset_stage_numbers"] == [2]
+    assert rb["programme"]["stages"][1]["status"] == "pending"
+    assert rb["programme"]["stages"][1]["run_id"] is None
+    assert (ws_path / "stage1.txt").read_text(encoding="utf-8") == "v1-stage1\n"
+    assert not (ws_path / "stage2_broken.txt").exists()

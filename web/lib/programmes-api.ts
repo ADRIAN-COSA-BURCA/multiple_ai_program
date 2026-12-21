@@ -13,6 +13,8 @@ export interface ProgrammeStage {
   goal: string;
   expected_outputs: string[];
   gate_checks: Record<string, boolean>;
+  auto_gate_evidence?: Record<string, string>;
+  git_tag?: string | null;
   status: string;
   run_id: string | null;
   run_status: string | null;
@@ -45,6 +47,15 @@ export interface StageLaunchResponse {
   run_id: string;
   target_dir: string;
   mode: string;
+  auto_started?: boolean;
+}
+
+export interface StageRollbackResponse {
+  programme: ProgrammeDetail;
+  rolled_back_to_stage: number;
+  git_tag: string | null;
+  head_sha: string | null;
+  reset_stage_numbers: number[];
 }
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -113,11 +124,28 @@ export function addProgrammeStage(
 export function launchProgrammeStage(
   programmeId: string,
   stageId: string,
-  workspaceProfile = "dynamic-web"
+  options?: {
+    workspaceProfile?: string;
+    autoStart?: boolean;
+    llmHeaders?: Record<string, string>;
+  }
 ): Promise<StageLaunchResponse> {
   return req<StageLaunchResponse>(`/programmes/${programmeId}/stages/${stageId}/launch`, {
     method: "POST",
-    body: JSON.stringify({ workspace_profile: workspaceProfile }),
+    headers: options?.llmHeaders,
+    body: JSON.stringify({
+      workspace_profile: options?.workspaceProfile ?? "dynamic-web",
+      auto_start: options?.autoStart ?? true,
+    }),
+  });
+}
+
+export function rollbackProgrammeToStage(
+  programmeId: string,
+  stageId: string
+): Promise<StageRollbackResponse> {
+  return req<StageRollbackResponse>(`/programmes/${programmeId}/stages/${stageId}/rollback`, {
+    method: "POST",
   });
 }
 

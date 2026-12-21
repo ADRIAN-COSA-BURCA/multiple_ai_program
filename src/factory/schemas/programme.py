@@ -50,6 +50,7 @@ class StageApproveRequest(BaseModel):
 
 class StageLaunchRequest(BaseModel):
     workspace_profile: str | None = "dynamic-web"
+    auto_start: bool = False
 
 
 class ProgrammeStageRead(BaseModel):
@@ -60,6 +61,8 @@ class ProgrammeStageRead(BaseModel):
     goal: str
     expected_outputs: list[str]
     gate_checks: dict[str, bool]
+    auto_gate_evidence: dict[str, str] = Field(default_factory=dict)
+    git_tag: str | None = None
     status: str
     run_id: str | None
     run_status: str | None = None
@@ -92,3 +95,12 @@ class StageLaunchResponse(BaseModel):
     run_id: str
     target_dir: str
     mode: str
+    auto_started: bool = False
+
+
+class StageRollbackResponse(BaseModel):
+    programme: ProgrammeDetailRead
+    rolled_back_to_stage: int
+    git_tag: str | None = None
+    head_sha: str | None = None
+    reset_stage_numbers: list[int] = Field(default_factory=list)

@@ -11,6 +11,7 @@ import {
   launchProgrammeStage,
   listProgrammes,
   parseStagesPlan,
+  rollbackProgrammeToStage,
   type ProgrammeDetail,
   type ProgrammeSummary,
   type StageDraft,
@@ -137,17 +138,54 @@ export default function ProgrammesPage() {
     }
   };
 
+  // Live 4s polling whenever any stage in the active programme is running
+  const hasRunningStage = Boolean(
+    detail?.stages.some((s) => s.status === "running" || s.run_status === "running")
+  );
+  useEffect(() => {
+    if (!selectedId || !hasRunningStage) return;
+    const timer = setInterval(() => {
+      void getProgramme(selectedId)
+        .then((d) => setDetail(d))
+        .catch(() => {
+          // ignore transient polling errors
+        });
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [selectedId, hasRunningStage]);
+
   const handleLaunchStage = async (stageId: string) => {
     if (!detail) return;
     setError(null);
     setBusy(`launch:${stageId}`);
     try {
-      await launchProgrammeStage(detail.id, stageId, "dynamic-web");
+      await launchProgrammeStage(detail.id, stageId, {
+        workspaceProfile: "dynamic-web",
+        autoStart: true,
+      });
       const updated = await getProgramme(detail.id);
       setDetail(updated);
       await refreshList();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to launch stage");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleRollbackStage = async (stageId: string, stageNumber: number) => {
+    if (!detail) return;
+    setError(null);
+    setBusy(`rollback:${stageId}`);
+    try {
+      const res = await rollbackProgrammeToStage(detail.id, stageId);
+      setDetail(res.programme);
+      setApprovingStageId(null);
+      await refreshList();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : `Failed to roll back to Stage ${stageNumber}`
+      );
     } finally {
       setBusy(null);
     }
@@ -466,6 +504,7 @@ export default function ProgrammesPage() {
                             <div className="muted" style={{ fontSize: "0.8rem" }}>
                               Status: <strong>{st.status.toUpperCase()}</strong>
                               {st.run_status && ` · Run: ${st.run_status.toUpperCase()}`}
+                              {st.git_tag && ` · Tag: ${st.git_tag}`}
                               {st.approved_by && ` · Approved by ${st.approved_by}`}
                             </div>
                           </div>
@@ -476,6 +515,23 @@ export default function ProgrammesPage() {
                                 Inspect Run →
                               </Link>
                             )}
+                            {st.status === "approved" &&
+                              detail.stages.some(
+                                (other) =>
+                                  other.stage_number > st.stage_number && other.status !== "pending"
+                              ) && (
+                                <button
+                                  type="button"
+                                  className="secondary"
+                                  disabled={busy === `rollback:${st.id}`}
+                                  title="Reset shared workspace Git repo & downstream stages to this checkpoint"
+                                  onClick={() => void handleRollbackStage(st.id, st.stage_number)}
+                                >
+                                  {busy === `rollback:${st.id}`
+                                    ? "Rolling back..."
+                                    : `↩ Rollback to Stage ${st.stage_number}`}
+                                </button>
+                              )}
                             {st.status !== "approved" && (
                               <button
                                 type="button"
@@ -562,29 +618,48 @@ export default function ProgrammesPage() {
                                 gap: "0.4rem",
                               }}
                             >
-                              {GATE_LABELS.map((g) => (
-                                <label
-                                  key={g.key}
-                                  style={{
-                                    display: "flex",
-                                    alignItems: "center",
-                                    gap: "0.45rem",
-                                    fontSize: "0.85rem",
-                                  }}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={Boolean(gateChecks[g.key])}
-                                    onChange={(e) =>
-                                      setGateChecks((prev) => ({
-                                        ...prev,
-                                        [g.key]: e.target.checked,
-                                      }))
-                                    }
-                                  />
-                                  {g.label}
-                                </label>
-                              ))}
+                              {GATE_LABELS.map((g) => {
+                                const ev = st.auto_gate_evidence?.[g.key];
+                                return (
+                                  <label
+                                    key={g.key}
+                                    style={{
+                                      display: "flex",
+                                      flexDirection: "column",
+                                      gap: "0.15rem",
+                                      fontSize: "0.85rem",
+                                    }}
+                                  >
+                                    <span
+                                      style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: "0.45rem",
+                                      }}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={Boolean(gateChecks[g.key])}
+                                        onChange={(e) =>
+                                          setGateChecks((prev) => ({
+                                            ...prev,
+                                            [g.key]: e.target.checked,
+                                          }))
+                                        }
+                                      />
+                                      {g.label}
+                                    </span>
+                                    {ev && (
+                                      <span
+                                        className="muted"
+                                        style={{ fontSize: "0.74rem", paddingLeft: "1.4rem" }}
+                                      >
+                                        ✓ Auto-verified: {ev}
+                                      </span>
+                                    )}
+                                  </label>
+                                );
+                              })}
                             </div>
                             <input
                               type="text"

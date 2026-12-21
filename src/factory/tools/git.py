@@ -383,6 +383,39 @@ class GitTool:
         self._run("clean", "-fd")
         return self.head_sha(short=True) or target
 
+    def create_tag(self, tag_name: str, message: str = "") -> str | None:
+        """Create or move a Git tag at HEAD (committing pending changes first if needed)."""
+        clean_tag = tag_name.strip()
+        if not clean_tag or not re.match(r"^[A-Za-z0-9._/-]+$", clean_tag):
+            raise GitError(f"Invalid git tag name: {tag_name!r}")
+        self.ensure_repo()
+        self.commit_all(message or f"checkpoint: {clean_tag}")
+        head = self.head_sha(short=True)
+        if not head:
+            return None
+        if message.strip():
+            self._run("tag", "-f", "-a", clean_tag, "-m", message.strip())
+        else:
+            self._run("tag", "-f", clean_tag)
+        return head
+
+    def list_tags(self) -> list[str]:
+        """Return all Git tags present in the workspace repository."""
+        if not (self._root / ".git").exists():
+            return []
+        try:
+            out = self._run("tag", "--list")
+            return [t.strip() for t in out.splitlines() if t.strip()]
+        except GitError:
+            return []
+
+    def rollback_to_tag(self, tag_name: str) -> str:
+        """Reset workspace to an existing Git tag (creating a backup branch first)."""
+        clean_tag = tag_name.strip()
+        if clean_tag not in self.list_tags():
+            raise GitError(f"Git tag '{clean_tag}' does not exist in workspace repository.")
+        return self.rollback_to(clean_tag)
+
 
     def push_to_remote(
         self,
