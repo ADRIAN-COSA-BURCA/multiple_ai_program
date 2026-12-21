@@ -26,6 +26,7 @@ import { useLlmSettings } from "@/lib/llm-context";
 import type { RunViewConfig } from "@/lib/workspace-profiles";
 import { AdaptiveDecisionsCard } from "./AdaptiveDecisionsCard";
 import { ArtifactsPanel } from "./ArtifactsPanel";
+import { ExecutionTelemetryCard } from "./ExecutionTelemetryCard";
 import { GateApprovalBanner } from "./GateApprovalBanner";
 import { GitDiffPanel } from "./GitDiffPanel";
 import { IteratePanel } from "./IteratePanel";
@@ -517,6 +518,11 @@ export function RunInspector({
       <AdaptiveDecisionsCard
         runId={detail.id}
         revisionKey={`${detail.tasks.length}-${detail.status}`}
+      />
+
+      <ExecutionTelemetryCard
+        runId={detail.id}
+        revisionKey={`${detail.tasks.length}-${detail.status}-${detail.artifacts.length}`}
       />
 
       {visibleTabs.length > 0 && effectiveTab && (

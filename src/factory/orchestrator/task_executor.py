@@ -62,6 +62,7 @@ class SubTaskExecutionRecord(BaseModel):
     estimated_cost_usd: str = "0.000000"
     duration_ms: int = 0
     summary: str = ""
+    tool_audit: list[dict[str, Any]] = Field(default_factory=list)
 
 
 def _norm_key(path: str) -> str:
@@ -303,6 +304,11 @@ async def execute_role_subtasks(
 
         duration_ms = int((time.monotonic() - t0) * 1000)
         completed_summaries.append(f"{subtask.id} ({subtask.title}): {sub_result.summary}")
+        sub_tool_audit = (
+            list(sub_result.raw_output.get("tool_audit") or [])
+            if isinstance(sub_result.raw_output, dict)
+            else []
+        )
         records.append(
             SubTaskExecutionRecord(
                 id=subtask.id,
@@ -314,6 +320,7 @@ async def execute_role_subtasks(
                 estimated_cost_usd=str(sub_result.usage.estimated_cost_usd),
                 duration_ms=duration_ms,
                 summary=sub_result.summary,
+                tool_audit=sub_tool_audit,
             )
         )
 

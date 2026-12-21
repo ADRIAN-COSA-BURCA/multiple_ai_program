@@ -246,5 +246,74 @@ async def test_orchestrator_auto_syncs_contracts_between_backend_and_frontend(
     ws_root = workspaces_dir / run.id
     assert (ws_root / "docs" / "openapi_contract.json").is_file()
     assert (ws_root / "frontend" / "src" / "api" / "generated-types.ts").is_file()
+    assert (ws_root / ".factory" / "telemetry.json").is_file()
     ok, _ = verify_typescript_contract(ws_root)
     assert ok is True
+
+
+async def test_k2_run_telemetry_endpoint_returns_waves_tools_and_contract(
+    client,
+    db_session: AsyncSession,
+    workspaces_dir: Path,
+):
+    run = Run(project_name="nexus-k2", prompt="Build Nexus telemetry demo")
+    db_session.add(run)
+    await db_session.commit()
+
+    tel_dir = workspaces_dir / run.id / ".factory"
+    tel_dir.mkdir(parents=True, exist_ok=True)
+    (tel_dir / "telemetry.json").write_text(
+        json.dumps(
+            {
+                "subtask_waves": [
+                    {
+                        "task_id": "t1",
+                        "agent_role": "backend",
+                        "subtasks": [
+                            {
+                                "id": "T1",
+                                "title": "Models",
+                                "mode": "tool_loop",
+                                "files_written": ["backend/models.py"],
+                                "prompt_tokens": 120,
+                                "completion_tokens": 45,
+                                "estimated_cost_usd": "0.000400",
+                                "duration_ms": 320,
+                                "summary": "Wrote models",
+                            }
+                        ],
+                    }
+                ],
+                "tool_audit": [
+                    {
+                        "task_id": "t1",
+                        "agent_role": "backend",
+                        "subtask_id": "T1",
+                        "turn": 1,
+                        "tool_name": "write_file",
+                        "path": "backend/models.py",
+                        "ok": True,
+                        "error": None,
+                        "bytes_processed": 512,
+                        "duration_ms": 4,
+                    }
+                ],
+                "contract_sync": {
+                    "source": "python_ast",
+                    "schemas_count": 2,
+                    "endpoints_count": 2,
+                    "schema_names": ["DocumentCreate", "DocumentRead"],
+                    "endpoints": ["GET /api/documents", "POST /api/documents"],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    resp = await client.get(f"/runs/{run.id}/telemetry")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["run_id"] == run.id
+    assert len(body["subtask_waves"]) == 1
+    assert body["tool_audit"][0]["tool_name"] == "write_file"
+    assert body["contract_sync"]["schemas_count"] == 2

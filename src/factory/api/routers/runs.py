@@ -474,6 +474,62 @@ async def list_run_adaptive_decisions(
     ]
 
 
+@router.get("/{run_id}/telemetry")
+async def get_run_telemetry(
+    run_id: UUID,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> dict[str, object]:
+    """Return Upgrade K2 execution telemetry: E2 sub-task waves, E1 tool audit, E4 contract sync."""
+    import json as _json
+
+    run = await _get_run_or_404(session, run_id)
+    assert_run_access(run, current_user)
+    ws_root = resolve_run_workspace_path(
+        Path(settings.workspaces_dir), run.id, target_dir=run.target_dir
+    )
+    payload: dict[str, object] = {
+        "run_id": run.id,
+        "subtask_waves": [],
+        "tool_audit": [],
+        "contract_sync": None,
+    }
+    tel_path = ws_root / ".factory" / "telemetry.json"
+    if tel_path.is_file():
+        try:
+            loaded = _json.loads(tel_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                payload["subtask_waves"] = loaded.get("subtask_waves") or []
+                payload["tool_audit"] = loaded.get("tool_audit") or []
+                payload["contract_sync"] = loaded.get("contract_sync")
+        except (OSError, _json.JSONDecodeError):
+            pass
+
+    if payload["contract_sync"] is None:
+        openapi_path = ws_root / "docs" / "openapi_contract.json"
+        if openapi_path.is_file():
+            try:
+                spec = _json.loads(openapi_path.read_text(encoding="utf-8"))
+                schemas = list(((spec.get("components") or {}).get("schemas") or {}).keys())
+                endpoints: list[str] = []
+                for ep_path, methods in (spec.get("paths") or {}).items():
+                    if isinstance(methods, dict):
+                        for m in methods:
+                            endpoints.append(f"{m.upper()} {ep_path}")
+                payload["contract_sync"] = {
+                    "source": "openapi_contract",
+                    "schemas_count": len(schemas),
+                    "endpoints_count": len(endpoints),
+                    "schema_names": schemas[:30],
+                    "endpoints": endpoints[:40],
+                }
+            except (OSError, _json.JSONDecodeError):
+                pass
+
+    return payload
+
+
 @router.get("/{run_id}", response_model=RunDetailRead)
 async def get_run(run_id: UUID, session: SessionDep) -> Run:
     stmt = (

@@ -1,6 +1,7 @@
 """Minimal LangGraph Hub-and-Spoke orchestrator wired to SQLAlchemy persistence."""
 
 import asyncio
+import json
 import logging
 import time
 from pathlib import Path
@@ -49,6 +50,67 @@ def _norm_path(p: str) -> str:
     while p.startswith("./"):
         p = p[2:]
     return p.lower()
+
+
+def _append_run_telemetry(
+    workspace_root: Path,
+    *,
+    task_id: str,
+    agent_role: str,
+    raw_output: dict[str, Any] | None = None,
+    contract_summary: dict[str, Any] | None = None,
+) -> None:
+    """Persist Stage E1/E2/E4 execution telemetry to `.factory/telemetry.json`."""
+    subtasks = (
+        list(raw_output.get("subtask_execution") or [])
+        if isinstance(raw_output, dict)
+        else []
+    )
+    direct_tools = (
+        list(raw_output.get("tool_audit") or [])
+        if isinstance(raw_output, dict)
+        else []
+    )
+    if not subtasks and not direct_tools and not contract_summary:
+        return
+
+    tel_path = workspace_root / ".factory" / "telemetry.json"
+    data: dict[str, Any] = {"subtask_waves": [], "tool_audit": [], "contract_sync": None}
+    if tel_path.is_file():
+        try:
+            loaded = json.loads(tel_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data.update(loaded)
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    if subtasks:
+        data.setdefault("subtask_waves", []).append(
+            {"task_id": task_id, "agent_role": agent_role, "subtasks": subtasks}
+        )
+        for st in subtasks:
+            for entry in st.get("tool_audit") or []:
+                if isinstance(entry, dict):
+                    data.setdefault("tool_audit", []).append(
+                        {
+                            "task_id": task_id,
+                            "agent_role": agent_role,
+                            "subtask_id": st.get("id"),
+                            **entry,
+                        }
+                    )
+
+    for entry in direct_tools:
+        if isinstance(entry, dict):
+            data.setdefault("tool_audit", []).append(
+                {"task_id": task_id, "agent_role": agent_role, **entry}
+            )
+
+    if contract_summary is not None:
+        data["contract_sync"] = contract_summary
+
+    tel_path.parent.mkdir(parents=True, exist_ok=True)
+    tel_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 class FactoryOrchestrator:
@@ -294,6 +356,7 @@ class FactoryOrchestrator:
                     )
 
                 # Stage E4: Contract-First OpenAPI -> TypeScript Sync after Backend completes
+                contract_summary: dict[str, Any] | None = None
                 if role == AgentRole.BACKEND and settings.contract_sync_enabled:
                     contract = sync_backend_contracts(workspace)
                     if contract is not None:
@@ -313,6 +376,24 @@ class FactoryOrchestrator:
                             path="frontend/src/api/generated-types.ts",
                             content=contract.typescript_code,
                         )
+                        contract_summary = {
+                            "source": contract.source,
+                            "schemas_count": len(contract.schemas),
+                            "endpoints_count": len(contract.endpoints),
+                            "schema_names": [s.name for s in contract.schemas[:30]],
+                            "endpoints": [
+                                f"{e.method} {e.path}" for e in contract.endpoints[:40]
+                            ],
+                        }
+
+                # Upgrade K2: Persist E1 Tool Audit + E2 Sub-Task Waves + E4 Contract Sync
+                _append_run_telemetry(
+                    workspace.root,
+                    task_id=task.id,
+                    agent_role=role.value,
+                    raw_output=result.raw_output if isinstance(result.raw_output, dict) else None,
+                    contract_summary=contract_summary,
+                )
 
                 task.status = TaskStatus.COMPLETED.value
                 task.result_summary = result.summary

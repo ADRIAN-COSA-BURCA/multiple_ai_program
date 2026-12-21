@@ -781,6 +781,58 @@ export function ingestFromRun(payload: VaultIngestRequest): Promise<VaultEntryRe
   });
 }
 
+// --- Upgrade K2: Live Execution Telemetry (E1 Tool Audit + E2 Waves + E4 Contract Sync) ---
+
+export interface TelemetrySubtaskItem {
+  id: string;
+  title: string;
+  mode: string;
+  files_written: string[];
+  prompt_tokens: number;
+  completion_tokens: number;
+  estimated_cost_usd: string;
+  duration_ms: number;
+  summary: string;
+}
+
+export interface TelemetryWaveGroup {
+  task_id: string;
+  agent_role: string;
+  subtasks: TelemetrySubtaskItem[];
+}
+
+export interface TelemetryToolAuditEntry {
+  task_id?: string;
+  agent_role?: string;
+  subtask_id?: string;
+  turn: number;
+  tool_name: string;
+  path?: string | null;
+  ok: boolean;
+  error?: string | null;
+  bytes_processed: number;
+  duration_ms: number;
+}
+
+export interface TelemetryContractSync {
+  source: string;
+  schemas_count: number;
+  endpoints_count: number;
+  schema_names: string[];
+  endpoints: string[];
+}
+
+export interface RunTelemetry {
+  run_id: string;
+  subtask_waves: TelemetryWaveGroup[];
+  tool_audit: TelemetryToolAuditEntry[];
+  contract_sync: TelemetryContractSync | null;
+}
+
+export function getRunTelemetry(runId: string): Promise<RunTelemetry> {
+  return request<RunTelemetry>(`/runs/${runId}/telemetry`);
+}
+
 
 
 
