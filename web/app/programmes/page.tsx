@@ -8,6 +8,7 @@ import {
   createProgramme,
   deleteProgramme,
   getProgramme,
+  getProgrammeDossier,
   launchProgrammeStage,
   listProgrammes,
   parseStagesPlan,
@@ -225,6 +226,27 @@ export default function ProgrammesPage() {
       await refreshList();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to approve stage");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleExportDossier = async (id: string) => {
+    setError(null);
+    setBusy(`dossier:${id}`);
+    try {
+      const dossier = await getProgrammeDossier(id);
+      const blob = new Blob([dossier.markdown], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = dossier.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to export delivery dossier");
     } finally {
       setBusy(null);
     }
@@ -488,14 +510,26 @@ export default function ProgrammesPage() {
                         stages approved
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={busy === `delete:${detail.id}`}
-                      onClick={() => void handleDeleteProgramme(detail.id)}
-                    >
-                      Delete Programme
-                    </button>
+                    <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className="approve"
+                        disabled={busy === `dossier:${detail.id}`}
+                        onClick={() => void handleExportDossier(detail.id)}
+                      >
+                        {busy === `dossier:${detail.id}`
+                          ? "Exporting..."
+                          : "Export Dossier (.md)"}
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={busy === `delete:${detail.id}`}
+                        onClick={() => void handleDeleteProgramme(detail.id)}
+                      >
+                        Delete Programme
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -524,6 +558,12 @@ export default function ProgrammesPage() {
                               Status: <strong>{st.status.toUpperCase()}</strong>
                               {st.run_status && ` · Run: ${st.run_status.toUpperCase()}`}
                               {st.git_tag && ` · Tag: ${st.git_tag}`}
+                              {st.tests_passed_count !== null &&
+                                st.tests_passed_count !== undefined &&
+                                ` · Tests: ${st.tests_passed_count} passed`}
+                              {st.baseline_tests_expected !== null &&
+                                st.baseline_tests_expected !== undefined &&
+                                ` (baseline ≥ ${st.baseline_tests_expected})`}
                               {st.approved_by && ` · Approved by ${st.approved_by}`}
                             </div>
                           </div>
@@ -622,6 +662,22 @@ export default function ProgrammesPage() {
                           >
                             {st.goal}
                           </p>
+                        )}
+
+                        {st.regression_detected && st.regression_warning && (
+                          <div
+                            style={{
+                              marginTop: "0.6rem",
+                              fontSize: "0.82rem",
+                              padding: "0.55rem 0.75rem",
+                              borderRadius: 6,
+                              background: "rgba(220,38,38,0.12)",
+                              border: "1px solid rgba(220,38,38,0.45)",
+                            }}
+                          >
+                            <strong>⚠ Cross-Stage Regression Blocker:</strong>{" "}
+                            {st.regression_warning}
+                          </div>
                         )}
 
                         {smokeResults[st.id] && (

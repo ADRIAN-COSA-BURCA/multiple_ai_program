@@ -63,6 +63,10 @@ class ProgrammeStageRead(BaseModel):
     gate_checks: dict[str, bool]
     auto_gate_evidence: dict[str, str] = Field(default_factory=dict)
     git_tag: str | None = None
+    tests_passed_count: int | None = None
+    baseline_tests_expected: int | None = None
+    regression_detected: bool = False
+    regression_warning: str | None = None
     status: str
     run_id: str | None
     run_status: str | None = None
@@ -110,3 +114,12 @@ class StageSmokeTestRequest(BaseModel):
     health_path: str = "/health"
     timeout_seconds: int = Field(default=45, ge=5, le=180)
     keep_running: bool = False
+
+
+class ProgrammeDossierResponse(BaseModel):
+    programme_id: str
+    filename: str
+    total_prompt_tokens: int = 0
+    total_completion_tokens: int = 0
+    total_cost_usd: str = "0.000000"
+    markdown: str

@@ -15,6 +15,10 @@ export interface ProgrammeStage {
   gate_checks: Record<string, boolean>;
   auto_gate_evidence?: Record<string, string>;
   git_tag?: string | null;
+  tests_passed_count?: number | null;
+  baseline_tests_expected?: number | null;
+  regression_detected?: boolean;
+  regression_warning?: string | null;
   status: string;
   run_id: string | null;
   run_status: string | null;
@@ -162,6 +166,15 @@ export function rollbackProgrammeToStage(
   });
 }
 
+export interface ProgrammeDossierResponse {
+  programme_id: string;
+  filename: string;
+  total_prompt_tokens: number;
+  total_completion_tokens: number;
+  total_cost_usd: string;
+  markdown: string;
+}
+
 export function runProgrammeStageSmokeTest(
   programmeId: string,
   stageId: string,
@@ -190,4 +203,8 @@ export function approveProgrammeStage(
 
 export function deleteProgramme(programmeId: string): Promise<void> {
   return req<void>(`/programmes/${programmeId}`, { method: "DELETE" });
+}
+
+export function getProgrammeDossier(programmeId: string): Promise<ProgrammeDossierResponse> {
+  return req<ProgrammeDossierResponse>(`/programmes/${programmeId}/dossier`);
 }

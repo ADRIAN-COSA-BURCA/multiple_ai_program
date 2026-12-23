@@ -215,3 +215,77 @@ async def test_k1_auto_gate_sync_git_tag_and_rollback(
     assert rb["programme"]["stages"][1]["run_id"] is None
     assert (ws_path / "stage1.txt").read_text(encoding="utf-8") == "v1-stage1\n"
     assert not (ws_path / "stage2_broken.txt").exists()
+
+
+async def test_k4_cross_stage_regression_guard_and_dossier_export(
+    client: AsyncClient,
+    db_session: AsyncSession,
+):
+    parsed = (
+        await client.post("/programmes/parse-plan", json={"markdown": SAMPLE_STAGES_MD})
+    ).json()["stages"]
+    prog = (
+        await client.post(
+            "/programmes",
+            json={"name": "NEXUS K4", "description": "Regression & Dossier", "stages": parsed},
+        )
+    ).json()
+    prog_id = prog["id"]
+    stage1_id = prog["stages"][0]["id"]
+    stage2_id = prog["stages"][1]["id"]
+
+    # Stage 1 passes 14 tests and is approved -> establishes baseline = 14
+    l1 = (await client.post(f"/programmes/{prog_id}/stages/{stage1_id}/launch", json={})).json()
+    run1 = await db_session.get(Run, l1["run_id"])
+    assert run1 is not None
+    run1.status = RunStatus.COMPLETED.value
+    run1.prompt_tokens = 1000
+    run1.completion_tokens = 500
+    db_session.add(
+        Task(
+            run_id=run1.id,
+            agent_role=AgentRole.QA.value,
+            title="QA Stage 1",
+            status=TaskStatus.COMPLETED.value,
+            result_summary="All checks passed (pytest) — 14 passed, 0 failed",
+        )
+    )
+    await db_session.commit()
+    await client.post(
+        f"/programmes/{prog_id}/stages/{stage1_id}/approve",
+        json={"gate_checks": {}, "summary": "Stage 1 baseline 14 tests"},
+    )
+
+    # Stage 2 drops to 10 passing tests -> MUST flag regression and block auto tests_passed
+    l2 = (await client.post(f"/programmes/{prog_id}/stages/{stage2_id}/launch", json={})).json()
+    run2 = await db_session.get(Run, l2["run_id"])
+    assert run2 is not None
+    run2.status = RunStatus.COMPLETED.value
+    run2.prompt_tokens = 800
+    run2.completion_tokens = 400
+    db_session.add(
+        Task(
+            run_id=run2.id,
+            agent_role=AgentRole.QA.value,
+            title="QA Stage 2",
+            status=TaskStatus.COMPLETED.value,
+            result_summary="All checks passed (pytest) — 10 passed, 0 failed",
+        )
+    )
+    await db_session.commit()
+
+    detail = (await client.get(f"/programmes/{prog_id}")).json()
+    s2 = detail["stages"][1]
+    assert s2["tests_passed_count"] == 10
+    assert s2["baseline_tests_expected"] == 14
+    assert s2["regression_detected"] is True
+    assert "Regression detected: 10" in (s2["regression_warning"] or "")
+    assert s2["gate_checks"]["tests_passed"] is False
+
+    # Export Executive Delivery Dossier
+    dossier = (await client.get(f"/programmes/{prog_id}/dossier")).json()
+    assert dossier["filename"].endswith("-delivery-dossier.md")
+    assert dossier["total_prompt_tokens"] == 1800
+    assert dossier["total_completion_tokens"] == 900
+    assert "# Executive Delivery Dossier — NEXUS K4" in dossier["markdown"]
+    assert "⚠ REGRESSION" in dossier["markdown"]
