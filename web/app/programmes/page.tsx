@@ -12,9 +12,11 @@ import {
   listProgrammes,
   parseStagesPlan,
   rollbackProgrammeToStage,
+  runProgrammeStageSmokeTest,
   type ProgrammeDetail,
   type ProgrammeSummary,
   type StageDraft,
+  type StageSmokeTestResult,
 } from "@/lib/programmes-api";
 
 const GATE_LABELS: Array<{ key: string; label: string }> = [
@@ -45,6 +47,7 @@ export default function ProgrammesPage() {
   const [approvingStageId, setApprovingStageId] = useState<string | null>(null);
   const [gateChecks, setGateChecks] = useState<Record<string, boolean>>({});
   const [approvalSummary, setApprovalSummary] = useState("");
+  const [smokeResults, setSmokeResults] = useState<Record<string, StageSmokeTestResult>>({});
 
   const refreshList = useCallback(async () => {
     try {
@@ -186,6 +189,22 @@ export default function ProgrammesPage() {
       setError(
         err instanceof Error ? err.message : `Failed to roll back to Stage ${stageNumber}`
       );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleSmokeTestStage = async (stageId: string) => {
+    if (!detail) return;
+    setError(null);
+    setBusy(`smoke:${stageId}`);
+    try {
+      const res = await runProgrammeStageSmokeTest(detail.id, stageId);
+      setSmokeResults((prev) => ({ ...prev, [stageId]: res }));
+      const updated = await getProgramme(detail.id);
+      setDetail(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to run stage smoke test");
     } finally {
       setBusy(null);
     }
@@ -532,6 +551,17 @@ export default function ProgrammesPage() {
                                     : `↩ Rollback to Stage ${st.stage_number}`}
                                 </button>
                               )}
+                            {st.run_id && (
+                              <button
+                                type="button"
+                                className="secondary"
+                                disabled={busy === `smoke:${st.id}`}
+                                title="Boot docker-compose stack, probe /health, and tear down cleanly"
+                                onClick={() => void handleSmokeTestStage(st.id)}
+                              >
+                                {busy === `smoke:${st.id}` ? "Testing..." : "Smoke Test"}
+                              </button>
+                            )}
                             {st.status !== "approved" && (
                               <button
                                 type="button"
@@ -549,6 +579,17 @@ export default function ProgrammesPage() {
                                   : st.run_id
                                     ? "Re-Launch Stage"
                                     : "Launch Stage"}
+                              </button>
+                            )}
+                            {st.run_id && (
+                              <button
+                                type="button"
+                                className="secondary"
+                                disabled={busy === `smoke:${st.id}`}
+                                title="Boot docker-compose stack, probe /health, and tear down cleanly"
+                                onClick={() => void handleSmokeTestStage(st.id)}
+                              >
+                                {busy === `smoke:${st.id}` ? "Testing..." : "Smoke Test"}
                               </button>
                             )}
                             {st.status !== "approved" && (
@@ -581,6 +622,44 @@ export default function ProgrammesPage() {
                           >
                             {st.goal}
                           </p>
+                        )}
+
+                        {smokeResults[st.id] && (
+                          <div
+                            style={{
+                              marginTop: "0.6rem",
+                              fontSize: "0.82rem",
+                              padding: "0.55rem 0.75rem",
+                              borderRadius: 6,
+                              background: smokeResults[st.id].passed
+                                ? "rgba(34,197,94,0.1)"
+                                : "rgba(220,38,38,0.1)",
+                            }}
+                          >
+                            <div>
+                              <strong>
+                                {smokeResults[st.id].passed
+                                  ? "✓ Smoke Test Passed"
+                                  : "✕ Smoke Test Failed"}
+                              </strong>{" "}
+                              ({smokeResults[st.id].duration_seconds}s
+                              {smokeResults[st.id].torn_down ? " · torn down cleanly" : ""}) —{" "}
+                              {smokeResults[st.id].message}
+                            </div>
+                            {smokeResults[st.id].logs_excerpt && (
+                              <pre
+                                style={{
+                                  margin: "0.4rem 0 0 0",
+                                  maxHeight: 140,
+                                  overflow: "auto",
+                                  fontSize: "0.74rem",
+                                  whiteSpace: "pre-wrap",
+                                }}
+                              >
+                                {smokeResults[st.id].logs_excerpt}
+                              </pre>
+                            )}
+                          </div>
                         )}
 
                         {st.summary && st.status === "approved" && (

@@ -58,6 +58,19 @@ export interface StageRollbackResponse {
   reset_stage_numbers: number[];
 }
 
+export interface StageSmokeTestResult {
+  passed: boolean;
+  stage_id: string | null;
+  compose_project: string;
+  health_url: string | null;
+  http_status: number | null;
+  duration_seconds: number;
+  services_started: number;
+  message: string;
+  logs_excerpt: string;
+  torn_down: boolean;
+}
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
@@ -146,6 +159,21 @@ export function rollbackProgrammeToStage(
 ): Promise<StageRollbackResponse> {
   return req<StageRollbackResponse>(`/programmes/${programmeId}/stages/${stageId}/rollback`, {
     method: "POST",
+  });
+}
+
+export function runProgrammeStageSmokeTest(
+  programmeId: string,
+  stageId: string,
+  options?: { healthPath?: string; timeoutSeconds?: number }
+): Promise<StageSmokeTestResult> {
+  return req<StageSmokeTestResult>(`/programmes/${programmeId}/stages/${stageId}/smoke-test`, {
+    method: "POST",
+    body: JSON.stringify({
+      health_path: options?.healthPath ?? "/health",
+      timeout_seconds: options?.timeoutSeconds ?? 45,
+      keep_running: false,
+    }),
   });
 }
 

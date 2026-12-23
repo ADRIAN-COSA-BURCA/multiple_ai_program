@@ -104,3 +104,9 @@ class StageRollbackResponse(BaseModel):
     git_tag: str | None = None
     head_sha: str | None = None
     reset_stage_numbers: list[int] = Field(default_factory=list)
+
+
+class StageSmokeTestRequest(BaseModel):
+    health_path: str = "/health"
+    timeout_seconds: int = Field(default=45, ge=5, le=180)
+    keep_running: bool = False

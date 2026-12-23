@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 import re
 import uuid
@@ -35,8 +37,10 @@ from factory.schemas.programme import (
     StageLaunchRequest,
     StageLaunchResponse,
     StageRollbackResponse,
+    StageSmokeTestRequest,
 )
 from factory.tools.git import GitError, GitTool
+from factory.tools.smoke_tester import SmokeTestResult, run_stage_smoke_test
 from factory.tools.workspace import resolve_run_workspace_path
 
 logger = logging.getLogger(__name__)
@@ -604,6 +608,50 @@ async def rollback_to_stage(
         head_sha=head_sha,
         reset_stage_numbers=reset_nums,
     )
+
+
+@router.post(
+    "/{programme_id}/stages/{stage_id}/smoke-test",
+    response_model=SmokeTestResult,
+)
+async def smoke_test_stage(
+    programme_id: str,
+    stage_id: str,
+    payload: StageSmokeTestRequest,
+    session: SessionDep,
+    current_user: CurrentUserDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> SmokeTestResult:
+    """Upgrade K3: Boot stage's docker-compose stack, probe /health, tear down cleanly."""
+    prog, _ = await _load_programme_detail(session, programme_id, current_user, settings)
+    stage = next((s for s in prog.stages if s.id == stage_id), None)
+    if stage is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Stage not found")
+
+    ws_path = _programme_workspace_path(settings, prog)
+    ws_path.mkdir(parents=True, exist_ok=True)
+    result = await asyncio.to_thread(
+        run_stage_smoke_test,
+        ws_path,
+        stage.run_id or stage.id,
+        stage_id=stage.id,
+        health_path=payload.health_path,
+        timeout_seconds=payload.timeout_seconds,
+        keep_running=payload.keep_running,
+    )
+
+    smoke_file = ws_path / ".factory" / f"smoke_test_stage_{stage.stage_number:02d}.json"
+    smoke_file.parent.mkdir(parents=True, exist_ok=True)
+    smoke_file.write_text(json.dumps(result.model_dump(), indent=2), encoding="utf-8")
+
+    if result.passed:
+        merged = {**DEFAULT_GATE_CHECKS, **(stage.gate_checks_json or {})}
+        merged["tests_passed"] = True
+        merged["artifacts_verified"] = True
+        stage.gate_checks_json = merged
+        await session.commit()
+
+    return result
 
 
 @router.delete("/{programme_id}", status_code=status.HTTP_204_NO_CONTENT)
