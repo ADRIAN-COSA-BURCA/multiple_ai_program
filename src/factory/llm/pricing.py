@@ -17,6 +17,12 @@ MODEL_PRICING_PER_MILLION: dict[str, tuple[Decimal, Decimal]] = {
     "claude-sonnet-4-5": (Decimal("3.00"), Decimal("15.00")),
     "claude-haiku-4-5": (Decimal("1.00"), Decimal("5.00")),
     "claude-3-5-sonnet-latest": (Decimal("3.00"), Decimal("15.00")),
+    # OpenRouter fallback rates (exact usage.cost from OpenRouter takes precedence when present)
+    "deepseek/deepseek-v4.1-flash": (Decimal("0.04"), Decimal("0.18")),
+    "qwen/qwen3.8-flash-next": (Decimal("0.15"), Decimal("0.50")),
+    "qwen/qwen3.8-flash": (Decimal("0.15"), Decimal("0.47")),
+    "moonshotai/kimi-k3.1-pro": (Decimal("0.60"), Decimal("8.50")),
+    "openrouter/free": (Decimal("0.00"), Decimal("0.00")),
     "fake-model": (Decimal("0.00"), Decimal("0.00")),
 }
 

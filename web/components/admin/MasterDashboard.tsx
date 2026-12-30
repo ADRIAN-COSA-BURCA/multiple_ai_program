@@ -503,12 +503,16 @@ export function MasterDashboard() {
                     <option value="gemini">Google Gemini</option>
                     <option value="openai">OpenAI</option>
                     <option value="anthropic">Anthropic Claude</option>
+                    <option value="openrouter">OpenRouter (DeepSeek / Qwen / Kimi / Free)</option>
                     <option value="ollama">Ollama (local)</option>
                     <option value="fake">Offline Demo (free)</option>
                   </select>
                 </div>
 
-                {(provider === "gemini" || provider === "openai" || provider === "anthropic") && (
+                {(provider === "gemini" ||
+                  provider === "openai" ||
+                  provider === "anthropic" ||
+                  provider === "openrouter") && (
                   <div className="stack" style={{ gap: 8 }}>
                     <div>
                       <label htmlFor="apiKey">API key (optional — uses .env if blank)</label>
@@ -523,6 +527,8 @@ export function MasterDashboard() {
                             ? "sk-... (optional)"
                             : provider === "anthropic"
                             ? "sk-ant-... (optional)"
+                            : provider === "openrouter"
+                            ? "sk-or-v1-... (optional)"
                             : "AIza... (optional)"
                         }
                       />
@@ -531,6 +537,7 @@ export function MasterDashboard() {
                       <label htmlFor="llmModel">Model override (optional)</label>
                       <input
                         id="llmModel"
+                        list={provider === "openrouter" ? "admin-openrouter-models" : undefined}
                         value={llmModel}
                         onChange={(e) => setLlmModel(e.target.value)}
                         placeholder={
@@ -538,9 +545,20 @@ export function MasterDashboard() {
                             ? "gpt-4o-mini"
                             : provider === "anthropic"
                             ? "claude-sonnet-4-5"
+                            : provider === "openrouter"
+                            ? "deepseek/deepseek-v4.1-flash"
                             : "gemini-3.8-flash"
                         }
                       />
+                      {provider === "openrouter" && (
+                        <datalist id="admin-openrouter-models">
+                          <option value="deepseek/deepseek-v4.1-flash">DeepSeek V4.1 Flash (ultra-low cost)</option>
+                          <option value="qwen/qwen3.8-flash-next">Qwen 3.8 Flash Next (fast coding)</option>
+                          <option value="qwen/qwen3.8-flash">Qwen 3.8 Flash (1M context)</option>
+                          <option value="moonshotai/kimi-k3.1-pro">Kimi K3.1 Pro (deep reasoning)</option>
+                          <option value="openrouter/free">OpenRouter Free Router ($0)</option>
+                        </datalist>
+                      )}
                     </div>
                     <label className="row" style={{ margin: 0, cursor: "pointer" }}>
                       <input

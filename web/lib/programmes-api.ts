@@ -144,10 +144,12 @@ export function launchProgrammeStage(
   options?: {
     workspaceProfile?: string;
     autoStart?: boolean;
+    provider?: string;
     llmHeaders?: Record<string, string>;
   }
 ): Promise<StageLaunchResponse> {
-  return req<StageLaunchResponse>(`/programmes/${programmeId}/stages/${stageId}/launch`, {
+  const qs = options?.provider ? `?provider=${encodeURIComponent(options.provider)}` : "";
+  return req<StageLaunchResponse>(`/programmes/${programmeId}/stages/${stageId}/launch${qs}`, {
     method: "POST",
     headers: options?.llmHeaders,
     body: JSON.stringify({

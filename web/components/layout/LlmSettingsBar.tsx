@@ -21,7 +21,10 @@ export function LlmSettingsBar() {
   const [expanded, setExpanded] = useState(false);
 
   const hasCloudProvider =
-    provider === "gemini" || provider === "openai" || provider === "anthropic";
+    provider === "gemini" ||
+    provider === "openai" ||
+    provider === "anthropic" ||
+    provider === "openrouter";
   const hasOverrides = Boolean(apiKey.trim() || llmModel.trim() || ollamaUrl.trim());
 
   return (
@@ -52,6 +55,7 @@ export function LlmSettingsBar() {
             <option value="gemini">Google Gemini</option>
             <option value="openai">OpenAI</option>
             <option value="anthropic">Anthropic Claude</option>
+            <option value="openrouter">OpenRouter (DeepSeek / Qwen / Kimi / Free)</option>
             <option value="ollama">Ollama (local)</option>
             <option value="fake">Offline Demo (free)</option>
           </select>
@@ -100,6 +104,8 @@ export function LlmSettingsBar() {
                   ? "sk-..."
                   : provider === "anthropic"
                   ? "sk-ant-..."
+                  : provider === "openrouter"
+                  ? "sk-or-v1-..."
                   : "AIza..."
               }
             />
@@ -110,6 +116,7 @@ export function LlmSettingsBar() {
             </label>
             <input
               id="ws-llm-model"
+              list={provider === "openrouter" ? "ws-openrouter-models" : undefined}
               value={llmModel}
               onChange={(e) => setLlmModel(e.target.value)}
               placeholder={
@@ -117,9 +124,20 @@ export function LlmSettingsBar() {
                   ? "gpt-4o-mini"
                   : provider === "anthropic"
                   ? "claude-sonnet-4-5"
+                  : provider === "openrouter"
+                  ? "deepseek/deepseek-v4.1-flash"
                   : "gemini-3.8-flash"
               }
             />
+            {provider === "openrouter" && (
+              <datalist id="ws-openrouter-models">
+                <option value="deepseek/deepseek-v4.1-flash">DeepSeek V4.1 Flash (ultra-low cost)</option>
+                <option value="qwen/qwen3.8-flash-next">Qwen 3.8 Flash Next (fast coding)</option>
+                <option value="qwen/qwen3.8-flash">Qwen 3.8 Flash (1M context)</option>
+                <option value="moonshotai/kimi-k3.1-pro">Kimi K3.1 Pro (deep reasoning)</option>
+                <option value="openrouter/free">OpenRouter Free Router ($0)</option>
+              </datalist>
+            )}
           </div>
           <label
             className="row"

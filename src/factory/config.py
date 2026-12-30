@@ -30,7 +30,9 @@ class Settings(BaseSettings):
     workspaces_dir: Path = Path("workspaces")
 
     # LLM configuration
-    llm_provider: Literal["gemini", "openai", "anthropic", "ollama", "fake"] = "gemini"
+    llm_provider: Literal["gemini", "openai", "anthropic", "ollama", "openrouter", "fake"] = (
+        "gemini"
+    )
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.8-flash"
     openai_api_key: str | None = None
@@ -41,6 +43,12 @@ class Settings(BaseSettings):
     anthropic_base_url: str = "https://api.anthropic.com"
     ollama_base_url: str = "http://host.docker.internal:11434"
     ollama_model: str = "qwen2.5-coder:7b"
+    openrouter_api_key: str | None = None
+    openrouter_model: str = "deepseek/deepseek-v4.1-flash"
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    openrouter_site_url: str = "http://localhost:3000"
+    openrouter_app_name: str = "Personal AI Software Factory"
+    openrouter_data_collection: Literal["allow", "deny"] | None = None
 
     # GitHub integration (Upgrade 1)
     github_token: str | None = None

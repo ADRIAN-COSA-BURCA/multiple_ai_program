@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { TopNav } from "@/components/layout/TopNav";
+import { LlmSettingsBar } from "@/components/layout/LlmSettingsBar";
+import { useLlmSettings } from "@/lib/llm-context";
 import {
   approveProgrammeStage,
   createProgramme,
@@ -29,6 +31,7 @@ const GATE_LABELS: Array<{ key: string; label: string }> = [
 ];
 
 export default function ProgrammesPage() {
+  const { provider, llmOverrides } = useLlmSettings();
   const [programmes, setProgrammes] = useState<ProgrammeSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ProgrammeDetail | null>(null);
@@ -163,9 +166,15 @@ export default function ProgrammesPage() {
     setError(null);
     setBusy(`launch:${stageId}`);
     try {
+      const llmHeaders: Record<string, string> = {};
+      if (llmOverrides.apiKey) llmHeaders["X-LLM-API-Key"] = llmOverrides.apiKey;
+      if (llmOverrides.model) llmHeaders["X-LLM-Model"] = llmOverrides.model;
+      if (llmOverrides.baseUrl) llmHeaders["X-LLM-Base-URL"] = llmOverrides.baseUrl;
       await launchProgrammeStage(detail.id, stageId, {
         workspaceProfile: "dynamic-web",
         autoStart: true,
+        provider: provider || undefined,
+        llmHeaders,
       });
       const updated = await getProgramme(detail.id);
       setDetail(updated);
@@ -273,6 +282,9 @@ export default function ProgrammesPage() {
     <div className="page-shell">
       <TopNav />
       <main className="main-grid" style={{ maxWidth: 1320, margin: "0 auto", padding: "1.5rem" }}>
+        <div style={{ marginBottom: "1rem" }}>
+          <LlmSettingsBar />
+        </div>
         <div
           style={{
             display: "grid",

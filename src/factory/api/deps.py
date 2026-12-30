@@ -106,7 +106,7 @@ def assert_run_access(run: Run, user: User | None) -> None:
 def get_llm_client(
     settings: Annotated[Settings, Depends(get_settings)],
     provider: Annotated[
-        Literal["gemini", "openai", "anthropic", "ollama", "fake"] | None,
+        Literal["gemini", "openai", "anthropic", "ollama", "openrouter", "fake"] | None,
         Query(),
     ] = None,
     x_llm_api_key: Annotated[str | None, Header()] = None,
@@ -131,6 +131,8 @@ def get_llm_client(
             updates["openai_api_key"] = key
         elif active_provider == "anthropic":
             updates["anthropic_api_key"] = key
+        elif active_provider == "openrouter":
+            updates["openrouter_api_key"] = key
 
     model = (x_llm_model or "").strip()
     if model:
@@ -142,6 +144,8 @@ def get_llm_client(
             updates["anthropic_model"] = model
         elif active_provider == "ollama":
             updates["ollama_model"] = model
+        elif active_provider == "openrouter":
+            updates["openrouter_model"] = model
 
     base_url = (x_llm_base_url or "").strip()
     if base_url:
@@ -151,6 +155,8 @@ def get_llm_client(
             updates["anthropic_base_url"] = base_url
         elif active_provider == "ollama":
             updates["ollama_base_url"] = base_url
+        elif active_provider == "openrouter":
+            updates["openrouter_base_url"] = base_url
 
     effective = settings.model_copy(update=updates) if updates else settings
     try:

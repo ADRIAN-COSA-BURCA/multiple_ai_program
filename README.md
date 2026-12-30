@@ -15,7 +15,7 @@ A local-first, autonomous multi-agent software engineering platform built as a m
 - [x] **Phase 6C: Startup Recovery & Security Reviewer Agent** — Completed (75 backend tests)
 - [x] **Phase 7A: Full-Stack & Multi-Language Support** — Completed (79 backend tests)
 - [x] **Phase 7B: Ingest-to-Refactor (Apply Fixes on Existing Apps) & Diff Viewer** — Completed (86 backend tests + Next.js build + live Todo API acceptance verified)
-- [x] **Multi-Provider LLM Support & In-UI Key Overrides** — Completed (Gemini, OpenAI, Anthropic, Ollama, Offline Demo + ephemeral `X-LLM-*` headers)
+- [x] **Multi-Provider LLM Support & In-UI Key Overrides** — Completed (Gemini, OpenAI, Anthropic, **OpenRouter [DeepSeek V4.1 Flash, Qwen 3.8 Flash / Flash Next, Kimi K3.1 Pro, `openrouter/free` with exact `usage.cost` & optional ZDR privacy routing]**, Ollama, Offline Demo + ephemeral `X-LLM-*` headers)
 - [x] **Pre-Flight Analysis Gate, Blueprints & Folder Pickers** — Completed (94 backend tests + gated `POST /runs/analyze` + `blueprint.py` + folder upload/export)
 - [x] **Multi-Language Isolated Test Runner Profiles** — Completed (Python pytest, TS/JS `tsc --noEmit`, PHP lint, Java JUnit 5 Maven offline cache)
 - [x] **Upgrade 1: GitHub Remote Push & Sync with Token Sanitization** — Completed (One-click push to remote Git repositories)

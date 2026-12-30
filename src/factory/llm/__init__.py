@@ -10,6 +10,7 @@ from factory.llm.fake import FakeLLMClient
 from factory.llm.gemini import GeminiLLMClient
 from factory.llm.ollama_client import OllamaLLMClient
 from factory.llm.openai_client import OpenAILLMClient
+from factory.llm.openrouter_client import OpenRouterLLMClient
 from factory.llm.pricing import estimate_cost_usd
 
 
@@ -40,6 +41,15 @@ def create_llm_client(settings: Settings) -> LLMClient:
             model=settings.ollama_model,
             base_url=settings.ollama_base_url,
         )
+    if settings.llm_provider == "openrouter":
+        return OpenRouterLLMClient(
+            api_key=settings.openrouter_api_key or "",
+            model=settings.openrouter_model,
+            base_url=settings.openrouter_base_url,
+            site_url=settings.openrouter_site_url,
+            app_name=settings.openrouter_app_name,
+            data_collection=settings.openrouter_data_collection,
+        )
     raise ValueError(f"Unsupported LLM provider: {settings.llm_provider}")
 
 
@@ -54,6 +64,7 @@ __all__ = [
     "LLMUsage",
     "OllamaLLMClient",
     "OpenAILLMClient",
+    "OpenRouterLLMClient",
     "create_llm_client",
     "demo_responder",
     "estimate_cost_usd",

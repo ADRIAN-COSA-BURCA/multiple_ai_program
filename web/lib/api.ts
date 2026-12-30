@@ -1,7 +1,14 @@
 import type { StudioAnalysis, WebsiteStudioConfig } from "./studio-types";
 
 export type RunMode = "build_new" | "ingest_existing";
-export type LlmProviderOption = "" | "gemini" | "openai" | "anthropic" | "ollama" | "fake";
+export type LlmProviderOption =
+  | ""
+  | "gemini"
+  | "openai"
+  | "anthropic"
+  | "ollama"
+  | "openrouter"
+  | "fake";
 
 export interface LlmOverrides {
   apiKey?: string;

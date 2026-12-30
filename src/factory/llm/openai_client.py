@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from decimal import Decimal, InvalidOperation
 from typing import Any, TypeVar
 
 import httpx
@@ -22,19 +23,6 @@ from factory.llm.pricing import estimate_cost_usd
 T = TypeVar("T", bound=BaseModel)
 
 
-def strip_json_fences(text: str) -> str:
-    """Strip optional ```json ... ``` markdown fences around JSON responses."""
-    cleaned = text.strip()
-    if cleaned.startswith("```"):
-        lines = cleaned.splitlines()
-        if lines and lines[0].startswith("```"):
-            lines = lines[1:]
-        if lines and lines[-1].strip() == "```":
-            lines = lines[:-1]
-        cleaned = "\n".join(lines).strip()
-    return cleaned
-
-
 class OpenAILLMClient(LLMClient):
     provider = "openai"
 
@@ -45,13 +33,20 @@ class OpenAILLMClient(LLMClient):
         *,
         base_url: str = "https://api.openai.com/v1",
         transport: httpx.AsyncBaseTransport | None = None,
+        extra_headers: dict[str, str] | None = None,
+        extra_body: dict[str, Any] | None = None,
+        missing_key_error: str | None = None,
     ) -> None:
         if not api_key:
-            raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER=openai")
+            raise ValueError(
+                missing_key_error or "OPENAI_API_KEY is required when LLM_PROVIDER=openai"
+            )
         self.model = model
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
         self._transport = transport
+        self._extra_headers = dict(extra_headers or {})
+        self._extra_body = dict(extra_body or {})
 
     async def generate(
         self,
@@ -104,10 +99,15 @@ class OpenAILLMClient(LLMClient):
                 },
             }
 
+        if self._extra_body:
+            body.update(self._extra_body)
+
         headers = {
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
+            **self._extra_headers,
         }
+        label = self.provider.upper()
         try:
             async with httpx.AsyncClient(timeout=180.0, transport=self._transport) as client:
                 resp = await client.post(
@@ -116,10 +116,10 @@ class OpenAILLMClient(LLMClient):
                     json=body,
                 )
         except httpx.HTTPError as exc:
-            raise LLMError(f"OpenAI API request failed: {exc}") from exc
+            raise LLMError(f"{label} API request failed: {exc}") from exc
 
         if resp.status_code != 200:
-            raise LLMError(f"OpenAI API returned HTTP {resp.status_code}: {resp.text[:400]}")
+            raise LLMError(f"{label} API returned HTTP {resp.status_code}: {resp.text[:400]}")
 
         try:
             data = resp.json()
@@ -129,25 +129,34 @@ class OpenAILLMClient(LLMClient):
             text = msg.get("content") or ""
             finish_reason = choice.get("finish_reason")
         except (ValueError, KeyError, IndexError, TypeError) as exc:
-            raise LLMError(f"OpenAI API returned unexpected payload: {exc}") from exc
+            raise LLMError(f"{label} API returned unexpected payload: {exc}") from exc
 
         if refusal:
-            raise LLMError(f"OpenAI ({self.model}) refused the request: {refusal}")
+            raise LLMError(f"{label} ({self.model}) refused the request: {refusal}")
 
         if finish_reason == "length":
             raise LLMError(
-                f"OpenAI ({self.model}) output was truncated at its max token limit "
-                f"(finish_reason='length', {len(text)} chars). Try model 'gpt-4.1' (32K output) "
-                "or retry so the agent produces more concise HTML."
+                f"{label} ({self.model}) output was truncated at its max token limit "
+                f"(finish_reason='length', {len(text)} chars). Try a higher-output model "
+                "or retry so the agent produces more concise output."
             )
 
         usage_raw = data.get("usage") or {}
         prompt_tokens = int(usage_raw.get("prompt_tokens", 0) or 0)
         completion_tokens = int(usage_raw.get("completion_tokens", 0) or 0)
+        exact_cost = usage_raw.get("cost")
+        estimated_cost: Decimal | None = None
+        if exact_cost is not None:
+            try:
+                estimated_cost = Decimal(str(exact_cost)).quantize(Decimal("0.000001"))
+            except (InvalidOperation, ValueError):
+                estimated_cost = None
+        if estimated_cost is None:
+            estimated_cost = estimate_cost_usd(self.model, prompt_tokens, completion_tokens)
         usage = LLMUsage(
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
-            estimated_cost_usd=estimate_cost_usd(self.model, prompt_tokens, completion_tokens),
+            estimated_cost_usd=estimated_cost,
         )
 
         parsed: T | None = None
@@ -157,7 +166,7 @@ class OpenAILLMClient(LLMClient):
                 text = json.dumps(parsed.model_dump(mode="json"))
             except ValidationError as exc:
                 raise LLMError(
-                    f"OpenAI response failed schema validation ({response_schema.__name__}): {exc}"
+                    f"{label} response failed schema validation ({response_schema.__name__}): {exc}"
                 ) from exc
 
         return LLMResponse[T](

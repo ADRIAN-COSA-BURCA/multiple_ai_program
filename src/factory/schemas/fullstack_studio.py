@@ -73,7 +73,7 @@ FsThemePreset = Literal[
     "cyber-neon",
     "minimal-mono",
 ]
-FsLlmProvider = Literal["", "gemini", "openai", "anthropic", "ollama", "fake"]
+FsLlmProvider = Literal["", "gemini", "openai", "anthropic", "ollama", "openrouter", "fake"]
 
 # FsAuthMode -> factory AuthMode (agents/auth_modes.py)
 FS_AUTH_TO_FACTORY_AUTH: dict[str, str] = {
