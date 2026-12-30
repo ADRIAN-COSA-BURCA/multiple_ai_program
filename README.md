@@ -283,7 +283,7 @@ Live Gemini: put `GEMINI_API_KEY=<your key>` in `.env`, run `docker compose up -
 docker compose exec api factory run --project todo-api --prompt "Build a REST API for a todo list with due dates"
 ```
 
-The run pauses at the `design_review` gate so you can read `workspaces\<run_id>\docs\prd.md` and `architecture.md`, then type `a` to approve or `r` to reject. The generated project is in `C:\multiple_ai_program\workspaces\<run_id>\`.
+The run pauses at the `design_review` gate so you can read `workspaces\<run_id>\docs\prd.md` and `architecture.md`, then type `a` to approve or `r` to reject. The generated project is in `C:\Personal_Ai_Software_Factory\workspaces\<run_id>\`.
 
 Over HTTP (interactive docs at http://localhost:8000/docs):
 
@@ -894,9 +894,9 @@ Upgrades the platform from single-run app generation to **multi-stage enterprise
 ## Quick Start (Windows PowerShell, Docker Desktop Running)
 
 ```powershell
-cd C:\multiple_ai_program
+cd C:\Personal_Ai_Software_Factory
 .\scripts\up.ps1      # builds, starts all 4 containers, runs alembic upgrade head, checks /health
-.\scripts\test.ps1    # ruff check + pytest (192 tests) inside the api container
+.\scripts\test.ps1    # ruff check + pytest (351+ tests) inside the api container
 .\scripts\down.ps1    # stop (add -Volumes to wipe the database)
 ```
 
