@@ -849,6 +849,14 @@ AGENT_TOOL_LOOP_MAX_TURNS=8
 PER_TASK_EXECUTION_ENABLED=false       # Stage E2: sub-task fan-out from docs/tasks.md
 PER_TASK_MAX_SUBTASKS=12
 CONTRACT_SYNC_ENABLED=true             # Stage E4: automatic OpenAPI -> TypeScript sync
+
+# OpenRouter Multi-Model Gateway (DeepSeek / Qwen / Kimi / Free + exact usage.cost)
+OPENROUTER_API_KEY=sk-or-v1-...
+OPENROUTER_MODEL=deepseek/deepseek-v4.1-flash
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+OPENROUTER_SITE_URL=http://localhost:3000
+OPENROUTER_APP_NAME=Personal AI Software Factory
+# OPENROUTER_DATA_COLLECTION=deny      # Optional Zero Data Retention privacy routing
 ```
 
 ---
@@ -864,6 +872,16 @@ Upgrades the platform from single-run app generation to **multi-stage enterprise
 | **Stage E3** | **Multi-Stage Programme Mode** — Persists multi-stage enterprise programmes sharing one persistent workspace repository (`programmes/<slug>`), zero-token `stages.md` auto-importer, strict sequential stage-gate enforcement (`409 Conflict` until Stage `N-1` is approved), and 5-gate stage approval UI | Alembic `0009_programmes.py` (`programmes`, `programme_stages`), `src/factory/api/routers/programmes.py`, `web/app/programmes/page.tsx`, `tests/test_programmes.py` |
 | **Stage E4** | **Contract-First OpenAPI → TypeScript Sync** — Zero-RCE Python AST + OpenAPI JSON extractor generating `docs/openapi_contract.json` and strict `frontend/src/api/generated-types.ts` after Backend completes, injected directly into Frontend prompts and verified in QA | `src/factory/tools/contract_sync.py`, `src/factory/orchestrator/graph.py`, `src/factory/agents/frontend.py`, `src/factory/agents/qa.py`, `tests/test_contract_sync.py` |
 | **Stage E5** | **Offline Runner v2 & AI/Data Specialist Packs** — Adds 3 enterprise specialist packs (`rag_pgvector`, `python_analytics_pandas`, `react_vite_bi`) to AAIE (13 built-in specialists total), `GET /capabilities` inventory + offline `tsc --noEmit` contract verification in `runner_service.py`, and pre-warmed offline `numpy`/`pandas` in `Dockerfile` | `src/factory/agents/specialists/profiles.py`, `src/factory/runner_service.py`, `Dockerfile`, `tests/test_enterprise_stage5.py` |
+
+### Enterprise Factory v3.5 & OpenRouter Gateway (Completed)
+
+| Upgrade | Capability | Key Modules / Routes |
+|---|---|---|
+| **K1** | **Autonomous Programme Execution & Git Stage Tagging** — One-click `auto_start`, live 4s polling, auto-populated 4/5 gate evidence from QA/Security/Contract Sync, automatic `git tag stage-NN` on approval, and one-click Git + DB rollback | `src/factory/tools/git.py`, `src/factory/api/routers/programmes.py`, `web/app/programmes/page.tsx` |
+| **K2** | **Live Execution Telemetry Panel** — Persists and renders E1 Tool Audit Log, E2 Sub-Task Waves (`T1..Tn`), and E4 Contract Sync schemas/endpoints inside `RunInspector` | `GET /runs/{id}/telemetry`, `web/components/runs/ExecutionTelemetryCard.tsx` |
+| **K3** | **One-Click Stage Smoke-Test Verifier** — Boots a stage's generated `docker-compose.yml` in an isolated `smoke-*` namespace, probes `/health`, captures logs on failure, and always tears down cleanly | `src/factory/tools/smoke_tester.py`, `POST /programmes/{id}/stages/{stage_id}/smoke-test`, `tests/test_smoke_tester.py` |
+| **K4** | **Cross-Stage Regression Guard & Executive Delivery Dossier** — Blocks auto-approval if Stage `N` passing tests drop below Stage `N-1`'s baseline; one-click downloadable Markdown Delivery Dossier | `GET /programmes/{id}/dossier`, `web/app/programmes/page.tsx` |
+| **OpenRouter** | **First-Class OpenRouter Provider** — Access 300+ models (presets: `deepseek/deepseek-v4.1-flash`, `qwen/qwen3.8-flash-next`, `qwen/qwen3.8-flash`, `moonshotai/kimi-k3.1-pro`, `openrouter/free`) with exact real-time `usage.cost` accounting, `HTTP-Referer`/`X-Title` headers, optional ZDR (`OPENROUTER_DATA_COLLECTION=deny`), and live provider forwarding in Programme Mode | `src/factory/llm/openrouter_client.py`, `src/factory/llm/openai_client.py`, `web/components/layout/LlmSettingsBar.tsx`, `tests/test_openrouter_client.py` |
 
 ---
 
@@ -894,7 +912,7 @@ docker compose exec api alembic upgrade head
 docker compose exec mysql mysql -ufactory -pchange_me factory -e "SHOW TABLES;"
 Invoke-RestMethod http://localhost:8000/health      # status=ok, db=ok
 docker compose exec api ruff check .
-docker compose exec api pytest -v                   # 347+ passed across all suites
+docker compose exec api pytest -v                   # 351+ passed across all suites
 docker compose exec web npm run typecheck           # tsc --noEmit (0 errors)
 ```
 
